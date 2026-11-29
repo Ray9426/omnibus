@@ -25,13 +25,17 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -98,6 +102,9 @@ internal fun CatalogueScreen(
 	actions: CatalogueActions,
 	modifier: Modifier = Modifier,
 ) {
+	// Nothing here sits on a Surface, so text would default to black on the dark feed (titles and the novel text
+	// were invisible); give it the theme's own on-surface colour.
+	CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
 	Box(modifier.fillMaxSize()) {
 		when {
 			state.noSources -> Message("No extensions installed for this mode yet.\nAdd some from the extension settings.")
@@ -107,6 +114,7 @@ internal fun CatalogueScreen(
 				EpisodeFeed(state, imageLoader, autoplay, active, resolvePreview, actions)
 			else -> ShortsFeed(state, imageLoader, actions)
 		}
+	}
 	}
 }
 
@@ -182,8 +190,9 @@ private fun EpisodeCard(
 ) {
 	val ctx = LocalContext.current
 	val episode = card.episode
-	// The episode's own image when the extension gives one, else the widest art the title has
-	val thumb = (episode?.let { AnimeEpisodeMeta.previews[it.id] }) ?: card.manga.largeCoverUrl ?: card.manga.coverUrl
+	// The episode's own image when the extension gives one, else a frame of its stream, else the widest art
+	val thumb = (episode?.let { AnimeEpisodeMeta.previews[it.id] }) ?: card.thumb
+		?: card.manga.largeCoverUrl ?: card.manga.coverUrl
 	val playing = preview.readyKey == card.key
 	Column(
 		Modifier
@@ -284,53 +293,86 @@ private fun ShortsFeed(state: CatalogueState, imageLoader: ImageLoader, actions:
 	// beyondViewportPageCount = 1 composes the next card early, so its pages are already decoded when it arrives
 	VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { cards[it].key }) { index ->
 		val card = cards[index]
-		if (state.mode == HomeMode.NOVEL) NovelShort(card, imageLoader, actions) else MangaShort(card, imageLoader, actions)
+		if (state.mode == HomeMode.NOVEL) {
+			NovelShort(card, imageLoader, actions, speaking = state.speakingKey == card.key)
+		} else {
+			MangaShort(card, imageLoader, actions)
+		}
 	}
 }
 
 @Composable
 private fun MangaShort(card: CatalogueCard, imageLoader: ImageLoader, actions: CatalogueActions) {
 	val ctx = LocalContext.current
-	// The cover first, then the newest chapter's first pages once they have loaded
+	// The cover first, then the first chapter's pages once they have loaded
 	val images = remember(card.pages, card.manga.coverUrl) {
 		listOfNotNull(card.manga.coverUrl) + card.pages
 	}
-	Box(Modifier.fillMaxSize().background(Color.Black)) {
-		val inner = rememberPagerState(pageCount = { images.size.coerceAtLeast(1) })
-		HorizontalPager(state = inner, modifier = Modifier.fillMaxSize()) { i ->
+	// A webtoon is the cover and then one strip that scrolls, like the reader's webtoon mode; anything else pages
+	val pageCount = if (card.webtoon) (images.size - card.pages.size + 1) else images.size.coerceAtLeast(1)
+	Column(Modifier.fillMaxSize().background(Color.Black)) {
+		Box(Modifier.weight(1f).fillMaxWidth()) {
+			val inner = rememberPagerState(pageCount = { pageCount })
+			HorizontalPager(state = inner, modifier = Modifier.fillMaxSize()) { i ->
+				if (card.webtoon && i == pageCount - 1) {
+					WebtoonStrip(card, imageLoader)
+				} else {
+					AsyncImage(
+						model = remember(images.getOrNull(i), card.manga.source) {
+							ImageRequest.Builder(ctx).data(images.getOrNull(i)).crossfade(true).mangaSourceExtra(card.manga.source).build()
+						},
+						imageLoader = imageLoader,
+						contentDescription = null,
+						contentScale = ContentScale.Fit,
+						// Pinned to the top: a centred cover left a band of nothing above it
+						alignment = Alignment.TopCenter,
+						modifier = Modifier.fillMaxSize(),
+					)
+				}
+			}
+			if (card.details == CatalogueCard.DETAILS_LOADING) {
+				CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(16.dp).size(22.dp), color = Color.White, strokeWidth = 2.dp)
+			}
+			if (pageCount > 1) {
+				Text(
+					"${inner.currentPage + 1}/$pageCount",
+					color = Color.White,
+					fontSize = 12.sp,
+					modifier = Modifier.align(Alignment.TopStart).padding(16.dp)
+						.clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 2.dp),
+				)
+			}
+		}
+		ShortInfo(card, primaryLabel = "Read", onPrimary = { actions.onRead(card) }, secondaryLabel = "Details") {
+			actions.onOpenDetails(card)
+		}
+	}
+}
+
+/** The first pages of a webtoon, one under the other at full width, scrolled like the reader's webtoon mode. */
+@Composable
+private fun WebtoonStrip(card: CatalogueCard, imageLoader: ImageLoader) {
+	val ctx = LocalContext.current
+	LazyColumn(Modifier.fillMaxSize()) {
+		items(card.pages) { url ->
 			AsyncImage(
-				model = remember(images.getOrNull(i), card.manga.source) {
-					ImageRequest.Builder(ctx).data(images.getOrNull(i)).crossfade(true).mangaSourceExtra(card.manga.source).build()
+				model = remember(url, card.manga.source) {
+					ImageRequest.Builder(ctx).data(url).crossfade(true).mangaSourceExtra(card.manga.source).build()
 				},
 				imageLoader = imageLoader,
 				contentDescription = null,
-				contentScale = ContentScale.Fit,
-				modifier = Modifier.fillMaxSize(),
-			)
-		}
-		if (card.details == CatalogueCard.DETAILS_LOADING) {
-			CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(16.dp).size(22.dp), color = Color.White, strokeWidth = 2.dp)
-		}
-		ShortOverlay(card, actions, primaryLabel = "Read", onPrimary = { actions.onRead(card) }, secondaryLabel = "Details") {
-			actions.onOpenDetails(card)
-		}
-		if (images.size > 1) {
-			Text(
-				"${inner.currentPage + 1}/${images.size}",
-				color = Color.White,
-				fontSize = 12.sp,
-				modifier = Modifier.align(Alignment.TopStart).padding(16.dp)
-					.clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 2.dp),
+				contentScale = ContentScale.FillWidth,
+				modifier = Modifier.fillMaxWidth(),
 			)
 		}
 	}
 }
 
 @Composable
-private fun NovelShort(card: CatalogueCard, imageLoader: ImageLoader, actions: CatalogueActions) {
+private fun NovelShort(card: CatalogueCard, imageLoader: ImageLoader, actions: CatalogueActions, speaking: Boolean) {
 	val ctx = LocalContext.current
-	Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-		Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 150.dp)) {
+	Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+		Column(Modifier.weight(1f).fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp)) {
 			Row(verticalAlignment = Alignment.CenterVertically) {
 				AsyncImage(
 					model = remember(card.manga.coverUrl, card.manga.source) {
@@ -344,50 +386,65 @@ private fun NovelShort(card: CatalogueCard, imageLoader: ImageLoader, actions: C
 				)
 				Spacer(Modifier.width(14.dp))
 				Column {
-					Text(card.manga.title, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+					Text(
+						card.manga.title,
+						style = MaterialTheme.typography.titleLarge,
+						color = MaterialTheme.colorScheme.onSurface,
+						maxLines = 3,
+						overflow = TextOverflow.Ellipsis,
+					)
 					card.episode?.title?.takeIf { it.isNotBlank() }?.let {
 						Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2)
 					}
 				}
 			}
-			Spacer(Modifier.height(20.dp))
-			when {
-				card.excerpt != null -> Text(
-					card.excerpt,
-					style = MaterialTheme.typography.bodyLarge,
-					lineHeight = 28.sp,
-					overflow = TextOverflow.Ellipsis,
-				)
-				card.details == CatalogueCard.DETAILS_FAILED -> Text("No preview available.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-				else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+			Spacer(Modifier.height(16.dp))
+			// The start of the chapter, readable and scrollable; Listen reads the whole of it aloud
+			Box(Modifier.weight(1f).fillMaxWidth()) {
+				val excerpt = card.excerpt
+				when {
+					excerpt != null -> Text(
+						excerpt,
+						style = MaterialTheme.typography.bodyLarge,
+						color = MaterialTheme.colorScheme.onSurface,
+						lineHeight = 28.sp,
+						modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+					)
+					card.details == CatalogueCard.DETAILS_FAILED || card.details == CatalogueCard.DETAILS_DONE ->
+						Text("No preview available.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+					else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+				}
 			}
 		}
-		ShortOverlay(card, actions, primaryLabel = "Read", onPrimary = { actions.onRead(card) }, secondaryLabel = "Listen") {
+		ShortInfo(
+			card,
+			primaryLabel = "Read",
+			onPrimary = { actions.onRead(card) },
+			secondaryLabel = if (speaking) "Pause" else "Listen",
+			onDarkSurface = false,
+		) {
 			actions.onListen(card)
 		}
 	}
 }
 
+/** Title, source and the two buttons, directly under whatever the card shows. */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.ShortOverlay(
+private fun ShortInfo(
 	card: CatalogueCard,
-	actions: CatalogueActions,
 	primaryLabel: String,
 	onPrimary: () -> Unit,
 	secondaryLabel: String,
+	onDarkSurface: Boolean = true,
 	onSecondary: () -> Unit,
 ) {
-	Column(
-		Modifier
-			.align(Alignment.BottomStart)
-			.fillMaxWidth()
-			.background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
-			.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp),
-	) {
-		Text(card.manga.title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+	val titleColor = if (onDarkSurface) Color.White else MaterialTheme.colorScheme.onSurface
+	val subColor = if (onDarkSurface) Color(0xCCFFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant
+	Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
+		Text(card.manga.title, color = titleColor, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
 		Text(
 			listOfNotNull(card.sourceTitle, card.episode?.title?.takeIf { it.isNotBlank() }).joinToString(" · "),
-			color = Color(0xCCFFFFFF),
+			color = subColor,
 			style = MaterialTheme.typography.bodySmall,
 			maxLines = 1,
 			overflow = TextOverflow.Ellipsis,
@@ -395,7 +452,7 @@ private fun androidx.compose.foundation.layout.BoxScope.ShortOverlay(
 		Spacer(Modifier.height(10.dp))
 		Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 			Button(onClick = onPrimary) { Text(primaryLabel) }
-			OutlinedButton(onClick = onSecondary) { Text(secondaryLabel, color = Color.White) }
+			OutlinedButton(onClick = onSecondary) { Text(secondaryLabel, color = titleColor) }
 		}
 	}
 }

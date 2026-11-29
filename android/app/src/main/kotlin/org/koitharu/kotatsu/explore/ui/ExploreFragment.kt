@@ -364,8 +364,8 @@ class ExploreFragment :
 			},
 			onOpenDetails = { card -> router.openDetails(card.manga) },
 			onRead = { card -> router.openReader(card.manga) },
-			// Text-to-speech lives in the reader, so Listen opens the reader on the title
-			onListen = { card -> router.openReader(card.manga) },
+			// Listen reads the card's chapter aloud right here, with the app's reader voice settings
+			onListen = { card -> catalogueViewModel.listen(card) },
 		)
 		binding.catalogueCompose.setContent {
 			DropSauceTheme {
@@ -423,7 +423,22 @@ class ExploreFragment :
 	}
 
 	private fun sizeCatalogue(binding: FragmentExploreBinding) {
-		val available = binding.scrollView.height - binding.exploreHeader.height
+		// The scroller's content is padded by the system bars (see onApplyWindowInsets). That space is not the
+		// feed's: counting it made the Catalogue taller than the screen, so its cover sat low and its buttons
+		// fell off the bottom.
+		val content = binding.layoutContent
+		var available = binding.scrollView.height - content.paddingTop - content.paddingBottom -
+			binding.exploreHeader.height
+		// The floating navigation bar is drawn over the bottom of the window; end the feed above it
+		val nav = activity?.findViewById<View>(R.id.bottomNav)
+		if (nav != null && nav.isShown && nav.height > 0) {
+			val navAt = IntArray(2)
+			val headerAt = IntArray(2)
+			nav.getLocationOnScreen(navAt)
+			binding.exploreHeader.getLocationOnScreen(headerAt)
+			val aboveNav = navAt[1] - (headerAt[1] + binding.exploreHeader.height)
+			if (aboveNav > 0) available = minOf(available, aboveNav)
+		}
 		if (available > 0 && binding.catalogueHost.layoutParams.height != available) {
 			binding.catalogueHost.updateLayoutParams { height = available }
 		}
