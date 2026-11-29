@@ -1,0 +1,1443 @@
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/core/prefs/AppSettings.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/core/prefs/AppSettings.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/core/prefs/AppSettings.kt	2026-11-29 11:53:34.187490258 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/core/prefs/AppSettings.kt	2026-11-29 12:31:55.976497800 +0000
+@@ -1167,6 +1167,21 @@
+ 		}
+ 		set(value) = prefs.edit { putBoolean(areaWriteKey(ModeOverrideArea.EXPLORE, KEY_EXPLORE_DISCOVER_DEFAULT), value) }
+ 
++	/** Explore opens on the Catalogue tab (the video-style feed) rather than Sources or Discover. */
++	var isExploreCatalogueDefault: Boolean
++		get() = prefs.getBoolean(areaReadKey(ModeOverrideArea.EXPLORE, KEY_EXPLORE_CATALOGUE_DEFAULT), false)
++		set(value) = prefs.edit { putBoolean(areaWriteKey(ModeOverrideArea.EXPLORE, KEY_EXPLORE_CATALOGUE_DEFAULT), value) }
++
++	/** Names of the sources the Catalogue draws from; empty = the first few installed ones. */
++	var catalogueSources: Set<String>
++		get() = prefs.getStringSet(KEY_CATALOGUE_SOURCES, emptySet()).orEmpty()
++		set(value) = prefs.edit { putStringSet(KEY_CATALOGUE_SOURCES, value) }
++
++	/** When the Catalogue plays a muted preview of the focused card: Wi-Fi only (default), always, or never. */
++	var catalogueAutoplay: String
++		get() = prefs.getString(KEY_CATALOGUE_AUTOPLAY, CATALOGUE_AUTOPLAY_WIFI) ?: CATALOGUE_AUTOPLAY_WIFI
++		set(value) = prefs.edit { putString(KEY_CATALOGUE_AUTOPLAY, value) }
++
+ 	/** Explore's Discover page lists titles as rows instead of a poster grid. */
+ 	var isExploreListView: Boolean
+ 		get() = prefs.getBoolean(areaReadKey(ModeOverrideArea.EXPLORE, KEY_EXPLORE_LIST_VIEW), false)
+@@ -2136,7 +2151,7 @@
+ 			KEY_METADATA_FROM_TRACKER, KEY_HOME_GENRES_INCLUDE, KEY_HOME_GENRES_EXCLUDE, KEY_HOME_HIDE_NSFW,
+ 			KEY_HOME_FAV_CATEGORIES, KEY_HOME_HIDDEN_CAROUSELS,
+ 			// Settings > Override global defaults
+-			KEY_EXPLORE_NOVEL_TAB_FIRST, KEY_EXPLORE_DISCOVER_DEFAULT, KEY_EXPLORE_LIST_VIEW,
++			KEY_EXPLORE_NOVEL_TAB_FIRST, KEY_EXPLORE_DISCOVER_DEFAULT, KEY_EXPLORE_CATALOGUE_DEFAULT, KEY_EXPLORE_LIST_VIEW,
+ 			KEY_EXPLORE_PROVIDER, KEY_EXPLORE_INFO_TRACKER,
+ 			KEY_SHOW_EMPTY_MODE_CATEGORIES,
+ 			KEY_UPDATES_ALL_MODES, KEY_FEED_ALL_MODES, KEY_HISTORY_ALL_MODES, KEY_SUGGESTIONS_SOURCE,
+@@ -2174,6 +2189,12 @@
+ 		const val KEY_GLOBAL_SEARCH_NOVEL_SCOPE = "global_search_novel_scope"
+ 		const val KEY_GLOBAL_SEARCH_TRACKERS = "global_search_trackers"
+ 		const val KEY_EXPLORE_DISCOVER_DEFAULT = "explore_discover_default"
++		const val KEY_EXPLORE_CATALOGUE_DEFAULT = "explore_catalogue_default"
++		const val KEY_CATALOGUE_AUTOPLAY = "catalogue_autoplay"
++		const val KEY_CATALOGUE_SOURCES = "catalogue_sources"
++		const val CATALOGUE_AUTOPLAY_WIFI = "wifi"
++		const val CATALOGUE_AUTOPLAY_ALWAYS = "always"
++		const val CATALOGUE_AUTOPLAY_OFF = "off"
+ 		const val KEY_EXPLORE_LIST_VIEW = "explore_list_view"
+ 		const val KEY_SEARCH_PINNED_ONLY = "search_pinned_only"
+ 		const val KEY_SEARCH_LOCAL_ONLY = "search_local_only"
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/ExploreFragment.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/ExploreFragment.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/ExploreFragment.kt	2026-11-29 11:53:34.194154077 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/ExploreFragment.kt	2026-11-29 12:31:55.995726104 +0000
+@@ -79,6 +79,7 @@
+ 
+ 	private val viewModel by viewModels<ExploreViewModel>()
+ 	private val metaViewModel by viewModels<ExploreMetadataViewModel>()
++	private val catalogueViewModel by viewModels<org.koitharu.kotatsu.explore.ui.catalogue.CatalogueViewModel>()
+ 
+ 	@Inject
+ 	lateinit var coil: ImageLoader
+@@ -164,7 +165,9 @@
+ 		}
+ 		// Pull-to-refresh works on both halves: Sources regenerates its suggestions, Discover reloads the feed
+ 		binding.swipeRefreshLayout.setOnRefreshListener {
+-			if (metaViewModel.selectedTab.value == 1) {
++			if (metaViewModel.selectedTab.value == 2) {
++				binding.swipeRefreshLayout.isRefreshing = false
++			} else if (metaViewModel.selectedTab.value == 1) {
+ 				if (metaViewModel.state.value.isAvailable) metaViewModel.refresh() else binding.swipeRefreshLayout.isRefreshing = false
+ 			} else {
+ 				viewModel.refresh()
+@@ -262,6 +265,10 @@
+ 			onLanguageFilter = ::showLanguageFilterDialog,
+ 			onOpenExtensionSettings = { router.openExtensionsSettings() },
+ 			onDiscoverDefault = metaViewModel::setDiscoverDefault,
++			onCatalogueDefault = metaViewModel::setCatalogueDefault,
++			onCatalogueSources = metaViewModel::setCatalogueSources,
++			onCatalogueFilters = catalogueViewModel::setFilters,
++			onCatalogueAutoplay = metaViewModel::setCatalogueAutoplay,
+ 			onSetListView = metaViewModel::setListView,
+ 			onAutoUpdateExtensions = metaViewModel::setAutoUpdateExtensions,
+ 			onHideAdult = metaViewModel::setHideAdult,
+@@ -274,9 +281,14 @@
+ 				val tab by metaViewModel.selectedTab.collectAsState()
+ 				val prefs by metaViewModel.quickPrefs.collectAsState()
+ 				val sources by sourceEntries.collectAsState(initial = emptyList())
+-				ExploreHeader(state = state, tab = tab, sources = sources, prefs = prefs, actions = headerActions)
++				val catalogueFilters by catalogueViewModel.filters.collectAsState()
++				ExploreHeader(
++					state = state, tab = tab, sources = sources, prefs = prefs,
++					catalogueFilters = catalogueFilters, actions = headerActions,
++				)
+ 			}
+ 		}
++		setupCatalogueTab(binding)
+ 		showExploreTab(binding, metaViewModel.selectedTab.value)
+ 		metaViewModel.onOpen.observeEvent(viewLifecycleOwner, ::onOpenMetadataTarget)
+ 		// Next / Previous page keeps the old posters dimmed under a spinner while the new page loads. Jump back to
+@@ -319,11 +331,102 @@
+ 	private fun showExploreTab(binding: FragmentExploreBinding, index: Int) {
+ 		metaViewModel.selectedTab.value = index
+ 		val isMetadata = index == 1
+-		binding.header.root.isVisible = !isMetadata
+-		binding.pager.isVisible = !isMetadata
++		val isCatalogue = index == 2
++		binding.header.root.isVisible = index == 0
++		binding.pager.isVisible = index == 0
+ 		binding.metadataCompose.isVisible = isMetadata
++		binding.catalogueHost.isVisible = isCatalogue
++		updateCatalogueActive()
+ 		binding.swipeRefreshLayout.isRefreshing = false
+-		if (isMetadata) metaViewModel.sync() else binding.pager.post(::updatePagerHeight)
++		// The Catalogue scrolls by itself, so pulling down must not start a refresh over it
++		binding.swipeRefreshLayout.isEnabled = !isCatalogue
++		if (isCatalogue) {
++			binding.scrollView.scrollTo(0, 0)
++			sizeCatalogue(binding)
++		} else if (isMetadata) {
++			metaViewModel.sync()
++		} else {
++			binding.pager.post(::updatePagerHeight)
++		}
++	}
++
++	// ---- Explore: Catalogue ----------------------------------------------------------------------------------
++
++	private fun setupCatalogueTab(binding: FragmentExploreBinding) {
++		binding.catalogueCompose.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
++		val context = binding.root.context
++		val actions = org.koitharu.kotatsu.explore.ui.catalogue.CatalogueActions(
++			onVisible = catalogueViewModel::ensureDetails,
++			onPlayEpisode = { card ->
++				org.koitharu.kotatsu.anime.player.AnimePlayerLauncher.openEpisode(
++					requireContext(), card.manga, card.episode?.id ?: -1L,
++				)
++			},
++			onOpenDetails = { card -> router.openDetails(card.manga) },
++			onRead = { card -> router.openReader(card.manga) },
++			// Text-to-speech lives in the reader, so Listen opens the reader on the title
++			onListen = { card -> router.openReader(card.manga) },
++		)
++		binding.catalogueCompose.setContent {
++			DropSauceTheme {
++				val state by catalogueViewModel.state.collectAsState()
++				val prefs by metaViewModel.quickPrefs.collectAsState()
++				val active by catalogueViewModel.isActive.collectAsState()
++				org.koitharu.kotatsu.explore.ui.catalogue.CatalogueScreen(
++					state = state,
++					imageLoader = coil,
++					autoplay = prefs.catalogueAutoplay,
++					active = active,
++					resolvePreview = catalogueViewModel::resolvePreview,
++					actions = actions,
++				)
++			}
++		}
++		// Feed the Catalogue the same extension list the Sources tab shows, so mode and TV & Movies agree
++		val chosenSources = metaViewModel.quickPrefs.map { it.catalogueSources }.distinctUntilChanged()
++		kotlinx.coroutines.flow.combine(viewModel.visibleSources, viewModel.modeAndKindFlow, chosenSources) { list, modeKind, chosen ->
++			listOf(list, modeKind.first, modeKind.second, chosen)
++		}.observe(viewLifecycleOwner) { args ->
++			val list = args[0] as List<*>
++			val mode = args[1] as org.koitharu.kotatsu.home.ui.model.HomeMode
++			val kind = args[2] as org.koitharu.kotatsu.home.ui.model.StreamingKind
++			@Suppress("UNCHECKED_CAST")
++			val chosen = args[3] as Set<String>
++			val all = list.filterIsInstance<MangaSourceItem>().map { it.source.mangaSource to it.source.getTitle(context) }
++			// Your picks when any of them are installed in this mode, otherwise the first few sources
++			val picked = all.filter { it.first.name in chosen }
++			val entries = if (picked.isNotEmpty()) picked else all.take(4)
++			catalogueViewModel.setSources(
++				mode, kind == org.koitharu.kotatsu.home.ui.model.StreamingKind.TV_MOVIES && mode == org.koitharu.kotatsu.home.ui.model.HomeMode.ANIME, entries,
++			)
++		}
++		// Keep the Catalogue exactly one screen tall (below the header) whenever the layout changes
++		// (Vertical drags are protected from the outer scroller by TouchOwnerFrameLayout, the Catalogue's host.)
++		binding.exploreHeader.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
++			if (metaViewModel.selectedTab.value == 2) sizeCatalogue(binding)
++		}
++		binding.scrollView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
++			if (metaViewModel.selectedTab.value == 2) sizeCatalogue(binding)
++		}
++	}
++
++	/** The Catalogue fills what is left of the screen under the Explore header; it scrolls by itself. */
++	/** Previews (and their sound) run only while the Catalogue tab is showing and this screen is in front. */
++	private fun updateCatalogueActive() {
++		catalogueViewModel.isActive.value = metaViewModel.selectedTab.value == 2 && !isHidden && isResumed
++	}
++
++	override fun onPause() {
++		// Opening the player (or leaving the app) must silence the preview at once
++		catalogueViewModel.isActive.value = false
++		super.onPause()
++	}
++
++	private fun sizeCatalogue(binding: FragmentExploreBinding) {
++		val available = binding.scrollView.height - binding.exploreHeader.height
++		if (available > 0 && binding.catalogueHost.layoutParams.height != available) {
++			binding.catalogueHost.updateLayoutParams { height = available }
++		}
+ 	}
+ 
+ 	private fun onOpenMetadataTarget(target: MetaTarget) {
+@@ -344,6 +447,7 @@
+ 	/** Switching tabs hides this fragment without stopping it, so the bar comes back (or goes) here. */
+ 	override fun onHiddenChanged(hidden: Boolean) {
+ 		super.onHiddenChanged(hidden)
++		updateCatalogueActive()
+ 		syncMainAppBar()
+ 		// Settings may have been changed while another tab was showing
+ 		if (!hidden) applyTabDefaultOrSync()
+@@ -362,6 +466,7 @@
+ 
+ 	override fun onResume() {
+ 		super.onResume()
++		updateCatalogueActive()
+ 		if (!isHidden) syncMainAppBar()
+ 		// The metadata provider and "Open on Discover" are chosen in Settings; re-read them when coming back from there.
+ 		applyTabDefaultOrSync()
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueFilters.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueFilters.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueFilters.kt	1970-01-01 00:00:00.000000000 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueFilters.kt	2026-11-29 12:31:55.997093631 +0000
+@@ -0,0 +1,82 @@
++package org.koitharu.kotatsu.explore.ui.catalogue
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.ExperimentalLayoutApi
++import androidx.compose.foundation.layout.FlowRow
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.FilterChip
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.ModalBottomSheet
++import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.Button
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.unit.dp
++
++/** What the Catalogue feed lists: newest updates or the popular list, optionally narrowed by a keyword. */
++data class CatalogueFilters(
++	val sort: Sort = Sort.LATEST,
++	val query: String = "",
++) {
++	enum class Sort { LATEST, POPULAR }
++
++	val isActive: Boolean get() = sort != Sort.LATEST || query.isNotBlank()
++}
++
++@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
++@Composable
++fun CatalogueFiltersSheet(
++	current: CatalogueFilters,
++	hideAdult: Boolean,
++	adultAllowed: Boolean,
++	onHideAdult: (Boolean) -> Unit,
++	onApply: (CatalogueFilters) -> Unit,
++	onDismiss: () -> Unit,
++) {
++	var sort by remember { mutableStateOf(current.sort) }
++	var query by remember { mutableStateOf(current.query) }
++	ModalBottomSheet(onDismissRequest = onDismiss) {
++		Column(
++			Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
++			verticalArrangement = Arrangement.spacedBy(12.dp),
++		) {
++			Text("Catalogue filters", style = MaterialTheme.typography.titleLarge)
++			Text("Sort by", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
++			FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++				FilterChip(sort == CatalogueFilters.Sort.LATEST, { sort = CatalogueFilters.Sort.LATEST }, { Text("Latest updates") })
++				FilterChip(sort == CatalogueFilters.Sort.POPULAR, { sort = CatalogueFilters.Sort.POPULAR }, { Text("Popular") })
++			}
++			Text("Keyword", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
++			OutlinedTextField(
++				value = query,
++				onValueChange = { query = it },
++				singleLine = true,
++				placeholder = { Text("Search inside the chosen sources") },
++				modifier = Modifier.fillMaxWidth(),
++			)
++			FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++				FilterChip(
++					selected = hideAdult,
++					onClick = { onHideAdult(!hideAdult) },
++					label = { Text("Hide adult titles") },
++				)
++			}
++			Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++				OutlinedButton(onClick = { onApply(CatalogueFilters()) }) { Text("Reset") }
++				Button(onClick = { onApply(CatalogueFilters(sort, query.trim())) }) { Text("Apply") }
++			}
++		}
++	}
++}
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CataloguePreview.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CataloguePreview.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CataloguePreview.kt	1970-01-01 00:00:00.000000000 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CataloguePreview.kt	2026-11-29 12:31:55.997007848 +0000
+@@ -0,0 +1,140 @@
++package org.koitharu.kotatsu.explore.ui.catalogue
++
++import android.content.Context
++import android.net.Uri
++import androidx.compose.runtime.Stable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.media3.common.AudioAttributes
++import androidx.media3.common.C
++import androidx.media3.common.MediaItem
++import androidx.media3.common.MimeTypes
++import androidx.media3.common.PlaybackException
++import androidx.media3.common.Player
++import androidx.media3.datasource.DataSource
++import androidx.media3.datasource.DefaultHttpDataSource
++import androidx.media3.datasource.okhttp.OkHttpDataSource
++import androidx.media3.exoplayer.ExoPlayer
++import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
++import eu.kanade.tachiyomi.network.NetworkHelper
++import okhttp3.OkHttpClient
++import org.koitharu.kotatsu.anime.AnimeStream
++import org.koitharu.kotatsu.anime.player.AnimeStreamProxy
++import org.koitharu.kotatsu.anime.player.StreamKind
++import uy.kohesive.injekt.Injekt
++import uy.kohesive.injekt.api.get
++
++/** A stream to try for a preview, with what it really is (HLS / DASH / file) found by probing it. */
++internal class PreviewCandidate(val stream: AnimeStream, val kind: StreamKind)
++
++/**
++ * One ExoPlayer shared by the whole Catalogue feed: it plays whichever card is in focus, with sound, and is
++ * released with the screen. [readyKey] is the card whose first frame is on screen, so the card can fade the
++ * video in over its thumbnail only once there is something to show. A stream that fails is retried through the
++ * local proxy, then the next candidate is tried, then the preview quietly gives up.
++ */
++@Stable
++internal class CataloguePreview(
++	context: Context,
++	private val resolve: suspend (CatalogueCard) -> List<PreviewCandidate>,
++) {
++
++	val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
++		// Previews have sound, and take audio focus so music or another app pauses for them
++		setAudioAttributes(
++			AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
++			true,
++		)
++		volume = 1f
++		repeatMode = Player.REPEAT_MODE_ONE
++		playWhenReady = true
++	}
++
++	/** The card whose video is rendering; null while nothing plays or the first frame is still loading. */
++	var readyKey by mutableStateOf<String?>(null)
++		private set
++
++	/** The card that owns the player surface right now (its stream may still be loading). */
++	var focusKey by mutableStateOf<String?>(null)
++		private set
++
++	private var candidates: List<PreviewCandidate> = emptyList()
++	private var index = 0
++	private var triedProxy = false
++
++	init {
++		player.addListener(object : Player.Listener {
++			override fun onRenderedFirstFrame() {
++				readyKey = focusKey
++			}
++
++			override fun onPlayerError(error: PlaybackException) {
++				if (focusKey == null) return
++				if (!triedProxy) {
++					triedProxy = true
++					startCurrent(useProxy = true)
++				} else if (index + 1 < candidates.size) {
++					index++
++					triedProxy = false
++					startCurrent(useProxy = false)
++				} else {
++					stop()
++				}
++			}
++		})
++	}
++
++	/** Cancellation-safe: the caller runs this in collectLatest, so a newer focus cancels a slow stream lookup. */
++	suspend fun play(card: CatalogueCard?) {
++		stop()
++		if (card == null || card.episode == null) return
++		val found = resolve(card)
++		if (found.isEmpty()) return
++		candidates = found
++		index = 0
++		triedProxy = false
++		focusKey = card.key
++		startCurrent(useProxy = false)
++	}
++
++	fun stop() {
++		readyKey = null
++		focusKey = null
++		candidates = emptyList()
++		player.stop()
++		player.clearMediaItems()
++	}
++
++	fun release() {
++		stop()
++		player.release()
++	}
++
++	private fun startCurrent(useProxy: Boolean) {
++		val candidate = candidates.getOrNull(index) ?: return
++		val stream = candidate.stream
++		val video = stream.video
++		val client: OkHttpClient = stream.client ?: Injekt.get<NetworkHelper>().client
++		val headers = HashMap<String, String>()
++		video.headers?.let { h -> for (i in 0 until h.size) headers[h.name(i)] = h.value(i) }
++		val url = if (useProxy) AnimeStreamProxy.proxyUrl(client, video.videoUrl, headers) else video.videoUrl
++		val factory: DataSource.Factory = if (useProxy) {
++			DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
++		} else {
++			OkHttpDataSource.Factory(client)
++				.setDefaultRequestProperties(headers.filterKeys { !it.equals("User-Agent", true) })
++				.apply { headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.let { setUserAgent(it.value) } }
++		}
++		val item = MediaItem.Builder().setUri(Uri.parse(url)).apply {
++			// The probe looked at the bytes, so extension-less playlist URLs still play
++			when (candidate.kind) {
++				StreamKind.HLS -> setMimeType(MimeTypes.APPLICATION_M3U8)
++				StreamKind.DASH -> setMimeType(MimeTypes.APPLICATION_MPD)
++				else -> Unit
++			}
++		}.build()
++		player.setMediaSource(DefaultMediaSourceFactory(factory).createMediaSource(item))
++		player.prepare()
++	}
++}
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueScreen.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueScreen.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueScreen.kt	1970-01-01 00:00:00.000000000 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueScreen.kt	2026-11-29 12:31:55.997019525 +0000
+@@ -0,0 +1,401 @@
++package org.koitharu.kotatsu.explore.ui.catalogue
++
++import android.content.Context
++import android.net.ConnectivityManager
++import android.view.LayoutInflater
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.aspectRatio
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.lazy.rememberLazyListState
++import androidx.compose.foundation.pager.HorizontalPager
++import androidx.compose.foundation.pager.VerticalPager
++import androidx.compose.foundation.pager.rememberPagerState
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.Button
++import androidx.compose.material3.CircularProgressIndicator
++import androidx.compose.material3.Icon
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.derivedStateOf
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.snapshotFlow
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.alpha
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.res.painterResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.ui.viewinterop.AndroidView
++import androidx.media3.ui.PlayerView
++import coil3.ImageLoader
++import coil3.compose.AsyncImage
++import coil3.request.ImageRequest
++import coil3.request.crossfade
++import kotlinx.coroutines.FlowPreview
++import kotlinx.coroutines.flow.collectLatest
++import kotlinx.coroutines.flow.debounce
++import kotlinx.coroutines.flow.distinctUntilChanged
++import org.koitharu.kotatsu.R
++import org.koitharu.kotatsu.anime.AnimeEpisodeMeta
++import org.koitharu.kotatsu.anime.player.AnimePlaybackSession
++import org.koitharu.kotatsu.core.prefs.AppSettings
++import org.koitharu.kotatsu.core.util.ext.mangaSourceExtra
++import org.koitharu.kotatsu.home.ui.model.HomeMode
++import kotlin.math.abs
++
++class CatalogueActions(
++	val onVisible: (Int) -> Unit,
++	/** Anime / TV: straight into the portrait watch page on this episode. */
++	val onPlayEpisode: (CatalogueCard) -> Unit,
++	val onOpenDetails: (CatalogueCard) -> Unit,
++	/** Manga / webtoon / novel: open the reader on the title. */
++	val onRead: (CatalogueCard) -> Unit,
++	val onListen: (CatalogueCard) -> Unit,
++)
++
++private fun isAutoplayAllowed(context: Context, mode: String): Boolean = when (mode) {
++	AppSettings.CATALOGUE_AUTOPLAY_OFF -> false
++	AppSettings.CATALOGUE_AUTOPLAY_ALWAYS -> true
++	else -> {
++		val cm = context.getSystemService(ConnectivityManager::class.java)
++		cm != null && !cm.isActiveNetworkMetered
++	}
++}
++
++@Composable
++fun CatalogueScreen(
++	state: CatalogueState,
++	imageLoader: ImageLoader,
++	autoplay: String,
++	active: Boolean,
++	resolvePreview: suspend (CatalogueCard) -> List<PreviewCandidate>,
++	actions: CatalogueActions,
++	modifier: Modifier = Modifier,
++) {
++	Box(modifier.fillMaxSize()) {
++		when {
++			state.noSources -> Message("No extensions installed for this mode yet.\nAdd some from the extension settings.")
++			state.isLoading && state.cards.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center))
++			state.failed && state.cards.isEmpty() -> Message("Nothing loaded. Pull the tab again or check your connection.")
++			state.mode == HomeMode.ANIME ->
++				EpisodeFeed(state, imageLoader, autoplay, active, resolvePreview, actions)
++			else -> ShortsFeed(state, imageLoader, actions)
++		}
++	}
++}
++
++@Composable
++private fun androidx.compose.foundation.layout.BoxScope.Message(text: String) {
++	Text(
++		text,
++		modifier = Modifier.align(Alignment.Center).padding(32.dp),
++		style = MaterialTheme.typography.bodyMedium,
++		color = MaterialTheme.colorScheme.onSurfaceVariant,
++	)
++}
++
++// ---- Anime & TV: a YouTube-style feed of episodes ----------------------------------------------------------
++
++@OptIn(FlowPreview::class)
++@Composable
++private fun EpisodeFeed(
++	state: CatalogueState,
++	imageLoader: ImageLoader,
++	autoplay: String,
++	active: Boolean,
++	resolvePreview: suspend (CatalogueCard) -> List<PreviewCandidate>,
++	actions: CatalogueActions,
++) {
++	val context = LocalContext.current
++	val listState = rememberLazyListState()
++	val cards = state.cards
++	val preview = remember { CataloguePreview(context, resolvePreview) }
++	DisposableEffect(Unit) { onDispose { preview.release() } }
++
++	// The card nearest the middle of the screen is the one in focus
++	val focusedKey by remember {
++		derivedStateOf {
++			val info = listState.layoutInfo
++			val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
++			info.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2 - middle) }?.key as? String
++		}
++	}
++	LaunchedEffect(listState) {
++		snapshotFlow { listState.firstVisibleItemIndex }.collect { actions.onVisible(it) }
++	}
++	// A preview starts once the feed has been still for half a second, and stops the moment it moves
++	LaunchedEffect(autoplay, active, listState) {
++		snapshotFlow {
++			if (!active || !isAutoplayAllowed(context, autoplay) || listState.isScrollInProgress) null else focusedKey
++		}
++			.distinctUntilChanged()
++			.debounce { if (it == null) 0L else 400L }
++			.collectLatest { key -> preview.play(cards.firstOrNull { it.key == key }) }
++	}
++
++	LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
++		items(cards, key = { it.key }) { card ->
++			EpisodeCard(card, imageLoader, preview, actions)
++		}
++		if (state.isLoadingMore) {
++			item(key = "more") {
++				Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
++					CircularProgressIndicator(Modifier.size(28.dp))
++				}
++			}
++		}
++	}
++}
++
++@Composable
++private fun EpisodeCard(
++	card: CatalogueCard,
++	imageLoader: ImageLoader,
++	preview: CataloguePreview,
++	actions: CatalogueActions,
++) {
++	val ctx = LocalContext.current
++	val episode = card.episode
++	// The episode's own image when the extension gives one, else the widest art the title has
++	val thumb = (episode?.let { AnimeEpisodeMeta.previews[it.id] }) ?: card.manga.largeCoverUrl ?: card.manga.coverUrl
++	val playing = preview.readyKey == card.key
++	Column(
++		Modifier
++			.fillMaxWidth()
++			.clickable { if (episode != null) actions.onPlayEpisode(card) else actions.onOpenDetails(card) }
++			.padding(bottom = 18.dp),
++	) {
++		Box(
++			Modifier
++				.fillMaxWidth()
++				.padding(horizontal = 8.dp)
++				.aspectRatio(16f / 9f)
++				.clip(RoundedCornerShape(16.dp))
++				.background(MaterialTheme.colorScheme.surfaceContainerHighest),
++		) {
++			AsyncImage(
++				model = remember(thumb, card.manga.source) {
++					ImageRequest.Builder(ctx).data(thumb).crossfade(true).mangaSourceExtra(card.manga.source).build()
++				},
++				imageLoader = imageLoader,
++				contentDescription = null,
++				contentScale = ContentScale.Crop,
++				modifier = Modifier.matchParentSize(),
++			)
++			// Only the focused card owns the player surface; everyone else keeps just the thumbnail
++			if (card.key == preview.focusKey) {
++				AndroidView(
++					factory = { c ->
++						// A texture view (see the layout) so the video can fade in over the thumbnail
++						(LayoutInflater.from(c).inflate(R.layout.view_catalogue_preview, null) as PlayerView).apply {
++							player = preview.player
++						}
++					},
++					onRelease = { it.player = null },
++					modifier = Modifier.matchParentSize().alpha(if (playing) 1f else 0f),
++				)
++			}
++			if (episode != null) {
++				Text(
++					AnimePlaybackSession.episodeLabel(episode),
++					color = Color.White,
++					fontSize = 12.sp,
++					fontWeight = FontWeight.SemiBold,
++					modifier = Modifier
++						.align(Alignment.BottomEnd)
++						.padding(8.dp)
++						.clip(RoundedCornerShape(6.dp))
++						.background(Color(0xB3000000))
++						.padding(horizontal = 6.dp, vertical = 2.dp),
++				)
++			}
++			if (card.details == CatalogueCard.DETAILS_LOADING) {
++				CircularProgressIndicator(Modifier.align(Alignment.Center).size(26.dp), color = Color.White, strokeWidth = 2.dp)
++			}
++		}
++		Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalAlignment = Alignment.Top) {
++			AsyncImage(
++				model = remember(card.manga.coverUrl, card.manga.source) {
++					ImageRequest.Builder(ctx).data(card.manga.coverUrl).crossfade(true).mangaSourceExtra(card.manga.source).build()
++				},
++				imageLoader = imageLoader,
++				contentDescription = null,
++				contentScale = ContentScale.Crop,
++				modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
++			)
++			Spacer(Modifier.width(12.dp))
++			Column(Modifier.weight(1f)) {
++				val episodeTitle = episode?.title?.takeIf { it.isNotBlank() }
++				Text(
++					episodeTitle ?: card.manga.title,
++					style = MaterialTheme.typography.titleSmall,
++					maxLines = 2,
++					overflow = TextOverflow.Ellipsis,
++				)
++				// Channel line: the anime, its season, and where it comes from
++				Text(
++					listOfNotNull(card.manga.title.takeIf { episodeTitle != null }, card.seasonLabel, card.sourceTitle)
++						.joinToString(" · "),
++					style = MaterialTheme.typography.bodySmall,
++					color = MaterialTheme.colorScheme.onSurfaceVariant,
++					maxLines = 1,
++					overflow = TextOverflow.Ellipsis,
++				)
++			}
++		}
++	}
++}
++
++// ---- Manga / webtoon / novel: a shorts-style vertical pager ---------------------------------------------------
++
++@Composable
++private fun ShortsFeed(state: CatalogueState, imageLoader: ImageLoader, actions: CatalogueActions) {
++	val cards = state.cards
++	val pager = rememberPagerState(pageCount = { cards.size })
++	LaunchedEffect(pager) {
++		snapshotFlow { pager.currentPage }.collect { actions.onVisible(it) }
++	}
++	// beyondViewportPageCount = 1 composes the next card early, so its pages are already decoded when it arrives
++	VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { cards[it].key }) { index ->
++		val card = cards[index]
++		if (state.mode == HomeMode.NOVEL) NovelShort(card, imageLoader, actions) else MangaShort(card, imageLoader, actions)
++	}
++}
++
++@Composable
++private fun MangaShort(card: CatalogueCard, imageLoader: ImageLoader, actions: CatalogueActions) {
++	val ctx = LocalContext.current
++	// The cover first, then the newest chapter's first pages once they have loaded
++	val images = remember(card.pages, card.manga.coverUrl) {
++		listOfNotNull(card.manga.coverUrl) + card.pages
++	}
++	Box(Modifier.fillMaxSize().background(Color.Black)) {
++		val inner = rememberPagerState(pageCount = { images.size.coerceAtLeast(1) })
++		HorizontalPager(state = inner, modifier = Modifier.fillMaxSize()) { i ->
++			AsyncImage(
++				model = remember(images.getOrNull(i), card.manga.source) {
++					ImageRequest.Builder(ctx).data(images.getOrNull(i)).crossfade(true).mangaSourceExtra(card.manga.source).build()
++				},
++				imageLoader = imageLoader,
++				contentDescription = null,
++				contentScale = ContentScale.Fit,
++				modifier = Modifier.fillMaxSize(),
++			)
++		}
++		if (card.details == CatalogueCard.DETAILS_LOADING) {
++			CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(16.dp).size(22.dp), color = Color.White, strokeWidth = 2.dp)
++		}
++		ShortOverlay(card, actions, primaryLabel = "Read", onPrimary = { actions.onRead(card) }, secondaryLabel = "Details") {
++			actions.onOpenDetails(card)
++		}
++		if (images.size > 1) {
++			Text(
++				"${inner.currentPage + 1}/${images.size}",
++				color = Color.White,
++				fontSize = 12.sp,
++				modifier = Modifier.align(Alignment.TopStart).padding(16.dp)
++					.clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 2.dp),
++			)
++		}
++	}
++}
++
++@Composable
++private fun NovelShort(card: CatalogueCard, imageLoader: ImageLoader, actions: CatalogueActions) {
++	val ctx = LocalContext.current
++	Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
++		Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 150.dp)) {
++			Row(verticalAlignment = Alignment.CenterVertically) {
++				AsyncImage(
++					model = remember(card.manga.coverUrl, card.manga.source) {
++						ImageRequest.Builder(ctx).data(card.manga.coverUrl).crossfade(true).mangaSourceExtra(card.manga.source).build()
++					},
++					imageLoader = imageLoader,
++					contentDescription = null,
++					contentScale = ContentScale.Crop,
++					modifier = Modifier.width(72.dp).height(104.dp).clip(RoundedCornerShape(10.dp))
++						.background(MaterialTheme.colorScheme.surfaceContainerHighest),
++				)
++				Spacer(Modifier.width(14.dp))
++				Column {
++					Text(card.manga.title, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
++					card.episode?.title?.takeIf { it.isNotBlank() }?.let {
++						Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2)
++					}
++				}
++			}
++			Spacer(Modifier.height(20.dp))
++			when {
++				card.excerpt != null -> Text(
++					card.excerpt,
++					style = MaterialTheme.typography.bodyLarge,
++					lineHeight = 28.sp,
++					overflow = TextOverflow.Ellipsis,
++				)
++				card.details == CatalogueCard.DETAILS_FAILED -> Text("No preview available.", color = MaterialTheme.colorScheme.onSurfaceVariant)
++				else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
++			}
++		}
++		ShortOverlay(card, actions, primaryLabel = "Read", onPrimary = { actions.onRead(card) }, secondaryLabel = "Listen") {
++			actions.onListen(card)
++		}
++	}
++}
++
++@Composable
++private fun androidx.compose.foundation.layout.BoxScope.ShortOverlay(
++	card: CatalogueCard,
++	actions: CatalogueActions,
++	primaryLabel: String,
++	onPrimary: () -> Unit,
++	secondaryLabel: String,
++	onSecondary: () -> Unit,
++) {
++	Column(
++		Modifier
++			.align(Alignment.BottomStart)
++			.fillMaxWidth()
++			.background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
++			.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp),
++	) {
++		Text(card.manga.title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
++		Text(
++			listOfNotNull(card.sourceTitle, card.episode?.title?.takeIf { it.isNotBlank() }).joinToString(" · "),
++			color = Color(0xCCFFFFFF),
++			style = MaterialTheme.typography.bodySmall,
++			maxLines = 1,
++			overflow = TextOverflow.Ellipsis,
++		)
++		Spacer(Modifier.height(10.dp))
++		Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
++			Button(onClick = onPrimary) { Text(primaryLabel) }
++			OutlinedButton(onClick = onSecondary) { Text(secondaryLabel, color = Color.White) }
++		}
++	}
++}
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueViewModel.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueViewModel.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueViewModel.kt	1970-01-01 00:00:00.000000000 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueViewModel.kt	2026-11-29 12:31:55.996991606 +0000
+@@ -0,0 +1,271 @@
++package org.koitharu.kotatsu.explore.ui.catalogue
++
++import android.content.Context
++import androidx.core.text.HtmlCompat
++import androidx.lifecycle.ViewModel
++import androidx.lifecycle.viewModelScope
++import dagger.hilt.android.lifecycle.HiltViewModel
++import dagger.hilt.android.qualifiers.ApplicationContext
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitAll
++import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.sync.Semaphore
++import kotlinx.coroutines.sync.withPermit
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeout
++import org.koitharu.kotatsu.anime.AnimeEpisodeFilters
++import org.koitharu.kotatsu.anime.AnimeMangaRepository
++import org.koitharu.kotatsu.anime.AnimeStream
++import org.koitharu.kotatsu.anime.player.AnimeStreamAutoPicker
++import org.koitharu.kotatsu.anime.player.AnimeStreamProbe
++import org.koitharu.kotatsu.anime.player.StreamKind
++import org.koitharu.kotatsu.core.parser.MangaRepository
++import org.koitharu.kotatsu.core.prefs.AppSettings
++import org.koitharu.kotatsu.home.ui.model.HomeMode
++import org.koitharu.kotatsu.parsers.model.Manga
++import org.koitharu.kotatsu.parsers.model.MangaChapter
++import org.koitharu.kotatsu.parsers.model.MangaListFilter
++import org.koitharu.kotatsu.parsers.model.MangaSource
++import org.koitharu.kotatsu.parsers.model.SortOrder
++import javax.inject.Inject
++
++/**
++ * One card of the Catalogue. In Anime / TV & Movies it stands for the newest episode of a title (thumbnail,
++ * "anime · Season N" as the channel line); in Manga / Webtoon it carries the first pages of the newest chapter;
++ * in Novel it carries an excerpt of the newest chapter. Everything below [manga] is filled in lazily, only for
++ * cards near the screen, because each needs a details call.
++ */
++data class CatalogueCard(
++	val key: String,
++	val manga: Manga,
++	val sourceTitle: String,
++	val details: Int = DETAILS_NONE,
++	val episode: MangaChapter? = null,
++	/** "Season 2" when the episode names one, else null. */
++	val seasonLabel: String? = null,
++	val chapterCount: Int = 0,
++	/** Manga: resolved image URLs of the newest chapter's first pages. */
++	val pages: List<String> = emptyList(),
++	/** Novel: plain-text start of the newest chapter. */
++	val excerpt: String? = null,
++) {
++	companion object {
++		const val DETAILS_NONE = 0
++		const val DETAILS_LOADING = 1
++		const val DETAILS_DONE = 2
++		const val DETAILS_FAILED = 3
++	}
++}
++
++data class CatalogueState(
++	val mode: HomeMode = HomeMode.ANIME,
++	val tvMovies: Boolean = false,
++	val cards: List<CatalogueCard> = emptyList(),
++	val isLoading: Boolean = false,
++	val isLoadingMore: Boolean = false,
++	val noSources: Boolean = false,
++	val failed: Boolean = false,
++)
++
++@HiltViewModel
++class CatalogueViewModel @Inject constructor(
++	private val repositoryFactory: MangaRepository.Factory,
++	private val settings: AppSettings,
++	@ApplicationContext private val appContext: Context,
++) : ViewModel() {
++
++	private val mutableState = MutableStateFlow(CatalogueState())
++	val state: StateFlow<CatalogueState> = mutableState.asStateFlow()
++
++	private var sources: List<Pair<MangaSource, String>> = emptyList()
++
++	private val mutableFilters = MutableStateFlow(CatalogueFilters())
++	val filters: StateFlow<CatalogueFilters> = mutableFilters.asStateFlow()
++
++	fun setFilters(value: CatalogueFilters) {
++		if (value == mutableFilters.value) return
++		mutableFilters.value = value
++		refresh()
++	}
++	private var loadedKey: String? = null
++	private var feedJob: Job? = null
++	private val offsets = HashMap<String, Int>()
++	private val detailJobs = HashMap<String, Job>()
++
++	// Details calls are heavy (each hits the extension's site); never run more than a few at once
++	private val detailGate = Semaphore(3)
++
++	/**
++	 * Called by the fragment whenever the installed sources of the active mode change. Reloads only when the
++	 * mode or the set of sources actually differs, so switching tabs back and forth keeps the feed.
++	 */
++	fun setSources(mode: HomeMode, tvMovies: Boolean, list: List<Pair<MangaSource, String>>) {
++		val key = "$mode|$tvMovies|${mutableFilters.value}|" + list.joinToString(",") { it.first.name }
++		sources = list
++		if (key == loadedKey) return
++		loadedKey = key
++		feedJob?.cancel()
++		detailJobs.values.forEach { it.cancel() }
++		detailJobs.clear()
++		offsets.clear()
++		mutableState.value = CatalogueState(mode = mode, tvMovies = tvMovies, isLoading = list.isNotEmpty(), noSources = list.isEmpty())
++		if (list.isNotEmpty()) loadFeed(reset = true)
++	}
++
++	fun refresh() {
++		loadedKey = null
++		val s = mutableState.value
++		setSources(s.mode, s.tvMovies, sources)
++	}
++
++	fun loadMore() {
++		val s = mutableState.value
++		if (s.isLoading || s.isLoadingMore || sources.isEmpty()) return
++		loadFeed(reset = false)
++	}
++
++	private fun loadFeed(reset: Boolean) {
++		feedJob?.cancel()
++		feedJob = viewModelScope.launch {
++			if (!reset) mutableState.update { it.copy(isLoadingMore = true) }
++			// A handful of sources is plenty for a feed, and keeps the number of site requests small
++			val picked = sources.take(MAX_SOURCES)
++			val hideAdult = settings.isHomeHideNsfw
++			val batches: List<List<CatalogueCard>> = coroutineScope {
++				picked.map { (source, title) ->
++					async(Dispatchers.IO) {
++						runCatching {
++							withTimeout(LIST_TIMEOUT_MS) {
++								val repo = repositoryFactory.create(source)
++								val offset = offsets[source.name] ?: 0
++								// Newest first where the extension supports it, otherwise its popular list
++								val f = mutableFilters.value
++								val filter = f.query.takeIf { it.isNotBlank() }?.let { MangaListFilter(query = it) }
++								val first = if (f.sort == CatalogueFilters.Sort.POPULAR) SortOrder.POPULARITY else SortOrder.UPDATED
++								val second = if (first == SortOrder.UPDATED) SortOrder.POPULARITY else SortOrder.UPDATED
++								val list = runCatching { repo.getList(offset, first, filter) }.getOrDefault(emptyList())
++									.ifEmpty { repo.getList(offset, second, filter) }
++								offsets[source.name] = offset + list.size
++								list.asSequence()
++									.filter { !(hideAdult && it.isNsfw) }
++									.take(PER_SOURCE)
++									.map { CatalogueCard(key = "${source.name}|${it.id}", manga = it, sourceTitle = title) }
++									.toList()
++							}
++						}.getOrDefault(emptyList())
++					}
++				}.awaitAll()
++			}
++			// Interleave sources so one extension never fills the first screens
++			val merged = ArrayList<CatalogueCard>()
++			var i = 0
++			while (batches.any { i < it.size }) {
++				batches.forEach { b -> b.getOrNull(i)?.let(merged::add) }
++				i++
++			}
++			mutableState.update { cur ->
++				val known = cur.cards.mapTo(HashSet()) { it.key }
++				val all = if (reset) merged else cur.cards + merged.filter { it.key !in known }
++				cur.copy(cards = all, isLoading = false, isLoadingMore = false, failed = all.isEmpty())
++			}
++			// The first screens need their details at once
++			ensureDetails(0)
++		}
++	}
++
++	/** Loads details for the cards at [index] and the few after it; call as the feed scrolls. */
++	fun ensureDetails(index: Int) {
++		val cards = mutableState.value.cards
++		if (cards.isEmpty()) return
++		val from = (index - 1).coerceAtLeast(0)
++		val to = (index + AHEAD).coerceAtMost(cards.lastIndex)
++		for (i in from..to) {
++			val card = cards[i]
++			if (card.details != CatalogueCard.DETAILS_NONE) continue
++			patch(card.key) { it.copy(details = CatalogueCard.DETAILS_LOADING) }
++			detailJobs[card.key] = viewModelScope.launch(Dispatchers.IO) {
++				val loaded = detailGate.withPermit {
++					runCatching { withTimeout(DETAILS_TIMEOUT_MS) { loadDetails(card) } }.getOrNull()
++				}
++				patch(card.key) { loaded ?: it.copy(details = CatalogueCard.DETAILS_FAILED) }
++			}
++		}
++		if (index >= cards.size - 4) loadMore()
++	}
++
++	private suspend fun loadDetails(card: CatalogueCard): CatalogueCard {
++		val repo = repositoryFactory.create(card.manga.source)
++		val full = repo.getDetails(card.manga)
++		val chapters = full.chapters.orEmpty()
++		// Extensions list oldest first here, so the newest is last
++		val latest = chapters.lastOrNull() ?: return card.copy(manga = full, details = CatalogueCard.DETAILS_FAILED)
++		val base = card.copy(
++			manga = full,
++			details = CatalogueCard.DETAILS_DONE,
++			episode = latest,
++			chapterCount = chapters.size,
++			seasonLabel = AnimeEpisodeFilters.seasonOf(latest)?.let { AnimeEpisodeFilters.seasonLabel(it) },
++		)
++		return when (mutableState.value.mode) {
++			HomeMode.ANIME -> base
++			HomeMode.MANGA -> {
++				val pages = runCatching { repo.getPages(full, latest) }.getOrDefault(emptyList())
++					.take(MANGA_PREVIEW_PAGES)
++					.mapNotNull { page -> runCatching { repo.getPageUrl(page) }.getOrNull() }
++				base.copy(pages = pages)
++			}
++			HomeMode.NOVEL -> {
++				val html = runCatching { repo.getChapterHtml(latest) }.getOrNull()
++				base.copy(excerpt = html?.let(::excerptOf))
++			}
++		}
++	}
++
++	private fun excerptOf(html: String): String? =
++		HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_COMPACT).toString()
++			.replace(Regex("\\s+"), " ").trim().take(EXCERPT_CHARS).takeIf { it.isNotBlank() }
++
++	private fun patch(key: String, transform: (CatalogueCard) -> CatalogueCard) {
++		mutableState.update { cur ->
++			cur.copy(cards = cur.cards.map { if (it.key == key) transform(it) else it })
++		}
++	}
++
++	/**
++	 * The stream a muted preview should use: the same pick the player would make on its own (saved quality and
++	 * Sub / Dub), so a preview never shows something the episode page would not. Null when none resolves.
++	 */
++	internal suspend fun resolvePreview(card: CatalogueCard): List<PreviewCandidate> = withContext(Dispatchers.IO) {
++		val episode = card.episode ?: return@withContext emptyList()
++		val repo = repositoryFactory.create(card.manga.source) as? AnimeMangaRepository ?: return@withContext emptyList()
++		val streams = runCatching { withTimeout(STREAM_TIMEOUT_MS) { repo.getStreams(episode) } }.getOrDefault(emptyList())
++		// The best few, each probed so an extension-less HLS URL is not mistaken for a plain file
++		AnimeStreamAutoPicker.order(appContext, streams, null).take(PREVIEW_CANDIDATES).mapNotNull { i ->
++			val stream = streams[i]
++			val probe = runCatching { AnimeStreamProbe.probe(stream) }.getOrNull()
++			if (probe == null || probe.kind == StreamKind.ERROR) null else PreviewCandidate(stream, probe.kind)
++		}
++	}
++
++	/** True while the Catalogue tab is on screen; previews (and their sound) stop the moment it is not. */
++	val isActive = MutableStateFlow(false)
++
++	private companion object {
++		const val MAX_SOURCES = 8
++		const val PER_SOURCE = 10
++		const val AHEAD = 2
++		const val MANGA_PREVIEW_PAGES = 5
++		const val EXCERPT_CHARS = 700
++		const val LIST_TIMEOUT_MS = 15_000L
++		const val DETAILS_TIMEOUT_MS = 20_000L
++		const val STREAM_TIMEOUT_MS = 20_000L
++		const val PREVIEW_CANDIDATES = 3
++	}
++}
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/TouchOwnerFrameLayout.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/TouchOwnerFrameLayout.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/TouchOwnerFrameLayout.kt	1970-01-01 00:00:00.000000000 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/TouchOwnerFrameLayout.kt	2026-11-29 12:31:55.997105408 +0000
+@@ -0,0 +1,22 @@
++package org.koitharu.kotatsu.explore.ui.catalogue
++
++import android.content.Context
++import android.util.AttributeSet
++import android.view.MotionEvent
++import android.widget.FrameLayout
++
++/**
++ * Hosts the Catalogue inside Explore's NestedScrollView. The moment a finger goes down here it asks every
++ * ancestor to stop intercepting, so vertical drags reach the feed instead of the outer scroller (and
++ * pull-to-refresh) stealing them.
++ */
++class TouchOwnerFrameLayout @JvmOverloads constructor(
++	context: Context,
++	attrs: AttributeSet? = null,
++) : FrameLayout(context, attrs) {
++
++	override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
++		if (ev.actionMasked == MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
++		return super.dispatchTouchEvent(ev)
++	}
++}
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt	2026-11-29 11:53:34.194344783 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt	2026-11-29 12:31:55.996385267 +0000
+@@ -64,6 +64,10 @@
+ 	val onLanguageFilter: () -> Unit,
+ 	val onOpenExtensionSettings: () -> Unit,
+ 	val onDiscoverDefault: (Boolean) -> Unit,
++	val onCatalogueDefault: (Boolean) -> Unit,
++	val onCatalogueSources: (Set<String>) -> Unit,
++	val onCatalogueFilters: (org.koitharu.kotatsu.explore.ui.catalogue.CatalogueFilters) -> Unit,
++	val onCatalogueAutoplay: (String) -> Unit,
+ 	val onSetListView: (Boolean) -> Unit,
+ 	val onAutoUpdateExtensions: (Boolean) -> Unit,
+ 	val onHideAdult: (Boolean) -> Unit,
+@@ -90,9 +94,11 @@
+ 	tab: Int,
+ 	sources: List<ExploreSourceEntry>,
+ 	prefs: ExploreQuickPrefs,
++	catalogueFilters: org.koitharu.kotatsu.explore.ui.catalogue.CatalogueFilters,
+ 	actions: ExploreHeaderActions,
+ ) {
+ 	var showFilters by remember { mutableStateOf(false) }
++	var showCatalogueFilters by remember { mutableStateOf(false) }
+ 	var showQuickPrefs by remember { mutableStateOf(false) }
+ 	Column(
+ 		// 6dp on top mirrors Home's header row, so the two tabs' headers sit at the same height
+@@ -118,6 +124,21 @@
+ 					}
+ 				}
+ 			}
++			if (tab == 2) {
++				Box {
++					HeaderIcon(R.drawable.ic_filter_funnel, "Catalogue filters") { showCatalogueFilters = true }
++					if (catalogueFilters.isActive) {
++						Box(
++							Modifier
++								.align(Alignment.TopEnd)
++								.padding(top = 8.dp, end = 8.dp)
++								.size(9.dp)
++								.clip(CircleShape)
++								.background(MaterialTheme.colorScheme.primary),
++						)
++					}
++				}
++			}
+ 			HeaderIcon(R.drawable.ic_tune, "Quick preferences") { showQuickPrefs = true }
+ 		}
+ 	}
+@@ -135,9 +156,23 @@
+ 			onDismiss = { showFilters = false },
+ 		)
+ 	}
++	if (showCatalogueFilters) {
++		org.koitharu.kotatsu.explore.ui.catalogue.CatalogueFiltersSheet(
++			current = catalogueFilters,
++			hideAdult = prefs.hideAdult,
++			adultAllowed = prefs.adultAllowed,
++			onHideAdult = actions.onHideAdult,
++			onApply = {
++				showCatalogueFilters = false
++				actions.onCatalogueFilters(it)
++			},
++			onDismiss = { showCatalogueFilters = false },
++		)
++	}
+ 	if (showQuickPrefs) {
+ 		QuickPrefsSheet(
+ 			prefs = prefs,
++			sources = sources,
+ 			tab = tab,
+ 			discoverLabel = discoverTabLabel(state.provider),
+ 			isListView = state.isListView,
+@@ -177,13 +212,13 @@
+ 				horizontalArrangement = Arrangement.spacedBy(8.dp),
+ 			) {
+ 				Icon(
+-					painter = painterResource(if (tab == 1) FEED_ICONS.getValue(feed) else R.drawable.ic_explore_normal),
++					painter = painterResource(when (tab) { 1 -> FEED_ICONS.getValue(feed); 2 -> R.drawable.ic_play_circle; else -> R.drawable.ic_explore_normal }),
+ 					contentDescription = null,
+ 					tint = MaterialTheme.colorScheme.primary,
+ 					modifier = Modifier.size(16.dp),
+ 				)
+ 				Text(
+-					text = (if (tab == 1) feed.label else "Sources").uppercase(),
++					text = (when (tab) { 1 -> feed.label; 2 -> "Catalogue"; else -> "Sources" }).uppercase(),
+ 					style = MaterialTheme.typography.labelLarge,
+ 					fontWeight = FontWeight.ExtraBold,
+ 					letterSpacing = 1.sp,
+@@ -338,6 +373,7 @@
+ @Composable
+ private fun QuickPrefsSheet(
+ 	prefs: ExploreQuickPrefs,
++	sources: List<ExploreSourceEntry>,
+ 	tab: Int,
+ 	discoverLabel: String,
+ 	isListView: Boolean,
+@@ -403,6 +439,15 @@
+ 					label = { Text(discoverLabel) },
+ 					leadingIcon = { Icon(painterResource(R.drawable.ic_sparkles), null, Modifier.size(18.dp)) },
+ 				)
++				FilterChip(
++					selected = tab == 2,
++					onClick = {
++						actions.onSelectTab(2)
++						actions.onCatalogueDefault(true)
++					},
++					label = { Text("Catalogue") },
++					leadingIcon = { Icon(painterResource(R.drawable.ic_play_circle), null, Modifier.size(18.dp)) },
++				)
+ 			}
+ 			Text(
+ 				"What Explore opens on, and what it shows right now",
+@@ -410,6 +455,52 @@
+ 				color = MaterialTheme.colorScheme.onSurfaceVariant,
+ 			)
+ 
++			if (tab == 2) {
++				PrefLabel("Catalogue sources")
++				FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++					FilterChip(
++						selected = prefs.catalogueSources.isEmpty(),
++						onClick = { actions.onCatalogueSources(emptySet()) },
++						label = { Text("Auto") },
++					)
++					sources.forEach { entry ->
++						val name = entry.source.name
++						FilterChip(
++							selected = name in prefs.catalogueSources,
++							onClick = {
++								val next = if (name in prefs.catalogueSources) prefs.catalogueSources - name else prefs.catalogueSources + name
++								actions.onCatalogueSources(next)
++							},
++							label = { Text(entry.title) },
++						)
++					}
++				}
++				Text(
++					"Auto uses the first few installed sources; pick some to build the feed from only those",
++					style = MaterialTheme.typography.bodySmall,
++					color = MaterialTheme.colorScheme.onSurfaceVariant,
++				)
++				PrefLabel("Preview autoplay")
++				FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++					listOf(
++						"wifi" to "Wi-Fi only",
++						"always" to "Always",
++						"off" to "Off",
++					).forEach { (value, label) ->
++						FilterChip(
++							selected = prefs.catalogueAutoplay == value,
++							onClick = { actions.onCatalogueAutoplay(value) },
++							label = { Text(label) },
++						)
++					}
++				}
++				Text(
++					"Plays a muted clip of the card in the middle of the screen",
++					style = MaterialTheme.typography.bodySmall,
++					color = MaterialTheme.colorScheme.onSurfaceVariant,
++				)
++			}
++
+ 			PrefLabel("Layout")
+ 			FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+ 				FilterChip(
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreMetadataViewModel.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreMetadataViewModel.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreMetadataViewModel.kt	2026-11-29 11:53:34.194388195 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreMetadataViewModel.kt	2026-11-29 12:31:55.996668265 +0000
+@@ -52,6 +52,8 @@
+ /** The switches behind Explore's quick preferences sheet; each one is a real app setting. */
+ data class ExploreQuickPrefs(
+ 	val discoverDefault: Boolean = true,
++	val catalogueAutoplay: String = AppSettings.CATALOGUE_AUTOPLAY_WIFI,
++	val catalogueSources: Set<String> = emptySet(),
+ 	val autoUpdateExtensions: Boolean = false,
+ 	val hideAdult: Boolean = false,
+ 	/** True when adult content is allowed at all (global NSFW switch on and Explore's "hide adult" off). */
+@@ -130,12 +132,12 @@
+ 
+ 	val onOpen = MutableEventFlow<MetaTarget>()
+ 
+-	/** 0 = Sources, 1 = Discover; kept here so a rotation does not bounce back to the sources. */
+-	val selectedTab = MutableStateFlow(if (settings.isExploreDiscoverDefault) 1 else 0)
++	/** 0 = Sources, 1 = Discover, 2 = Catalogue; kept here so a rotation does not bounce back to the sources. */
++	val selectedTab = MutableStateFlow(defaultTab())
+ 
+ 	// The mode and the "Open on Discover" value the tab above was last set from
+ 	private var tabDefaultMode = settings.homeMode
+-	private var tabDefaultValue = settings.isExploreDiscoverDefault
++	private var tabDefaultValue = defaultTab()
+ 
+ 	/**
+ 	 * "Open on Discover" is kept per mode and can be changed in Settings, but [selectedTab] is only read when this view
+@@ -144,14 +146,21 @@
+ 	 */
+ 	fun applyTabDefaultIfChanged(): Boolean {
+ 		val mode = settings.homeMode
+-		val wanted = settings.isExploreDiscoverDefault
++		val wanted = defaultTab()
+ 		if (mode == tabDefaultMode && wanted == tabDefaultValue) return false
+ 		tabDefaultMode = mode
+ 		tabDefaultValue = wanted
+-		selectedTab.value = if (wanted) 1 else 0
++		selectedTab.value = wanted
+ 		return true
+ 	}
+ 
++	/** The tab Explore opens on: 2 = Catalogue, 1 = Discover, 0 = Sources. */
++	private fun defaultTab(): Int = when {
++		settings.isExploreCatalogueDefault -> 2
++		settings.isExploreDiscoverDefault -> 1
++		else -> 0
++	}
++
+ 	private val mutableQuickPrefs = MutableStateFlow(readQuickPrefs())
+ 	val quickPrefs: StateFlow<ExploreQuickPrefs> = mutableQuickPrefs.asStateFlow()
+ 
+@@ -362,6 +371,23 @@
+ 
+ 	fun setDiscoverDefault(value: Boolean) {
+ 		settings.isExploreDiscoverDefault = value
++		settings.isExploreCatalogueDefault = false
++		mutableQuickPrefs.value = readQuickPrefs()
++	}
++
++	fun setCatalogueSources(value: Set<String>) {
++		settings.catalogueSources = value
++		mutableQuickPrefs.value = readQuickPrefs()
++	}
++
++	fun setCatalogueAutoplay(value: String) {
++		settings.catalogueAutoplay = value
++		mutableQuickPrefs.value = readQuickPrefs()
++	}
++
++	/** "Open on Catalogue"; choosing Sources or Discover again turns it off (see [setDiscoverDefault]). */
++	fun setCatalogueDefault(value: Boolean) {
++		settings.isExploreCatalogueDefault = value
+ 		mutableQuickPrefs.value = readQuickPrefs()
+ 	}
+ 
+@@ -400,6 +426,8 @@
+ 		val mode = settings.homeMode
+ 		return ExploreQuickPrefs(
+ 			discoverDefault = settings.isExploreDiscoverDefault,
++			catalogueAutoplay = settings.catalogueAutoplay,
++			catalogueSources = settings.catalogueSources,
+ 			autoUpdateExtensions = settings.isAutoUpdateExtensionsEnabled,
+ 			hideAdult = settings.isHomeHideNsfw,
+ 			adultAllowed = !hideAdult(),
+diff -ruN a/android/app/src/main/res/layout/fragment_explore.xml b/android/app/src/main/res/layout/fragment_explore.xml
+--- a/android/app/src/main/res/layout/fragment_explore.xml	2026-11-29 11:53:34.233196282 +0000
++++ b/android/app/src/main/res/layout/fragment_explore.xml	2026-11-29 12:31:56.204576314 +0000
+@@ -48,6 +48,21 @@
+ 			android:layout_height="wrap_content"
+ 			android:visibility="gone" />
+ 
++		<!-- Catalogue tab: a lazy list / pager, so it gets a fixed height (set in ExploreFragment.sizeCatalogue)
++		     rather than wrap_content, which a scrolling child cannot have inside this scroller. -->
++		<org.koitharu.kotatsu.explore.ui.catalogue.TouchOwnerFrameLayout
++			android:id="@+id/catalogueHost"
++			android:layout_width="match_parent"
++			android:layout_height="600dp"
++			android:visibility="gone">
++
++			<androidx.compose.ui.platform.ComposeView
++				android:id="@+id/catalogueCompose"
++				android:layout_width="match_parent"
++				android:layout_height="match_parent" />
++
++		</org.koitharu.kotatsu.explore.ui.catalogue.TouchOwnerFrameLayout>
++
+ 	</LinearLayout>
+ 
+ 	</androidx.core.widget.NestedScrollView>
+diff -ruN a/android/app/src/main/res/layout/view_catalogue_preview.xml b/android/app/src/main/res/layout/view_catalogue_preview.xml
+--- a/android/app/src/main/res/layout/view_catalogue_preview.xml	1970-01-01 00:00:00.000000000 +0000
++++ b/android/app/src/main/res/layout/view_catalogue_preview.xml	2026-11-29 12:31:56.224486644 +0000
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- The Catalogue's muted preview: a texture view, so Compose can fade it in over the thumbnail -->
++<androidx.media3.ui.PlayerView xmlns:android="http://schemas.android.com/apk/res/android"
++	xmlns:app="http://schemas.android.com/apk/res-auto"
++	android:layout_width="match_parent"
++	android:layout_height="match_parent"
++	app:resize_mode="zoom"
++	app:shutter_background_color="@android:color/transparent"
++	app:surface_type="texture_view"
++	app:use_controller="false" />
