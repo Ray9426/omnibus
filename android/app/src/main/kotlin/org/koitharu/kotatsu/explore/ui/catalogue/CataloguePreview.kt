@@ -6,6 +6,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -19,22 +21,32 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import okhttp3.OkHttpClient
 import org.koitharu.kotatsu.anime.AnimeStream
 import org.koitharu.kotatsu.anime.player.AnimeStreamProxy
+import org.koitharu.kotatsu.anime.player.StreamKind
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
+/** A stream to try for a preview, with what it really is (HLS / DASH / file) found by probing it. */
+internal class PreviewCandidate(val stream: AnimeStream, val kind: StreamKind)
+
 /**
- * One muted ExoPlayer shared by the whole Catalogue feed: it plays whichever card is in focus and is released
- * with the screen. [readyKey] is the card whose first frame is on screen, so the card can fade the video in
- * over its thumbnail only once there is something to show.
+ * One ExoPlayer shared by the whole Catalogue feed: it plays whichever card is in focus, with sound, and is
+ * released with the screen. [readyKey] is the card whose first frame is on screen, so the card can fade the
+ * video in over its thumbnail only once there is something to show. A stream that fails is retried through the
+ * local proxy, then the next candidate is tried, then the preview quietly gives up.
  */
 @Stable
 internal class CataloguePreview(
 	context: Context,
-	private val resolve: suspend (CatalogueCard) -> AnimeStream?,
+	private val resolve: suspend (CatalogueCard) -> List<PreviewCandidate>,
 ) {
 
 	val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
-		volume = 0f
+		// Previews have sound, and take audio focus so music or another app pauses for them
+		setAudioAttributes(
+			AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+			true,
+		)
+		volume = 1f
 		repeatMode = Player.REPEAT_MODE_ONE
 		playWhenReady = true
 	}
@@ -47,22 +59,25 @@ internal class CataloguePreview(
 	var focusKey by mutableStateOf<String?>(null)
 		private set
 
-	private var currentKey: String? = null
-	private var current: AnimeStream? = null
+	private var candidates: List<PreviewCandidate> = emptyList()
+	private var index = 0
 	private var triedProxy = false
 
 	init {
 		player.addListener(object : Player.Listener {
 			override fun onRenderedFirstFrame() {
-				readyKey = currentKey
+				readyKey = focusKey
 			}
 
 			override fun onPlayerError(error: PlaybackException) {
-				// Same fallback as the player: one retry through the local proxy, then give up quietly
-				val stream = current
-				if (stream != null && !triedProxy) {
+				if (focusKey == null) return
+				if (!triedProxy) {
 					triedProxy = true
-					start(stream, useProxy = true)
+					startCurrent(useProxy = true)
+				} else if (index + 1 < candidates.size) {
+					index++
+					triedProxy = false
+					startCurrent(useProxy = false)
 				} else {
 					stop()
 				}
@@ -74,19 +89,19 @@ internal class CataloguePreview(
 	suspend fun play(card: CatalogueCard?) {
 		stop()
 		if (card == null || card.episode == null) return
-		val stream = resolve(card) ?: return
-		currentKey = card.key
-		focusKey = card.key
-		current = stream
+		val found = resolve(card)
+		if (found.isEmpty()) return
+		candidates = found
+		index = 0
 		triedProxy = false
-		start(stream, useProxy = false)
+		focusKey = card.key
+		startCurrent(useProxy = false)
 	}
 
 	fun stop() {
 		readyKey = null
 		focusKey = null
-		currentKey = null
-		current = null
+		candidates = emptyList()
 		player.stop()
 		player.clearMediaItems()
 	}
@@ -96,7 +111,9 @@ internal class CataloguePreview(
 		player.release()
 	}
 
-	private fun start(stream: AnimeStream, useProxy: Boolean) {
+	private fun startCurrent(useProxy: Boolean) {
+		val candidate = candidates.getOrNull(index) ?: return
+		val stream = candidate.stream
 		val video = stream.video
 		val client: OkHttpClient = stream.client ?: Injekt.get<NetworkHelper>().client
 		val headers = HashMap<String, String>()
@@ -110,7 +127,12 @@ internal class CataloguePreview(
 				.apply { headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.let { setUserAgent(it.value) } }
 		}
 		val item = MediaItem.Builder().setUri(Uri.parse(url)).apply {
-			if (video.videoUrl.substringBefore('?').endsWith(".m3u8", true)) setMimeType(MimeTypes.APPLICATION_M3U8)
+			// The probe looked at the bytes, so extension-less playlist URLs still play
+			when (candidate.kind) {
+				StreamKind.HLS -> setMimeType(MimeTypes.APPLICATION_M3U8)
+				StreamKind.DASH -> setMimeType(MimeTypes.APPLICATION_MPD)
+				else -> Unit
+			}
 		}.build()
 		player.setMediaSource(DefaultMediaSourceFactory(factory).createMediaSource(item))
 		player.prepare()

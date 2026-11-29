@@ -24,6 +24,8 @@ import org.koitharu.kotatsu.anime.AnimeEpisodeFilters
 import org.koitharu.kotatsu.anime.AnimeMangaRepository
 import org.koitharu.kotatsu.anime.AnimeStream
 import org.koitharu.kotatsu.anime.player.AnimeStreamAutoPicker
+import org.koitharu.kotatsu.anime.player.AnimeStreamProbe
+import org.koitharu.kotatsu.anime.player.StreamKind
 import org.koitharu.kotatsu.core.parser.MangaRepository
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.home.ui.model.HomeMode
@@ -240,12 +242,20 @@ class CatalogueViewModel @Inject constructor(
 	 * The stream a muted preview should use: the same pick the player would make on its own (saved quality and
 	 * Sub / Dub), so a preview never shows something the episode page would not. Null when none resolves.
 	 */
-	suspend fun resolvePreview(card: CatalogueCard): AnimeStream? = withContext(Dispatchers.IO) {
-		val episode = card.episode ?: return@withContext null
-		val repo = repositoryFactory.create(card.manga.source) as? AnimeMangaRepository ?: return@withContext null
+	internal suspend fun resolvePreview(card: CatalogueCard): List<PreviewCandidate> = withContext(Dispatchers.IO) {
+		val episode = card.episode ?: return@withContext emptyList()
+		val repo = repositoryFactory.create(card.manga.source) as? AnimeMangaRepository ?: return@withContext emptyList()
 		val streams = runCatching { withTimeout(STREAM_TIMEOUT_MS) { repo.getStreams(episode) } }.getOrDefault(emptyList())
-		AnimeStreamAutoPicker.order(appContext, streams, null).firstOrNull()?.let { streams[it] }
+		// The best few, each probed so an extension-less HLS URL is not mistaken for a plain file
+		AnimeStreamAutoPicker.order(appContext, streams, null).take(PREVIEW_CANDIDATES).mapNotNull { i ->
+			val stream = streams[i]
+			val probe = runCatching { AnimeStreamProbe.probe(stream) }.getOrNull()
+			if (probe == null || probe.kind == StreamKind.ERROR) null else PreviewCandidate(stream, probe.kind)
+		}
 	}
+
+	/** True while the Catalogue tab is on screen; previews (and their sound) stop the moment it is not. */
+	val isActive = MutableStateFlow(false)
 
 	private companion object {
 		const val MAX_SOURCES = 8
@@ -256,5 +266,6 @@ class CatalogueViewModel @Inject constructor(
 		const val LIST_TIMEOUT_MS = 15_000L
 		const val DETAILS_TIMEOUT_MS = 20_000L
 		const val STREAM_TIMEOUT_MS = 20_000L
+		const val PREVIEW_CANDIDATES = 3
 	}
 }

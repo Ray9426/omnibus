@@ -93,7 +93,8 @@ fun CatalogueScreen(
 	state: CatalogueState,
 	imageLoader: ImageLoader,
 	autoplay: String,
-	resolvePreview: suspend (CatalogueCard) -> org.koitharu.kotatsu.anime.AnimeStream?,
+	active: Boolean,
+	resolvePreview: suspend (CatalogueCard) -> List<PreviewCandidate>,
 	actions: CatalogueActions,
 	modifier: Modifier = Modifier,
 ) {
@@ -103,7 +104,7 @@ fun CatalogueScreen(
 			state.isLoading && state.cards.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center))
 			state.failed && state.cards.isEmpty() -> Message("Nothing loaded. Pull the tab again or check your connection.")
 			state.mode == HomeMode.ANIME ->
-				EpisodeFeed(state, imageLoader, autoplay, resolvePreview, actions)
+				EpisodeFeed(state, imageLoader, autoplay, active, resolvePreview, actions)
 			else -> ShortsFeed(state, imageLoader, actions)
 		}
 	}
@@ -127,7 +128,8 @@ private fun EpisodeFeed(
 	state: CatalogueState,
 	imageLoader: ImageLoader,
 	autoplay: String,
-	resolvePreview: suspend (CatalogueCard) -> org.koitharu.kotatsu.anime.AnimeStream?,
+	active: Boolean,
+	resolvePreview: suspend (CatalogueCard) -> List<PreviewCandidate>,
 	actions: CatalogueActions,
 ) {
 	val context = LocalContext.current
@@ -148,12 +150,12 @@ private fun EpisodeFeed(
 		snapshotFlow { listState.firstVisibleItemIndex }.collect { actions.onVisible(it) }
 	}
 	// A preview starts once the feed has been still for half a second, and stops the moment it moves
-	LaunchedEffect(autoplay, listState) {
+	LaunchedEffect(autoplay, active, listState) {
 		snapshotFlow {
-			if (!isAutoplayAllowed(context, autoplay) || listState.isScrollInProgress) null else focusedKey
+			if (!active || !isAutoplayAllowed(context, autoplay) || listState.isScrollInProgress) null else focusedKey
 		}
 			.distinctUntilChanged()
-			.debounce { if (it == null) 0L else 500L }
+			.debounce { if (it == null) 0L else 400L }
 			.collectLatest { key -> preview.play(cards.firstOrNull { it.key == key }) }
 	}
 
@@ -180,7 +182,8 @@ private fun EpisodeCard(
 ) {
 	val ctx = LocalContext.current
 	val episode = card.episode
-	val thumb = (episode?.let { AnimeEpisodeMeta.previews[it.id] }) ?: card.manga.coverUrl
+	// The episode's own image when the extension gives one, else the widest art the title has
+	val thumb = (episode?.let { AnimeEpisodeMeta.previews[it.id] }) ?: card.manga.largeCoverUrl ?: card.manga.coverUrl
 	val playing = preview.readyKey == card.key
 	Column(
 		Modifier

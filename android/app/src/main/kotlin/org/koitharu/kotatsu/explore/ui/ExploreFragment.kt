@@ -335,7 +335,8 @@ class ExploreFragment :
 		binding.header.root.isVisible = index == 0
 		binding.pager.isVisible = index == 0
 		binding.metadataCompose.isVisible = isMetadata
-		binding.catalogueCompose.isVisible = isCatalogue
+		binding.catalogueHost.isVisible = isCatalogue
+		updateCatalogueActive()
 		binding.swipeRefreshLayout.isRefreshing = false
 		// The Catalogue scrolls by itself, so pulling down must not start a refresh over it
 		binding.swipeRefreshLayout.isEnabled = !isCatalogue
@@ -370,10 +371,12 @@ class ExploreFragment :
 			DropSauceTheme {
 				val state by catalogueViewModel.state.collectAsState()
 				val prefs by metaViewModel.quickPrefs.collectAsState()
+				val active by catalogueViewModel.isActive.collectAsState()
 				org.koitharu.kotatsu.explore.ui.catalogue.CatalogueScreen(
 					state = state,
 					imageLoader = coil,
 					autoplay = prefs.catalogueAutoplay,
+					active = active,
 					resolvePreview = catalogueViewModel::resolvePreview,
 					actions = actions,
 				)
@@ -398,11 +401,7 @@ class ExploreFragment :
 			)
 		}
 		// Keep the Catalogue exactly one screen tall (below the header) whenever the layout changes
-		// The Catalogue owns vertical drags: without this the outer scroller steals them and the feed never moves
-		binding.catalogueCompose.setOnTouchListener { v, event ->
-			if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)
-			false
-		}
+		// (Vertical drags are protected from the outer scroller by TouchOwnerFrameLayout, the Catalogue's host.)
 		binding.exploreHeader.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
 			if (metaViewModel.selectedTab.value == 2) sizeCatalogue(binding)
 		}
@@ -412,10 +411,21 @@ class ExploreFragment :
 	}
 
 	/** The Catalogue fills what is left of the screen under the Explore header; it scrolls by itself. */
+	/** Previews (and their sound) run only while the Catalogue tab is showing and this screen is in front. */
+	private fun updateCatalogueActive() {
+		catalogueViewModel.isActive.value = metaViewModel.selectedTab.value == 2 && !isHidden && isResumed
+	}
+
+	override fun onPause() {
+		// Opening the player (or leaving the app) must silence the preview at once
+		catalogueViewModel.isActive.value = false
+		super.onPause()
+	}
+
 	private fun sizeCatalogue(binding: FragmentExploreBinding) {
 		val available = binding.scrollView.height - binding.exploreHeader.height
-		if (available > 0 && binding.catalogueCompose.layoutParams.height != available) {
-			binding.catalogueCompose.updateLayoutParams { height = available }
+		if (available > 0 && binding.catalogueHost.layoutParams.height != available) {
+			binding.catalogueHost.updateLayoutParams { height = available }
 		}
 	}
 
@@ -437,6 +447,7 @@ class ExploreFragment :
 	/** Switching tabs hides this fragment without stopping it, so the bar comes back (or goes) here. */
 	override fun onHiddenChanged(hidden: Boolean) {
 		super.onHiddenChanged(hidden)
+		updateCatalogueActive()
 		syncMainAppBar()
 		// Settings may have been changed while another tab was showing
 		if (!hidden) applyTabDefaultOrSync()
@@ -455,6 +466,7 @@ class ExploreFragment :
 
 	override fun onResume() {
 		super.onResume()
+		updateCatalogueActive()
 		if (!isHidden) syncMainAppBar()
 		// The metadata provider and "Open on Discover" are chosen in Settings; re-read them when coming back from there.
 		applyTabDefaultOrSync()
