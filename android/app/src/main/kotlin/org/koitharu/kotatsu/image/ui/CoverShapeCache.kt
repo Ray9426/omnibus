@@ -20,6 +20,10 @@ object CoverShapeCache {
 
 	fun isLandscape(coverUrl: String?): Boolean = coverUrl != null && shapes.get(coverUrl) == true
 
+	/** Every cover known to be landscape right now, as a copy that will not change under the caller. */
+	fun landscapeUrls(): Set<String> =
+		shapes.snapshot().entries.filter { it.value }.mapTo(HashSet()) { it.key }
+
 	/** Notes the shape of a loaded cover, and tells the lists only if that changes how the cover is laid out. */
 	fun record(coverUrl: String?, isLandscape: Boolean) {
 		if (coverUrl == null) return

@@ -89,7 +89,15 @@ abstract class MangaListFragment :
 
 	// A cover that just turned out to be landscape needs two columns; collect the finds of a screenful of covers
 	// into one re-layout instead of shuffling the grid after every image.
+	//
+	// The grid caches where each item starts, so span sizes must not change between two invalidations: the lookup
+	// reads this snapshot, and the snapshot is only replaced together with the caches being cleared. Reading the live
+	// cache instead put a two-column item at the last column and crashed the layout.
+	@Volatile
+	private var wideCovers: Set<String> = emptySet()
+
 	private val relayoutSpans = Runnable {
+		wideCovers = CoverShapeCache.landscapeUrls()
 		spanSizeLookup.invalidateCache()
 		viewBinding?.recyclerView?.requestLayout()
 	}
@@ -127,6 +135,7 @@ abstract class MangaListFragment :
 	override fun onViewBindingCreated(binding: FragmentListBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		listAdapter = onCreateAdapter()
+		wideCovers = CoverShapeCache.landscapeUrls()
 		CoverShapeCache.addListener(coverShapeListener)
 		spanResolver = GridSpanResolver(binding.root.resources)
 		selectionController = ListSelectionController(
@@ -501,7 +510,7 @@ abstract class MangaListFragment :
 				// small card in a portrait-sized cell.
 				ListItemType.MANGA_GRID.ordinal -> {
 					val item = listAdapter?.items?.getOrNull(position) as? MangaGridModel
-					if (total >= 2 && item != null && item.isAdaptiveCover && CoverShapeCache.isLandscape(item.coverUrl)) {
+					if (total >= 2 && item != null && item.isAdaptiveCover && item.coverUrl in wideCovers) {
 						2
 					} else {
 						1
