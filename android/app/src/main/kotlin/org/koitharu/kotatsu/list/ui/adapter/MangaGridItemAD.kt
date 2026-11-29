@@ -88,6 +88,7 @@ fun mangaGridItemAD(
 			null
 		}
 		binding.imageViewCover.setImageAsync(item.coverUrl, item.manga)
+		binding.imageViewCover.refreshAdaptiveCover()
 		binding.corners.badge.number = item.counter
 		binding.corners.badge.isVisible = item.counter > 0
 	}

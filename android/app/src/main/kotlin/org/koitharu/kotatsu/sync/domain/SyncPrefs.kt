@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
 import org.koitharu.kotatsu.backup.local.data.model.BackupPrimitive
 import org.koitharu.kotatsu.core.db.MangaDatabase
 import org.koitharu.kotatsu.core.prefs.AppSettings
+import org.koitharu.kotatsu.reader.ui.epub.translate.GlossaryStore
 import org.koitharu.kotatsu.settings.sources.catalog.ExtensionStoreRecord
 import org.koitharu.kotatsu.settings.sources.catalog.ExtensionStoreRegistry
 import org.koitharu.kotatsu.settings.sources.catalog.ExtensionStoreRegistryState
@@ -50,6 +51,7 @@ class SyncPrefs @Inject constructor(
 		name == SOURCE_STATE || // pinned sources
 		name == SOURCE_USAGE ||
 		name == SyncedStores.FILE ||
+		name == GlossaryStore.FILE || // per-series translation glossaries, one portable JSON per series
 		SOURCE_FILE.matches(name) ||
 		name.startsWith("MIHON_") || // legacy source settings and saved filters
 		name.startsWith("LN_") || // novel source saved filters

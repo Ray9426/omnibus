@@ -17,6 +17,7 @@ data class MangaGridModel(
 	val isTitleOverCover: Boolean = true,
 	val isGridSpacingIncreased: Boolean = false,
 	val isPinned: Boolean = false,
+	val isAdaptiveCover: Boolean = false,
 ) : MangaListModel() {
 
 	override fun getChangePayload(previousState: ListModel): Any? = when {
@@ -28,7 +29,8 @@ data class MangaGridModel(
 			previousState.isTitleHidden != isTitleHidden ||
 			previousState.isTitleOverCover != isTitleOverCover ||
 			previousState.isGridSpacingIncreased != isGridSpacingIncreased ||
-			previousState.isPinned != isPinned -> PAYLOAD_ANYTHING_CHANGED
+			previousState.isPinned != isPinned ||
+			previousState.isAdaptiveCover != isAdaptiveCover -> PAYLOAD_ANYTHING_CHANGED
 
 		else -> super.getChangePayload(previousState)
 	}

@@ -159,6 +159,7 @@ class MangaListMapper @Inject constructor(
 		isTitleHidden = isTitleHidden,
 		isTitleOverCover = settings.isTitleOverCover,
 		isGridSpacingIncreased = settings.isGridSpacingIncreased,
+		isAdaptiveCover = settings.isAdaptiveCoversEnabled,
 	)
 
 	private suspend fun toListModelImpl(

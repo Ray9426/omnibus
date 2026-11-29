@@ -138,6 +138,12 @@ class NovelChromeState {
 	/** Opens "Customise novel reader bars". */
 	var onCustomizeBarsClick: () -> Unit = {}
 
+	/** Opens this series' translation glossary. */
+	var onGlossaryClick: () -> Unit = {}
+
+	/** Opens the review of what cloud translation may send. */
+	var onTranslationPrivacyClick: () -> Unit = {}
+
 	var onTtsClose: () -> Unit = {}
 	var onTtsChapter: (Int) -> Unit = {}
 
@@ -1166,6 +1172,8 @@ private fun ExtraPage(state: NovelChromeState, settings: AppSettings, rev: Int, 
 				) { settings.novelTranslationSource = it; refresh() }
 			}
 		}
+		ActionRow("Translation glossary", R.drawable.ic_edit) { onDismiss(); state.onGlossaryClick() }
+		ActionRow("Cloud translation privacy", R.drawable.ic_info_outline) { onDismiss(); state.onTranslationPrivacyClick() }
 	}
 	ActionRow("Search in book", R.drawable.ic_search) { onDismiss(); state.onSearchClick() }
 	ActionRow(stringResource(R.string.novel_bars_customize), R.drawable.ic_tune) { onDismiss(); state.onCustomizeBarsClick() }

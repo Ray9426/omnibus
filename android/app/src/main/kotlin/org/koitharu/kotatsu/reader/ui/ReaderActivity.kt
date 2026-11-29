@@ -335,6 +335,8 @@ class ReaderActivity :
         novelChrome.onAutoScrollClick = { onScrollTimerClick(isLongClick = true) }
         novelChrome.onTtsClose = ::closeNovelTts
         novelChrome.onCustomizeBarsClick = { router.openNovelBarSettings() }
+        novelChrome.onGlossaryClick = { (readerManager.currentReader as? EpubReaderFragment)?.openGlossaryEditor() }
+        novelChrome.onTranslationPrivacyClick = { (readerManager.currentReader as? EpubReaderFragment)?.openTranslationPrivacy() }
         novelChrome.onTtsChapter = { delta -> (readerManager.currentReader as? EpubReaderFragment)?.ttsSkipChapter(delta) }
         val overlay = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)

@@ -25,10 +25,18 @@ import org.jsoup.nodes.TextNode
 import org.koitharu.kotatsu.core.network.BaseHttpClient
 import org.koitharu.kotatsu.core.network.GZipInterceptor
 import org.koitharu.kotatsu.core.network.RateLimitInterceptor
+import org.koitharu.kotatsu.reader.ui.epub.translate.GlossaryStore
+import org.koitharu.kotatsu.reader.ui.epub.translate.TextShield
+import org.koitharu.kotatsu.reader.ui.epub.translate.TranslationConsentRequest
+import org.koitharu.kotatsu.reader.ui.epub.translate.TranslationConsentRequiredException
+import org.koitharu.kotatsu.reader.ui.epub.translate.TranslationConsentStore
+import org.koitharu.kotatsu.reader.ui.epub.translate.TranslationPrivacy
+import org.koitharu.kotatsu.reader.ui.epub.translate.TranslationProvider
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -63,6 +71,8 @@ class TranslatedChapter(val html: String, val translatedTo: String?)
 class NovelTranslator @Inject constructor(
 	@ApplicationContext private val context: Context,
 	@BaseHttpClient baseClient: OkHttpClient,
+	private val glossaries: GlossaryStore,
+	private val consent: TranslationConsentStore,
 ) {
 
 	/**
@@ -77,6 +87,20 @@ class NovelTranslator @Inject constructor(
 			.callTimeout(40, TimeUnit.SECONDS)
 			.readTimeout(30, TimeUnit.SECONDS)
 			.build()
+	}
+
+	private val consentEvents = MutableSharedFlow<TranslationConsentRequest>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+	private val consentPromptOpen = AtomicBoolean(false)
+
+	/**
+	 * Emits when a chapter would go to a remote service nobody has approved yet. The reader shows what would be sent
+	 * and where; until it is answered (see [onConsentAnswered]) chapters open untranslated.
+	 */
+	val consentRequests: SharedFlow<TranslationConsentRequest> get() = consentEvents
+
+	/** The reader answered (or dismissed) the prompt: a later chapter may ask again if it is still not approved. */
+	fun onConsentAnswered() {
+		consentPromptOpen.set(false)
 	}
 
 	private val failureEvents = MutableSharedFlow<String>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -103,12 +127,14 @@ class NovelTranslator @Inject constructor(
 	 * Translates a whole chapter document for the reader. Returns [html] itself when there is nothing to
 	 * do (already in the target language, no text) or when the network failed, so a chapter always opens.
 	 */
-	suspend fun translateForReader(html: String, source: String, target: String): String {
+	suspend fun translateForReader(html: String, source: String, target: String, seriesId: Long? = null): String {
 		if (isTranslatedTo(html, target)) return html
 		val translated = try {
-			translate(html, source, target)
+			translate(html, source, target, seriesId)
 		} catch (e: CancellationException) {
 			throw e
+		} catch (e: TranslationConsentRequiredException) {
+			return html
 		} catch (e: Exception) {
 			reportFailure(e)
 			return html
@@ -120,11 +146,14 @@ class NovelTranslator @Inject constructor(
 	 * Translates a chapter being saved: returns just the body (the epub writer supplies its own page
 	 * around it) and the language it ended up in, or the original body and null when nothing changed.
 	 */
-	suspend fun translateForDownload(html: String, source: String, target: String): TranslatedChapter {
+	suspend fun translateForDownload(html: String, source: String, target: String, seriesId: Long? = null): TranslatedChapter {
 		val result = try {
-			translate(html, source, target)
+			translate(html, source, target, seriesId)
 		} catch (e: CancellationException) {
 			throw e
+		} catch (e: TranslationConsentRequiredException) {
+			// Nobody is there to approve a download; it is saved in the original language.
+			return TranslatedChapter(html, null)
 		} catch (e: Exception) {
 			reportFailure(e)
 			return TranslatedChapter(html, null)
@@ -136,11 +165,16 @@ class NovelTranslator @Inject constructor(
 
 	private class Outcome(val documentHtml: String, val translatedTo: String?)
 
-	private suspend fun translate(html: String, source: String, target: String): Outcome =
+	private suspend fun translate(html: String, source: String, target: String, seriesId: Long?): Outcome =
 		withContext(Dispatchers.IO) {
 			val sl = apiCode(source)
 			val tl = apiCode(target)
-			val key = hash("$sl|$tl|$html")
+			val provider = PROVIDER
+			val privacy = consent.privacy(provider)
+			val glossary = seriesId?.let(glossaries::get)
+			val shield = TextShield.create(glossary, privacy)
+			// The wording of the glossary and the redaction choices change the result, so they are part of the key.
+			val key = hash("$sl|$tl|${seriesId?.let(glossaries::signature).orEmpty()}|$privacy|$html")
 			val cached = File(cacheDir, "$key.html")
 			if (cached.isFile) {
 				val text = cached.readText()
@@ -160,9 +194,17 @@ class NovelTranslator @Inject constructor(
 				return@withContext Outcome(html, null)
 			}
 
+			val shielded = toSend.map { shield.protect(cores[it].text) }
+
+			// Nothing leaves the device before the person has seen where it goes and what is held back.
+			if (!consent.isApproved(provider)) {
+				requestConsent(provider, sl, tl, shielded.map { it.text }, privacy)
+				throw TranslationConsentRequiredException()
+			}
+
 			// The first batch goes alone: it tells us which language the chapter is in, and a chapter that
 			// is already in the target language is not worth another request.
-			val batches = toBatches(toSend.map { cores[it].text })
+			val batches = toBatches(shielded.map { it.text })
 			val first = translateBatch(batches[0], sl, tl)
 			if (sl == "auto" && first.detected != null && sameLanguage(first.detected, tl)) {
 				remember(cached, html)
@@ -180,7 +222,8 @@ class NovelTranslator @Inject constructor(
 
 			toSend.forEachIndexed { i, nodeIndex ->
 				val core = cores[nodeIndex]
-				nodes[nodeIndex].text(core.lead + translated[i].ifBlank { core.text } + core.trail)
+				val restored = shield.restore(translated[i], shielded[i])
+				nodes[nodeIndex].text(core.lead + restored.ifBlank { core.text } + core.trail)
 			}
 			document.select("meta[name=$META_NAME]").remove()
 			document.head().appendElement("meta").attr("name", META_NAME).attr("content", target.lowercase())
@@ -188,6 +231,28 @@ class NovelTranslator @Inject constructor(
 			remember(cached, out)
 			Outcome(out, target.lowercase())
 		}
+
+	private fun requestConsent(
+		provider: TranslationProvider,
+		sl: String,
+		tl: String,
+		texts: List<String>,
+		privacy: TranslationPrivacy,
+	) {
+		if (!consentPromptOpen.compareAndSet(false, true)) return
+		val sample = texts.joinToString(" ").take(SAMPLE_CHARS)
+		consentEvents.tryEmit(
+			TranslationConsentRequest(
+				provider = provider,
+				sourceLanguage = sl,
+				targetLanguage = tl,
+				segmentCount = texts.size,
+				characterCount = texts.sumOf { it.length },
+				sample = sample,
+				privacy = privacy,
+			),
+		)
+	}
 
 	private fun collectTextNodes(document: Document): List<TextNode> {
 		val nodes = ArrayList<TextNode>()
@@ -265,7 +330,7 @@ class NovelTranslator @Inject constructor(
 		repeat(ATTEMPTS) { attempt ->
 			try {
 				// Alternate between the two public hosts so one being blocked or throttled does not sink the chapter.
-				val host = ENDPOINTS[attempt % ENDPOINTS.size]
+				val host = PROVIDER.endpoints[attempt % PROVIDER.endpoints.size]
 				return withContext(Dispatchers.IO) { requestOnce(host, text, sl, tl) }
 			} catch (e: CancellationException) {
 				throw e
@@ -357,10 +422,8 @@ class NovelTranslator @Inject constructor(
 	private companion object {
 		const val TAG = "NovelTranslator"
 		const val FAILURE_NOTICE_INTERVAL_MS = 15_000L
-		val ENDPOINTS = listOf(
-			"https://translate.googleapis.com/translate_a/single",
-			"https://translate.google.com/translate_a/single",
-		)
+		val PROVIDER = TranslationProvider.GOOGLE_WEB
+		const val SAMPLE_CHARS = 200
 		const val CACHE_DIR = "novel_translations"
 		const val META_NAME = "yugen-translated"
 		const val BATCH_CHARS = 3800

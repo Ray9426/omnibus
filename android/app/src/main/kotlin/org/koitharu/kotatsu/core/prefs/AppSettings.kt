@@ -1694,8 +1694,9 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 	 * Covers that are wider than tall (the posters some streaming sources ship) are shown as wide cards instead of
 	 * being cropped into the usual portrait shape.
 	 */
-	val isAdaptiveCoversEnabled: Boolean
+	var isAdaptiveCoversEnabled: Boolean
 		get() = prefs.getBoolean(KEY_ADAPTIVE_COVERS, false)
+		set(value) = prefs.edit { putBoolean(KEY_ADAPTIVE_COVERS, value) }
 
 	val isAutoLocalChaptersCleanupEnabled: Boolean
 		get() = prefs.getBoolean(KEY_CHAPTERS_CLEAR_AUTO, false)

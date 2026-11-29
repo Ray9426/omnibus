@@ -78,6 +78,7 @@ class ListConfigBottomSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 		var mode by remember { mutableStateOf(viewModel.listMode) }
 		var isTitleOverCover by remember { mutableStateOf(viewModel.isTitleOverCover) }
 		var isGridSpacingIncreased by remember { mutableStateOf(viewModel.isGridSpacingIncreased) }
+		var isAdaptiveCovers by remember { mutableStateOf(viewModel.isAdaptiveCovers) }
 		val gridWidth = remember { GridColumns.referenceWidth(resources) }
 		val maxColumns = remember { GridColumns.maxColumns(resources, gridWidth) }
 		var columns by remember {
@@ -122,6 +123,16 @@ class ListConfigBottomSheet : BaseAdaptiveSheet<SheetListModeBinding>() {
 				onCheckedChange = {
 					isGridSpacingIncreased = it
 					viewModel.isGridSpacingIncreased = it
+				},
+			)
+			SheetSwitchRow(
+				icon = painterResource(R.drawable.ic_images),
+				title = stringResource(R.string.adaptive_covers),
+				checked = isAdaptiveCovers,
+				enabled = isGridMode,
+				onCheckedChange = {
+					isAdaptiveCovers = it
+					viewModel.isAdaptiveCovers = it
 				},
 			)
 

@@ -128,6 +128,12 @@ import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.util.ifZero
 import org.koitharu.kotatsu.reader.ui.ReaderState
+import org.koitharu.kotatsu.reader.ui.epub.translate.GlossaryStore
+import org.koitharu.kotatsu.reader.ui.epub.translate.SeriesGlossary
+import org.koitharu.kotatsu.reader.ui.epub.translate.TranslationConsentRequest
+import org.koitharu.kotatsu.reader.ui.epub.translate.TranslationConsentStore
+import org.koitharu.kotatsu.reader.ui.epub.translate.TranslationDialogs
+import org.koitharu.kotatsu.reader.ui.epub.translate.TranslationProvider
 import org.koitharu.kotatsu.reader.ui.tts.ReaderTts
 import org.koitharu.kotatsu.reader.ui.pager.BaseReaderAdapter
 import org.koitharu.kotatsu.reader.ui.pager.BaseReaderFragment
@@ -170,6 +176,12 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 
 	@Inject
 	lateinit var novelTranslator: NovelTranslator
+
+	@Inject
+	lateinit var translationConsent: TranslationConsentStore
+
+	@Inject
+	lateinit var glossaryStore: GlossaryStore
 
 	private var appliedTranslationKey = ""
 	private var translationJob: kotlinx.coroutines.Job? = null
@@ -751,8 +763,59 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 				).show()
 			}
 		}
+		viewLifecycleOwner.lifecycleScope.launch {
+			novelTranslator.consentRequests.collect { request -> askTranslationConsent(request) }
+		}
 		tts.position.observe(viewLifecycleOwner) { onTtsPositionChanged(it) }
 		tts.chapterFinished.observe(viewLifecycleOwner) { onTtsChapterFinished(it) }
+	}
+
+	/** First time chapter text would go to a remote service: show where and what, then act on the answer. */
+	private fun askTranslationConsent(request: TranslationConsentRequest) {
+		TranslationDialogs.showConsent(requireContext(), request) { privacy ->
+			novelTranslator.onConsentAnswered()
+			if (privacy != null) {
+				translationConsent.approve(request.provider, privacy)
+				reloadTranslation()
+			} else {
+				settings.isNovelTranslationEnabled = false // the settings observer reloads the chapters untranslated
+			}
+		}
+	}
+
+	/** Re-translates the open chapters (after approval or a glossary edit) without changing any setting. */
+	private fun reloadTranslation() {
+		appliedTranslationKey = ""
+		onTranslationSettingsChanged()
+	}
+
+	/** Opens this series' glossary; saving it re-translates the open chapters with the new wording. */
+	fun openGlossaryEditor() {
+		val manga = viewModel.getMangaOrNull() ?: return
+		val current = glossaryStore.get(manga.id) ?: SeriesGlossary(series = manga.id.toString(), title = manga.title)
+		TranslationDialogs.showGlossaryEditor(requireContext(), current.copy(title = manga.title)) { edited ->
+			glossaryStore.save(edited)
+			reloadTranslation()
+		}
+	}
+
+	/** Review of the cloud-translation approval: what is held back, or withdraw it. */
+	fun openTranslationPrivacy() {
+		val provider = TranslationProvider.GOOGLE_WEB
+		TranslationDialogs.showPrivacySettings(
+			context = requireContext(),
+			provider = provider,
+			isApproved = translationConsent.isApproved(provider),
+			privacy = translationConsent.privacy(provider),
+			onSave = { privacy ->
+				translationConsent.setPrivacy(provider, privacy)
+				reloadTranslation()
+			},
+			onRevoke = {
+				translationConsent.revoke(provider)
+				reloadTranslation()
+			},
+		)
 	}
 
 	/** Starts speaking the current chapter from wherever the reader is right now. */
@@ -1104,7 +1167,12 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 	private fun translateIfEnabled(raw: String): String {
 		if (!settings.isNovelTranslationEnabled) return raw
 		return runBlocking {
-			novelTranslator.translateForReader(raw, settings.novelTranslationSource, settings.novelTranslationTarget)
+			novelTranslator.translateForReader(
+				raw,
+				settings.novelTranslationSource,
+				settings.novelTranslationTarget,
+				viewModel.getMangaOrNull()?.id,
+			)
 		}
 	}
 

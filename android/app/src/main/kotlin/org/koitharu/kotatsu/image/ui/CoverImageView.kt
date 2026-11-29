@@ -66,6 +66,11 @@ class CoverImageView @JvmOverloads constructor(
 	/** The image that was loaded last is landscape, so the view uses the wide shape instead of its portrait one. */
 	private var isWideCover: Boolean = false
 
+	/** Size of the image that is shown, kept to re-decide the shape when the setting is switched. */
+	private var loadedImageWidth: Int = 0
+	private var loadedImageHeight: Int = 0
+	private var loadedCoverUrl: String? = null
+
 	private val ratioWidth: Int
 		get() = if (isWideCover) WIDE_RATIO_WIDTH else aspectRationWidth
 
@@ -188,7 +193,10 @@ class CoverImageView @JvmOverloads constructor(
 		override fun onSuccess(request: ImageRequest, result: SuccessResult) {
 			super.onSuccess(request, result)
 			foreground = null
-			updateWideCover(result.image.width, result.image.height)
+			loadedCoverUrl = request.data as? String
+			loadedImageWidth = result.image.width
+			loadedImageHeight = result.image.height
+			refreshAdaptiveCover()
 		}
 
 		override fun onCancel(request: ImageRequest) {
@@ -199,6 +207,9 @@ class CoverImageView @JvmOverloads constructor(
 		override fun onStart(request: ImageRequest) {
 			super.onStart(request)
 			foreground = null
+			loadedImageWidth = 0
+			loadedImageHeight = 0
+			loadedCoverUrl = null
 		}
 
 		override fun onError(request: ImageRequest, result: ErrorResult) {
@@ -232,12 +243,19 @@ class CoverImageView @JvmOverloads constructor(
 		}
 	}
 
-	/** Picks the wide shape for a landscape image and the normal one for everything else. */
-	private fun updateWideCover(imageWidth: Int, imageHeight: Int) {
+	/**
+	 * Picks the wide shape for a landscape image and the normal one for everything else. Lists call this when they
+	 * bind the cover, so switching "Adaptive covers" takes effect without loading the image again.
+	 */
+	fun refreshAdaptiveCover() {
 		val isPortraitView = aspectRationHeight > aspectRationWidth && aspectRationWidth > 0
-		val isLandscapeImage = imageWidth > 0 && imageHeight > 0 &&
-			imageWidth.toFloat() / imageHeight >= WIDE_IMAGE_THRESHOLD
-		setWideCover(isAdaptiveCover && isPortraitView && isLandscapeImage && appSettings.isAdaptiveCoversEnabled)
+		if (!isAdaptiveCover || !isPortraitView || loadedImageWidth <= 0 || loadedImageHeight <= 0) {
+			return
+		}
+		val isLandscapeImage = loadedImageWidth.toFloat() / loadedImageHeight >= WIDE_IMAGE_THRESHOLD
+		// The grid reads this to give the cover two columns; it is what makes the card bigger, not smaller.
+		CoverShapeCache.record(loadedCoverUrl, isLandscapeImage)
+		setWideCover(isLandscapeImage && appSettings.isAdaptiveCoversEnabled)
 	}
 
 	private fun setWideCover(isWide: Boolean) {
@@ -344,9 +362,12 @@ class CoverImageView @JvmOverloads constructor(
 
 	private companion object {
 
-		/** The shape of a wide cover. */
-		const val WIDE_RATIO_WIDTH = 16
-		const val WIDE_RATIO_HEIGHT = 9
+		/**
+		 * The shape of a wide cover. It is two portrait covers (13:18) side by side, so a wide cover that spans two
+		 * grid columns is exactly as tall as the portrait covers next to it.
+		 */
+		const val WIDE_RATIO_WIDTH = 26
+		const val WIDE_RATIO_HEIGHT = 18
 
 		/** Width / height from which an image counts as landscape; near-square ones stay portrait. */
 		const val WIDE_IMAGE_THRESHOLD = 1.15f

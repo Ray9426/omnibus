@@ -53,6 +53,12 @@ class ListConfigViewModel @Inject constructor(
 			settings.isGridSpacingIncreased = value
 		}
 
+	var isAdaptiveCovers: Boolean
+		get() = settings.isAdaptiveCoversEnabled
+		set(value) {
+			settings.isAdaptiveCoversEnabled = value
+		}
+
 	val isGroupingSupported: Boolean
 		get() = section == ListConfigSection.History || section == ListConfigSection.Updated
 

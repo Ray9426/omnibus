@@ -218,7 +218,8 @@ class DownloadWorker @AssistedInject constructor(
 				if (novelOutput != null && settings.isNovelTranslationEnabled && settings.isNovelAutoTranslateDownloads) {
 					val source = settings.novelTranslationSource
 					val target = settings.novelTranslationTarget
-					novelOutput.chapterTransform = { html -> novelTranslator.translateForDownload(html, source, target) }
+					val seriesId = manga.id
+					novelOutput.chapterTransform = { html -> novelTranslator.translateForDownload(html, source, target, seriesId) }
 				}
 				val coverUrl = mangaDetails.largeCoverUrl.ifNullOrEmpty { mangaDetails.coverUrl }
 				if (!coverUrl.isNullOrEmpty()) {

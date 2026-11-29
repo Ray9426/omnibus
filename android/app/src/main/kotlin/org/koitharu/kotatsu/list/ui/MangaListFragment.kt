@@ -47,12 +47,14 @@ import org.koitharu.kotatsu.core.util.ext.viewLifecycleScope
 import org.koitharu.kotatsu.databinding.FragmentListBinding
 import org.koitharu.kotatsu.list.domain.ListFilterOption
 import org.koitharu.kotatsu.list.domain.QuickFilterListener
+import org.koitharu.kotatsu.image.ui.CoverShapeCache
 import org.koitharu.kotatsu.list.ui.adapter.ListItemType
 import org.koitharu.kotatsu.list.ui.adapter.MangaListAdapter
 import org.koitharu.kotatsu.list.ui.adapter.MangaListListener
 import org.koitharu.kotatsu.list.ui.adapter.TypedListSpacingDecoration
 import org.koitharu.kotatsu.list.ui.model.ListHeader
 import org.koitharu.kotatsu.list.ui.model.ListModel
+import org.koitharu.kotatsu.list.ui.model.MangaGridModel
 import org.koitharu.kotatsu.list.ui.model.MangaListModel
 import org.koitharu.kotatsu.list.ui.size.DynamicItemSizeResolver
 import org.koitharu.kotatsu.main.ui.owners.AppBarOwner
@@ -84,6 +86,19 @@ abstract class MangaListFragment :
 	private var spanResolver: GridSpanResolver? = null
 	private var checkpoint: ListCheckpoint? = null
 	private val spanSizeLookup = SpanSizeLookup()
+
+	// A cover that just turned out to be landscape needs two columns; collect the finds of a screenful of covers
+	// into one re-layout instead of shuffling the grid after every image.
+	private val relayoutSpans = Runnable {
+		spanSizeLookup.invalidateCache()
+		viewBinding?.recyclerView?.requestLayout()
+	}
+	private val coverShapeListener = CoverShapeCache.Listener {
+		viewBinding?.recyclerView?.let { rv ->
+			rv.removeCallbacks(relayoutSpans)
+			rv.postDelayed(relayoutSpans, SPAN_RELAYOUT_DELAY_MS)
+		}
+	}
 	open val isSwipeRefreshEnabled = true
 
 	/**
@@ -112,6 +127,7 @@ abstract class MangaListFragment :
 	override fun onViewBindingCreated(binding: FragmentListBinding, savedInstanceState: Bundle?) {
 		super.onViewBindingCreated(binding, savedInstanceState)
 		listAdapter = onCreateAdapter()
+		CoverShapeCache.addListener(coverShapeListener)
 		spanResolver = GridSpanResolver(binding.root.resources)
 		selectionController = ListSelectionController(
 			appCompatDelegate = checkNotNull(findAppCompatDelegate()),
@@ -187,6 +203,8 @@ abstract class MangaListFragment :
 	}
 
 	override fun onDestroyView() {
+		CoverShapeCache.removeListener(coverShapeListener)
+		viewBinding?.recyclerView?.removeCallbacks(relayoutSpans)
 		checkpoint?.detach()
 		checkpoint = null
 		listAdapter = null
@@ -478,7 +496,18 @@ abstract class MangaListFragment :
 		override fun getSpanSize(position: Int): Int {
 			val total = (viewBinding?.recyclerView?.layoutManager as? GridLayoutManager)?.spanCount ?: return 1
 			return when (listAdapter?.getItemViewType(position)) {
-				ListItemType.MANGA_GRID.ordinal, ListItemType.MANGA_LIST.ordinal -> 1
+				ListItemType.MANGA_LIST.ordinal -> 1
+				// A landscape cover (with "Adaptive covers" on) takes two columns, so it is bigger instead of a
+				// small card in a portrait-sized cell.
+				ListItemType.MANGA_GRID.ordinal -> {
+					val item = listAdapter?.items?.getOrNull(position) as? MangaGridModel
+					if (total >= 2 && item != null && item.isAdaptiveCover && CoverShapeCache.isLandscape(item.coverUrl)) {
+						2
+					} else {
+						1
+					}
+				}
+
 				else -> total
 			}
 		}
@@ -491,4 +520,5 @@ abstract class MangaListFragment :
 }
 
 private const val COMPACT_SPAN_COUNT = 2
+private const val SPAN_RELAYOUT_DELAY_MS = 200L
 private const val PAGINATION_PREFETCH_ITEMS = 25

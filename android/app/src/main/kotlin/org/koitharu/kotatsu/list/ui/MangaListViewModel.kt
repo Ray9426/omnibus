@@ -80,6 +80,7 @@ abstract class MangaListViewModel(
 				|| key == AppSettings.KEY_MANGA_LIST_BADGES
 				|| key == AppSettings.KEY_TITLE_OVER_COVER
 				|| key == AppSettings.KEY_GRID_SPACING_INCREASED
+				|| key == AppSettings.KEY_ADAPTIVE_COVERS
 		}.onStart { emit("") },
 	) { mode, _, _ ->
 		mode

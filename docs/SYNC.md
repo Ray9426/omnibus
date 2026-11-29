@@ -12,6 +12,9 @@ record wins, deletions are tombstones), so devices cannot overwrite each other. 
 the user set; never ordinary covers, those are re-fetched from sources) are content-addressed
 `cover_<hash>` files; turn them off under *What to sync* if you don't want them uploaded.
 
+Per-series translation glossaries are one more tracked preferences file (`deepsync_glossary`) and sync with the
+*Settings* content; see [GLOSSARY.md](GLOSSARY.md). The cloud-translation approval is per device and never synced.
+
 ## Build-time setup (public identifiers only, never ship a secret)
 | Provider | Setting | Notes |
 |---|---|---|
