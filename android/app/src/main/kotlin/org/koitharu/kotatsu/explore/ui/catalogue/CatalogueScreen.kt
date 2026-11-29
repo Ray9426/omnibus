@@ -89,7 +89,7 @@ private fun isAutoplayAllowed(context: Context, mode: String): Boolean = when (m
 }
 
 @Composable
-fun CatalogueScreen(
+internal fun CatalogueScreen(
 	state: CatalogueState,
 	imageLoader: ImageLoader,
 	autoplay: String,
