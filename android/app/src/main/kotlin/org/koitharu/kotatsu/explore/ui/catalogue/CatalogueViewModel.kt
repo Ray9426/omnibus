@@ -42,7 +42,12 @@ import org.koitharu.kotatsu.core.prefs.ReaderMode
 import org.koitharu.kotatsu.home.ui.model.HomeMode
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
+import org.koitharu.kotatsu.metadata.DiscoverSort
+import org.koitharu.kotatsu.metadata.DiscoverTags
+import org.koitharu.kotatsu.parsers.model.ContentType
 import org.koitharu.kotatsu.parsers.model.MangaListFilter
+import org.koitharu.kotatsu.parsers.model.MangaState
+import org.koitharu.kotatsu.parsers.model.MangaTag
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
 import org.koitharu.kotatsu.reader.domain.DetectReaderModeUseCase
@@ -185,16 +190,18 @@ class CatalogueViewModel @Inject constructor(
 							withTimeout(LIST_TIMEOUT_MS) {
 								val repo = repositoryFactory.create(source)
 								val offset = offsets[source.name] ?: 0
-								// Newest first where the extension supports it, otherwise its popular list
+								// The order asked for where the extension offers it, otherwise the nearest it has
 								val f = mutableFilters.value
-								val filter = f.query.takeIf { it.isNotBlank() }?.let { MangaListFilter(query = it) }
-								val first = if (f.sort == CatalogueFilters.Sort.POPULAR) SortOrder.POPULARITY else SortOrder.UPDATED
-								val second = if (first == SortOrder.UPDATED) SortOrder.POPULARITY else SortOrder.UPDATED
-								val list = runCatching { repo.getList(offset, first, filter) }.getOrDefault(emptyList())
-									.ifEmpty { repo.getList(offset, second, filter) }
+								val plan = planFor(repo, f)
+								val orders = orderCandidates(f.sort).let { all ->
+									(all.filter { it in repo.sortOrders } + all).distinct()
+								}
+								val list = runCatching { repo.getList(offset, orders[0], plan.filter) }.getOrDefault(emptyList())
+									.ifEmpty { repo.getList(offset, orders[1], plan.filter) }
 								offsets[source.name] = offset + list.size
 								list.asSequence()
 									.filter { !(hideAdult && it.isNsfw) }
+									.filter(plan::accepts)
 									.take(PER_SOURCE)
 									.map { CatalogueCard(key = "${source.name}|${it.id}", manga = it, sourceTitle = title) }
 									.toList()
@@ -241,6 +248,95 @@ class CatalogueViewModel @Inject constructor(
 			}
 		}
 		if (index >= cards.size - 4) loadMore()
+	}
+
+	// ---- Filters: Discover's terms mapped onto each source ----------------------------------------------------
+
+	/** The sort orders to try for a Discover sort, best match first. */
+	private fun orderCandidates(sort: DiscoverSort): List<SortOrder> = when (sort) {
+		DiscoverSort.TRENDING -> listOf(SortOrder.UPDATED, SortOrder.POPULARITY)
+		DiscoverSort.POPULAR -> listOf(SortOrder.POPULARITY, SortOrder.UPDATED)
+		DiscoverSort.SCORE -> listOf(SortOrder.RATING, SortOrder.POPULARITY)
+		DiscoverSort.NEWEST -> listOf(SortOrder.NEWEST, SortOrder.UPDATED)
+		DiscoverSort.TITLE -> listOf(SortOrder.ALPHABETICAL, SortOrder.POPULARITY)
+	}
+
+	/**
+	 * What one source is asked for, and what is checked on what it sends back. Genres, status, format and year go
+	 * to the source when it can filter on them; whatever it cannot is applied to the titles that come back, using
+	 * the genres and status the list carries. A title that carries nothing to judge by is kept rather than lost.
+	 */
+	private class FilterPlan(
+		val filter: MangaListFilter?,
+		private val mustHave: List<String>,
+		private val mustNotHave: List<String>,
+		private val state: MangaState?,
+	) {
+
+		fun accepts(manga: Manga): Boolean {
+			val genres = manga.tags.map { it.title }
+			if (genres.isNotEmpty()) {
+				if (mustHave.any { term -> !DiscoverTags.matches(term, genres, emptyList()) }) return false
+				if (mustNotHave.any { term -> DiscoverTags.matches(term, genres, emptyList()) }) return false
+			}
+			val known = manga.state
+			return state == null || known == null || known == state
+		}
+	}
+
+	private suspend fun planFor(repo: MangaRepository, f: CatalogueFilters): FilterPlan {
+		if (!f.hasCriteria) return FilterPlan(null, emptyList(), emptyList(), null)
+		val caps = repo.filterCapabilities
+		val options = runCatching { repo.getFilterOptions() }.getOrNull()
+		val sourceTags = options?.availableTags.orEmpty()
+		fun tagFor(term: String): MangaTag? =
+			sourceTags.firstOrNull { DiscoverTags.matches(term, listOf(it.title), emptyList()) }
+
+		val serverTags = LinkedHashSet<MangaTag>()
+		val checkHere = ArrayList<String>()
+		for (term in f.include) {
+			val tag = tagFor(term)
+			// A source that filters by one tag only takes the first; the others are checked on the results
+			if (tag != null && (caps.isMultipleTagsSupported || serverTags.isEmpty())) serverTags += tag else checkHere += term
+		}
+		val serverExclude = LinkedHashSet<MangaTag>()
+		if (caps.isTagsExclusionSupported) {
+			f.exclude.forEach { term -> tagFor(term)?.let { serverExclude += it } }
+		}
+		val state = f.status?.let(::stateOf)
+		val serverState = state?.takeIf { options != null && it in options.availableStates }
+		val type = f.format?.let(::typeOf)
+		val serverType = type?.takeIf { options != null && it in options.availableContentTypes }
+		var filter = MangaListFilter(
+			tags = serverTags,
+			tagsExclude = serverExclude,
+			states = setOfNotNull(serverState),
+			types = setOfNotNull(serverType),
+		)
+		f.year?.takeIf { caps.isYearSupported }?.let { filter = filter.copy(year = it) }
+		return FilterPlan(
+			filter = filter.takeIf { it.isNotEmpty() },
+			mustHave = checkHere,
+			mustNotHave = f.exclude.toList(),
+			state = state.takeIf { serverState == null },
+		)
+	}
+
+	private fun stateOf(status: String): MangaState? = when (status) {
+		"RELEASING" -> MangaState.ONGOING
+		"FINISHED" -> MangaState.FINISHED
+		"NOT_YET_RELEASED" -> MangaState.UPCOMING
+		"HIATUS" -> MangaState.PAUSED
+		"CANCELLED" -> MangaState.ABANDONED
+		else -> null
+	}
+
+	private fun typeOf(format: String): ContentType? = when (format) {
+		"MANGA" -> ContentType.MANGA
+		"MANHWA" -> ContentType.MANHWA
+		"MANHUA" -> ContentType.MANHUA
+		"ONE_SHOT" -> ContentType.ONE_SHOT
+		else -> null
 	}
 
 	private suspend fun loadDetails(card: CatalogueCard): CatalogueCard {

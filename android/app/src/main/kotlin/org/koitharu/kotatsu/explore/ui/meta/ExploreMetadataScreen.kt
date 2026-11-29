@@ -245,6 +245,10 @@ internal fun FiltersSheet(
 	adultAllowed: Boolean,
 	onApply: (DiscoverFilters) -> Unit,
 	onDismiss: () -> Unit,
+	/** What Reset goes back to: Discover's own default, or the Catalogue's. */
+	resetSort: DiscoverSort = DiscoverSort.POPULAR,
+	/** Seasons are an AniList anime filter; sources in the Catalogue cannot take one. */
+	showSeason: Boolean = true,
 ) {
 	// Hentai is an adult-only genre: its chip exists only while NSFW is on, and a hidden chip never keeps filtering
 	var include by remember { mutableStateOf(if (adultAllowed) current.include else current.include - ADULT_GENRE) }
@@ -328,7 +332,7 @@ internal fun FiltersSheet(
 				}
 			}
 
-			if (provider == HomeMetadata.ANILIST && mode == HomeMode.ANIME && !tvMovies) {
+			if (showSeason && provider == HomeMetadata.ANILIST && mode == HomeMode.ANIME && !tvMovies) {
 				SheetLabel("Season (combine with a year)")
 				FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					SEASONS.forEach { key ->
@@ -373,7 +377,7 @@ internal fun FiltersSheet(
 						format = null
 						season = null
 						yearText = ""
-						sort = DiscoverSort.POPULAR
+						sort = resetSort
 					},
 					modifier = Modifier.weight(1f),
 				) { Text("Reset") }

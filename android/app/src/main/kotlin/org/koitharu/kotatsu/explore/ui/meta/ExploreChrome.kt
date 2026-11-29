@@ -158,10 +158,10 @@ fun ExploreHeader(
 	}
 	if (showCatalogueFilters) {
 		org.koitharu.kotatsu.explore.ui.catalogue.CatalogueFiltersSheet(
+			mode = state.mode,
+			tvMovies = state.tvMovies,
 			current = catalogueFilters,
-			hideAdult = prefs.hideAdult,
 			adultAllowed = prefs.adultAllowed,
-			onHideAdult = actions.onHideAdult,
 			onApply = {
 				showCatalogueFilters = false
 				actions.onCatalogueFilters(it)

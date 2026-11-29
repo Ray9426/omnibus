@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +41,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -48,6 +50,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -61,6 +64,7 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Size
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -349,24 +353,43 @@ private fun MangaShort(card: CatalogueCard, imageLoader: ImageLoader, actions: C
 	}
 }
 
-/** The first pages of a webtoon, one under the other at full width, scrolled like the reader's webtoon mode. */
+/**
+ * The first pages of a webtoon, one under the other at full width, scrolled like the reader's webtoon mode.
+ *
+ * A page has no height until it has loaded. Left like that, the pages that load first push the list along and
+ * it ended up part-way down the chapter instead of at page one. So every page holds a placeholder height until
+ * its real proportions are known, and those are remembered, which keeps the first page where it is.
+ */
 @Composable
 private fun WebtoonStrip(card: CatalogueCard, imageLoader: ImageLoader) {
 	val ctx = LocalContext.current
+	val ratios = remember(card.key) { mutableStateMapOf<String, Float>() }
 	LazyColumn(Modifier.fillMaxSize()) {
 		items(card.pages) { url ->
+			val ratio = ratios[url]
 			AsyncImage(
 				model = remember(url, card.manga.source) {
-					ImageRequest.Builder(ctx).data(url).crossfade(true).mangaSourceExtra(card.manga.source).build()
+					// Full resolution: a strip page is read at screen width, so nothing may shrink it first
+					ImageRequest.Builder(ctx).data(url).size(Size.ORIGINAL).crossfade(true)
+						.mangaSourceExtra(card.manga.source).build()
 				},
 				imageLoader = imageLoader,
 				contentDescription = null,
 				contentScale = ContentScale.FillWidth,
-				modifier = Modifier.fillMaxWidth(),
+				filterQuality = FilterQuality.High,
+				onSuccess = { success ->
+					val size = success.painter.intrinsicSize
+					if (size.width > 0f && size.height > 0f) ratios[url] = size.width / size.height
+				},
+				modifier = Modifier.fillMaxWidth().then(
+					if (ratio != null) Modifier.aspectRatio(ratio) else Modifier.height(WEBTOON_PLACEHOLDER_HEIGHT),
+				),
 			)
 		}
 	}
 }
+
+private val WEBTOON_PLACEHOLDER_HEIGHT = 520.dp
 
 @Composable
 private fun NovelShort(card: CatalogueCard, imageLoader: ImageLoader, actions: CatalogueActions, speaking: Boolean) {

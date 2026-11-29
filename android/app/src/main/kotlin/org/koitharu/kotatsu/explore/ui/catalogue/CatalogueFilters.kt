@@ -1,82 +1,76 @@
 package org.koitharu.kotatsu.explore.ui.catalogue
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import org.koitharu.kotatsu.explore.ui.meta.FiltersSheet
+import org.koitharu.kotatsu.home.ui.model.HomeMetadata
+import org.koitharu.kotatsu.home.ui.model.HomeMode
+import org.koitharu.kotatsu.metadata.DiscoverFilters
+import org.koitharu.kotatsu.metadata.DiscoverSort
 
-/** What the Catalogue feed lists: newest updates or the popular list, optionally narrowed by a keyword. */
+/**
+ * What the Catalogue feed lists, in the same terms as Discover's filters. [sort] defaults to Trending, which
+ * for the sources here means their latest updates. The sources get what they can filter on server-side and
+ * the rest is applied to what comes back (see the view model).
+ */
 data class CatalogueFilters(
-	val sort: Sort = Sort.LATEST,
-	val query: String = "",
+	val sort: DiscoverSort = DiscoverSort.TRENDING,
+	val include: Set<String> = emptySet(),
+	val exclude: Set<String> = emptySet(),
+	/** An AniList-style status key: RELEASING, FINISHED, NOT_YET_RELEASED, HIATUS or CANCELLED. */
+	val status: String? = null,
+	/** A [org.koitharu.kotatsu.metadata.DiscoverFormats] key. */
+	val format: String? = null,
+	val year: Int? = null,
 ) {
-	enum class Sort { LATEST, POPULAR }
 
-	val isActive: Boolean get() = sort != Sort.LATEST || query.isNotBlank()
+	/** Anything that narrows what is listed, as opposed to how it is ordered. */
+	val hasCriteria: Boolean
+		get() = include.isNotEmpty() || exclude.isNotEmpty() || status != null || format != null || year != null
+
+	val isActive: Boolean get() = sort != DiscoverSort.TRENDING || hasCriteria
+
+	fun toDiscover() = DiscoverFilters(
+		include = include,
+		exclude = exclude,
+		sort = sort,
+		status = status,
+		format = format,
+		year = year,
+	)
+
+	companion object {
+
+		fun from(filters: DiscoverFilters) = CatalogueFilters(
+			sort = filters.sort,
+			include = filters.include,
+			exclude = filters.exclude,
+			status = filters.status,
+			format = filters.format,
+			year = filters.year,
+		)
+	}
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** Discover's own filter sheet, so the two tabs filter the same way. */
 @Composable
 fun CatalogueFiltersSheet(
+	mode: HomeMode,
+	tvMovies: Boolean,
 	current: CatalogueFilters,
-	hideAdult: Boolean,
 	adultAllowed: Boolean,
-	onHideAdult: (Boolean) -> Unit,
 	onApply: (CatalogueFilters) -> Unit,
 	onDismiss: () -> Unit,
 ) {
-	var sort by remember { mutableStateOf(current.sort) }
-	var query by remember { mutableStateOf(current.query) }
-	ModalBottomSheet(onDismissRequest = onDismiss) {
-		Column(
-			Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
-			verticalArrangement = Arrangement.spacedBy(12.dp),
-		) {
-			Text("Catalogue filters", style = MaterialTheme.typography.titleLarge)
-			Text("Sort by", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-			FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-				FilterChip(sort == CatalogueFilters.Sort.LATEST, { sort = CatalogueFilters.Sort.LATEST }, { Text("Latest updates") })
-				FilterChip(sort == CatalogueFilters.Sort.POPULAR, { sort = CatalogueFilters.Sort.POPULAR }, { Text("Popular") })
-			}
-			Text("Keyword", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-			OutlinedTextField(
-				value = query,
-				onValueChange = { query = it },
-				singleLine = true,
-				placeholder = { Text("Search inside the chosen sources") },
-				modifier = Modifier.fillMaxWidth(),
-			)
-			FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-				FilterChip(
-					selected = hideAdult,
-					onClick = { onHideAdult(!hideAdult) },
-					label = { Text("Hide adult titles") },
-				)
-			}
-			Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-				OutlinedButton(onClick = { onApply(CatalogueFilters()) }) { Text("Reset") }
-				Button(onClick = { onApply(CatalogueFilters(sort, query.trim())) }) { Text("Apply") }
-			}
-		}
-	}
+	FiltersSheet(
+		mode = mode,
+		tvMovies = tvMovies,
+		// ANILIST so the Status section is offered; the "applied to each page" note is for the other providers
+		provider = HomeMetadata.ANILIST,
+		current = current.toDiscover(),
+		adultAllowed = adultAllowed,
+		onApply = { onApply(CatalogueFilters.from(it)) },
+		onDismiss = onDismiss,
+		resetSort = DiscoverSort.TRENDING,
+		showSeason = false,
+	)
 }
