@@ -53,6 +53,7 @@ enum class ExploreFeed(val label: String, val subtitle: String) {
 data class ExploreQuickPrefs(
 	val discoverDefault: Boolean = true,
 	val catalogueAutoplay: String = AppSettings.CATALOGUE_AUTOPLAY_WIFI,
+	val catalogueSources: Set<String> = emptySet(),
 	val autoUpdateExtensions: Boolean = false,
 	val hideAdult: Boolean = false,
 	/** True when adult content is allowed at all (global NSFW switch on and Explore's "hide adult" off). */
@@ -374,6 +375,11 @@ class ExploreMetadataViewModel @Inject constructor(
 		mutableQuickPrefs.value = readQuickPrefs()
 	}
 
+	fun setCatalogueSources(value: Set<String>) {
+		settings.catalogueSources = value
+		mutableQuickPrefs.value = readQuickPrefs()
+	}
+
 	fun setCatalogueAutoplay(value: String) {
 		settings.catalogueAutoplay = value
 		mutableQuickPrefs.value = readQuickPrefs()
@@ -421,6 +427,7 @@ class ExploreMetadataViewModel @Inject constructor(
 		return ExploreQuickPrefs(
 			discoverDefault = settings.isExploreDiscoverDefault,
 			catalogueAutoplay = settings.catalogueAutoplay,
+			catalogueSources = settings.catalogueSources,
 			autoUpdateExtensions = settings.isAutoUpdateExtensionsEnabled,
 			hideAdult = settings.isHomeHideNsfw,
 			adultAllowed = !hideAdult(),

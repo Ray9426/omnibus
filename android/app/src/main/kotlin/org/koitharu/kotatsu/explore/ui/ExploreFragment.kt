@@ -266,6 +266,8 @@ class ExploreFragment :
 			onOpenExtensionSettings = { router.openExtensionsSettings() },
 			onDiscoverDefault = metaViewModel::setDiscoverDefault,
 			onCatalogueDefault = metaViewModel::setCatalogueDefault,
+			onCatalogueSources = metaViewModel::setCatalogueSources,
+			onCatalogueFilters = catalogueViewModel::setFilters,
 			onCatalogueAutoplay = metaViewModel::setCatalogueAutoplay,
 			onSetListView = metaViewModel::setListView,
 			onAutoUpdateExtensions = metaViewModel::setAutoUpdateExtensions,
@@ -279,7 +281,11 @@ class ExploreFragment :
 				val tab by metaViewModel.selectedTab.collectAsState()
 				val prefs by metaViewModel.quickPrefs.collectAsState()
 				val sources by sourceEntries.collectAsState(initial = emptyList())
-				ExploreHeader(state = state, tab = tab, sources = sources, prefs = prefs, actions = headerActions)
+				val catalogueFilters by catalogueViewModel.filters.collectAsState()
+				ExploreHeader(
+					state = state, tab = tab, sources = sources, prefs = prefs,
+					catalogueFilters = catalogueFilters, actions = headerActions,
+				)
 			}
 		}
 		setupCatalogueTab(binding)
@@ -374,15 +380,32 @@ class ExploreFragment :
 			}
 		}
 		// Feed the Catalogue the same extension list the Sources tab shows, so mode and TV & Movies agree
-		kotlinx.coroutines.flow.combine(viewModel.visibleSources, viewModel.modeAndKindFlow) { list, modeKind ->
-			Triple(list, modeKind.first, modeKind.second)
-		}.observe(viewLifecycleOwner) { (list, mode, kind) ->
-			val entries = list.filterIsInstance<MangaSourceItem>().map { it.source.mangaSource to it.source.getTitle(context) }
+		val chosenSources = metaViewModel.quickPrefs.map { it.catalogueSources }.distinctUntilChanged()
+		kotlinx.coroutines.flow.combine(viewModel.visibleSources, viewModel.modeAndKindFlow, chosenSources) { list, modeKind, chosen ->
+			listOf(list, modeKind.first, modeKind.second, chosen)
+		}.observe(viewLifecycleOwner) { args ->
+			val list = args[0] as List<*>
+			val mode = args[1] as org.koitharu.kotatsu.home.ui.model.HomeMode
+			val kind = args[2] as org.koitharu.kotatsu.home.ui.model.StreamingKind
+			@Suppress("UNCHECKED_CAST")
+			val chosen = args[3] as Set<String>
+			val all = list.filterIsInstance<MangaSourceItem>().map { it.source.mangaSource to it.source.getTitle(context) }
+			// Your picks when any of them are installed in this mode, otherwise the first few sources
+			val picked = all.filter { it.first.name in chosen }
+			val entries = if (picked.isNotEmpty()) picked else all.take(4)
 			catalogueViewModel.setSources(
 				mode, kind == org.koitharu.kotatsu.home.ui.model.StreamingKind.TV_MOVIES && mode == org.koitharu.kotatsu.home.ui.model.HomeMode.ANIME, entries,
 			)
 		}
 		// Keep the Catalogue exactly one screen tall (below the header) whenever the layout changes
+		// The Catalogue owns vertical drags: without this the outer scroller steals them and the feed never moves
+		binding.catalogueCompose.setOnTouchListener { v, event ->
+			if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)
+			false
+		}
+		binding.exploreHeader.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+			if (metaViewModel.selectedTab.value == 2) sizeCatalogue(binding)
+		}
 		binding.scrollView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
 			if (metaViewModel.selectedTab.value == 2) sizeCatalogue(binding)
 		}

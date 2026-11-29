@@ -1172,6 +1172,11 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getBoolean(areaReadKey(ModeOverrideArea.EXPLORE, KEY_EXPLORE_CATALOGUE_DEFAULT), false)
 		set(value) = prefs.edit { putBoolean(areaWriteKey(ModeOverrideArea.EXPLORE, KEY_EXPLORE_CATALOGUE_DEFAULT), value) }
 
+	/** Names of the sources the Catalogue draws from; empty = the first few installed ones. */
+	var catalogueSources: Set<String>
+		get() = prefs.getStringSet(KEY_CATALOGUE_SOURCES, emptySet()).orEmpty()
+		set(value) = prefs.edit { putStringSet(KEY_CATALOGUE_SOURCES, value) }
+
 	/** When the Catalogue plays a muted preview of the focused card: Wi-Fi only (default), always, or never. */
 	var catalogueAutoplay: String
 		get() = prefs.getString(KEY_CATALOGUE_AUTOPLAY, CATALOGUE_AUTOPLAY_WIFI) ?: CATALOGUE_AUTOPLAY_WIFI
@@ -2186,6 +2191,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_EXPLORE_DISCOVER_DEFAULT = "explore_discover_default"
 		const val KEY_EXPLORE_CATALOGUE_DEFAULT = "explore_catalogue_default"
 		const val KEY_CATALOGUE_AUTOPLAY = "catalogue_autoplay"
+		const val KEY_CATALOGUE_SOURCES = "catalogue_sources"
 		const val CATALOGUE_AUTOPLAY_WIFI = "wifi"
 		const val CATALOGUE_AUTOPLAY_ALWAYS = "always"
 		const val CATALOGUE_AUTOPLAY_OFF = "off"

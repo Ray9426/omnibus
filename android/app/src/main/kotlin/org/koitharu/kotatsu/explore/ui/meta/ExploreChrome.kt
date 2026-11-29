@@ -65,6 +65,8 @@ class ExploreHeaderActions(
 	val onOpenExtensionSettings: () -> Unit,
 	val onDiscoverDefault: (Boolean) -> Unit,
 	val onCatalogueDefault: (Boolean) -> Unit,
+	val onCatalogueSources: (Set<String>) -> Unit,
+	val onCatalogueFilters: (org.koitharu.kotatsu.explore.ui.catalogue.CatalogueFilters) -> Unit,
 	val onCatalogueAutoplay: (String) -> Unit,
 	val onSetListView: (Boolean) -> Unit,
 	val onAutoUpdateExtensions: (Boolean) -> Unit,
@@ -92,9 +94,11 @@ fun ExploreHeader(
 	tab: Int,
 	sources: List<ExploreSourceEntry>,
 	prefs: ExploreQuickPrefs,
+	catalogueFilters: org.koitharu.kotatsu.explore.ui.catalogue.CatalogueFilters,
 	actions: ExploreHeaderActions,
 ) {
 	var showFilters by remember { mutableStateOf(false) }
+	var showCatalogueFilters by remember { mutableStateOf(false) }
 	var showQuickPrefs by remember { mutableStateOf(false) }
 	Column(
 		// 6dp on top mirrors Home's header row, so the two tabs' headers sit at the same height
@@ -109,6 +113,21 @@ fun ExploreHeader(
 				Box {
 					HeaderIcon(R.drawable.ic_filter_funnel, "Filters") { showFilters = true }
 					if (state.filters.activeCount() > 0) {
+						Box(
+							Modifier
+								.align(Alignment.TopEnd)
+								.padding(top = 8.dp, end = 8.dp)
+								.size(9.dp)
+								.clip(CircleShape)
+								.background(MaterialTheme.colorScheme.primary),
+						)
+					}
+				}
+			}
+			if (tab == 2) {
+				Box {
+					HeaderIcon(R.drawable.ic_filter_funnel, "Catalogue filters") { showCatalogueFilters = true }
+					if (catalogueFilters.isActive) {
 						Box(
 							Modifier
 								.align(Alignment.TopEnd)
@@ -137,9 +156,23 @@ fun ExploreHeader(
 			onDismiss = { showFilters = false },
 		)
 	}
+	if (showCatalogueFilters) {
+		org.koitharu.kotatsu.explore.ui.catalogue.CatalogueFiltersSheet(
+			current = catalogueFilters,
+			hideAdult = prefs.hideAdult,
+			adultAllowed = prefs.adultAllowed,
+			onHideAdult = actions.onHideAdult,
+			onApply = {
+				showCatalogueFilters = false
+				actions.onCatalogueFilters(it)
+			},
+			onDismiss = { showCatalogueFilters = false },
+		)
+	}
 	if (showQuickPrefs) {
 		QuickPrefsSheet(
 			prefs = prefs,
+			sources = sources,
 			tab = tab,
 			discoverLabel = discoverTabLabel(state.provider),
 			isListView = state.isListView,
@@ -340,6 +373,7 @@ private fun discoverTabLabel(provider: HomeMetadata) = when (provider) {
 @Composable
 private fun QuickPrefsSheet(
 	prefs: ExploreQuickPrefs,
+	sources: List<ExploreSourceEntry>,
 	tab: Int,
 	discoverLabel: String,
 	isListView: Boolean,
@@ -422,6 +456,30 @@ private fun QuickPrefsSheet(
 			)
 
 			if (tab == 2) {
+				PrefLabel("Catalogue sources")
+				FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+					FilterChip(
+						selected = prefs.catalogueSources.isEmpty(),
+						onClick = { actions.onCatalogueSources(emptySet()) },
+						label = { Text("Auto") },
+					)
+					sources.forEach { entry ->
+						val name = entry.source.name
+						FilterChip(
+							selected = name in prefs.catalogueSources,
+							onClick = {
+								val next = if (name in prefs.catalogueSources) prefs.catalogueSources - name else prefs.catalogueSources + name
+								actions.onCatalogueSources(next)
+							},
+							label = { Text(entry.title) },
+						)
+					}
+				}
+				Text(
+					"Auto uses the first few installed sources; pick some to build the feed from only those",
+					style = MaterialTheme.typography.bodySmall,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
 				PrefLabel("Preview autoplay")
 				FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					listOf(

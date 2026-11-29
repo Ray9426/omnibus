@@ -29,6 +29,7 @@ import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.home.ui.model.HomeMode
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
+import org.koitharu.kotatsu.parsers.model.MangaListFilter
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
 import javax.inject.Inject
@@ -82,6 +83,15 @@ class CatalogueViewModel @Inject constructor(
 	val state: StateFlow<CatalogueState> = mutableState.asStateFlow()
 
 	private var sources: List<Pair<MangaSource, String>> = emptyList()
+
+	private val mutableFilters = MutableStateFlow(CatalogueFilters())
+	val filters: StateFlow<CatalogueFilters> = mutableFilters.asStateFlow()
+
+	fun setFilters(value: CatalogueFilters) {
+		if (value == mutableFilters.value) return
+		mutableFilters.value = value
+		refresh()
+	}
 	private var loadedKey: String? = null
 	private var feedJob: Job? = null
 	private val offsets = HashMap<String, Int>()
@@ -95,7 +105,7 @@ class CatalogueViewModel @Inject constructor(
 	 * mode or the set of sources actually differs, so switching tabs back and forth keeps the feed.
 	 */
 	fun setSources(mode: HomeMode, tvMovies: Boolean, list: List<Pair<MangaSource, String>>) {
-		val key = "$mode|$tvMovies|" + list.joinToString(",") { it.first.name }
+		val key = "$mode|$tvMovies|${mutableFilters.value}|" + list.joinToString(",") { it.first.name }
 		sources = list
 		if (key == loadedKey) return
 		loadedKey = key
@@ -134,8 +144,12 @@ class CatalogueViewModel @Inject constructor(
 								val repo = repositoryFactory.create(source)
 								val offset = offsets[source.name] ?: 0
 								// Newest first where the extension supports it, otherwise its popular list
-								val list = runCatching { repo.getList(offset, SortOrder.UPDATED, null) }.getOrDefault(emptyList())
-									.ifEmpty { repo.getList(offset, SortOrder.POPULARITY, null) }
+								val f = mutableFilters.value
+								val filter = f.query.takeIf { it.isNotBlank() }?.let { MangaListFilter(query = it) }
+								val first = if (f.sort == CatalogueFilters.Sort.POPULAR) SortOrder.POPULARITY else SortOrder.UPDATED
+								val second = if (first == SortOrder.UPDATED) SortOrder.POPULARITY else SortOrder.UPDATED
+								val list = runCatching { repo.getList(offset, first, filter) }.getOrDefault(emptyList())
+									.ifEmpty { repo.getList(offset, second, filter) }
 								offsets[source.name] = offset + list.size
 								list.asSequence()
 									.filter { !(hideAdult && it.isNsfw) }
@@ -234,7 +248,7 @@ class CatalogueViewModel @Inject constructor(
 	}
 
 	private companion object {
-		const val MAX_SOURCES = 4
+		const val MAX_SOURCES = 8
 		const val PER_SOURCE = 10
 		const val AHEAD = 2
 		const val MANGA_PREVIEW_PAGES = 5
