@@ -1,0 +1,413 @@
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueFilters.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueFilters.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueFilters.kt	2026-11-29 18:57:09.112740914 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueFilters.kt	2026-11-29 18:56:32.103431779 +0000
+@@ -1,82 +1,76 @@
+ package org.koitharu.kotatsu.explore.ui.catalogue
+ 
+-import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.ExperimentalLayoutApi
+-import androidx.compose.foundation.layout.FlowRow
+-import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.verticalScroll
+-import androidx.compose.material3.ExperimentalMaterial3Api
+-import androidx.compose.material3.FilterChip
+-import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.ModalBottomSheet
+-import androidx.compose.material3.OutlinedButton
+-import androidx.compose.material3.OutlinedTextField
+-import androidx.compose.material3.Button
+-import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.setValue
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.unit.dp
++import org.koitharu.kotatsu.explore.ui.meta.FiltersSheet
++import org.koitharu.kotatsu.home.ui.model.HomeMetadata
++import org.koitharu.kotatsu.home.ui.model.HomeMode
++import org.koitharu.kotatsu.metadata.DiscoverFilters
++import org.koitharu.kotatsu.metadata.DiscoverSort
+ 
+-/** What the Catalogue feed lists: newest updates or the popular list, optionally narrowed by a keyword. */
++/**
++ * What the Catalogue feed lists, in the same terms as Discover's filters. [sort] defaults to Trending, which
++ * for the sources here means their latest updates. The sources get what they can filter on server-side and
++ * the rest is applied to what comes back (see the view model).
++ */
+ data class CatalogueFilters(
+-	val sort: Sort = Sort.LATEST,
+-	val query: String = "",
++	val sort: DiscoverSort = DiscoverSort.TRENDING,
++	val include: Set<String> = emptySet(),
++	val exclude: Set<String> = emptySet(),
++	/** An AniList-style status key: RELEASING, FINISHED, NOT_YET_RELEASED, HIATUS or CANCELLED. */
++	val status: String? = null,
++	/** A [org.koitharu.kotatsu.metadata.DiscoverFormats] key. */
++	val format: String? = null,
++	val year: Int? = null,
+ ) {
+-	enum class Sort { LATEST, POPULAR }
+ 
+-	val isActive: Boolean get() = sort != Sort.LATEST || query.isNotBlank()
++	/** Anything that narrows what is listed, as opposed to how it is ordered. */
++	val hasCriteria: Boolean
++		get() = include.isNotEmpty() || exclude.isNotEmpty() || status != null || format != null || year != null
++
++	val isActive: Boolean get() = sort != DiscoverSort.TRENDING || hasCriteria
++
++	fun toDiscover() = DiscoverFilters(
++		include = include,
++		exclude = exclude,
++		sort = sort,
++		status = status,
++		format = format,
++		year = year,
++	)
++
++	companion object {
++
++		fun from(filters: DiscoverFilters) = CatalogueFilters(
++			sort = filters.sort,
++			include = filters.include,
++			exclude = filters.exclude,
++			status = filters.status,
++			format = filters.format,
++			year = filters.year,
++		)
++	}
+ }
+ 
+-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
++/** Discover's own filter sheet, so the two tabs filter the same way. */
+ @Composable
+ fun CatalogueFiltersSheet(
++	mode: HomeMode,
++	tvMovies: Boolean,
+ 	current: CatalogueFilters,
+-	hideAdult: Boolean,
+ 	adultAllowed: Boolean,
+-	onHideAdult: (Boolean) -> Unit,
+ 	onApply: (CatalogueFilters) -> Unit,
+ 	onDismiss: () -> Unit,
+ ) {
+-	var sort by remember { mutableStateOf(current.sort) }
+-	var query by remember { mutableStateOf(current.query) }
+-	ModalBottomSheet(onDismissRequest = onDismiss) {
+-		Column(
+-			Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
+-			verticalArrangement = Arrangement.spacedBy(12.dp),
+-		) {
+-			Text("Catalogue filters", style = MaterialTheme.typography.titleLarge)
+-			Text("Sort by", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+-			FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-				FilterChip(sort == CatalogueFilters.Sort.LATEST, { sort = CatalogueFilters.Sort.LATEST }, { Text("Latest updates") })
+-				FilterChip(sort == CatalogueFilters.Sort.POPULAR, { sort = CatalogueFilters.Sort.POPULAR }, { Text("Popular") })
+-			}
+-			Text("Keyword", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+-			OutlinedTextField(
+-				value = query,
+-				onValueChange = { query = it },
+-				singleLine = true,
+-				placeholder = { Text("Search inside the chosen sources") },
+-				modifier = Modifier.fillMaxWidth(),
+-			)
+-			FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-				FilterChip(
+-					selected = hideAdult,
+-					onClick = { onHideAdult(!hideAdult) },
+-					label = { Text("Hide adult titles") },
+-				)
+-			}
+-			Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-				OutlinedButton(onClick = { onApply(CatalogueFilters()) }) { Text("Reset") }
+-				Button(onClick = { onApply(CatalogueFilters(sort, query.trim())) }) { Text("Apply") }
+-			}
+-		}
+-	}
++	FiltersSheet(
++		mode = mode,
++		tvMovies = tvMovies,
++		// ANILIST so the Status section is offered; the "applied to each page" note is for the other providers
++		provider = HomeMetadata.ANILIST,
++		current = current.toDiscover(),
++		adultAllowed = adultAllowed,
++		onApply = { onApply(CatalogueFilters.from(it)) },
++		onDismiss = onDismiss,
++		resetSort = DiscoverSort.TRENDING,
++		showSeason = false,
++	)
+ }
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueScreen.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueScreen.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueScreen.kt	2026-11-29 18:57:09.113076339 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueScreen.kt	2026-11-29 18:56:58.778912301 +0000
+@@ -11,6 +11,7 @@
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.aspectRatio
++import androidx.compose.foundation.layout.aspectRatio
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+@@ -40,6 +41,7 @@
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.derivedStateOf
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateMapOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.snapshotFlow
+ import androidx.compose.ui.Alignment
+@@ -48,6 +50,7 @@
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.FilterQuality
+ import androidx.compose.ui.layout.ContentScale
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.res.painterResource
+@@ -61,6 +64,7 @@
+ import coil3.compose.AsyncImage
+ import coil3.request.ImageRequest
+ import coil3.request.crossfade
++import coil3.size.Size
+ import kotlinx.coroutines.FlowPreview
+ import kotlinx.coroutines.flow.collectLatest
+ import kotlinx.coroutines.flow.debounce
+@@ -349,25 +353,44 @@
+ 	}
+ }
+ 
+-/** The first pages of a webtoon, one under the other at full width, scrolled like the reader's webtoon mode. */
++/**
++ * The first pages of a webtoon, one under the other at full width, scrolled like the reader's webtoon mode.
++ *
++ * A page has no height until it has loaded. Left like that, the pages that load first push the list along and
++ * it ended up part-way down the chapter instead of at page one. So every page holds a placeholder height until
++ * its real proportions are known, and those are remembered, which keeps the first page where it is.
++ */
+ @Composable
+ private fun WebtoonStrip(card: CatalogueCard, imageLoader: ImageLoader) {
+ 	val ctx = LocalContext.current
++	val ratios = remember(card.key) { mutableStateMapOf<String, Float>() }
+ 	LazyColumn(Modifier.fillMaxSize()) {
+ 		items(card.pages) { url ->
++			val ratio = ratios[url]
+ 			AsyncImage(
+ 				model = remember(url, card.manga.source) {
+-					ImageRequest.Builder(ctx).data(url).crossfade(true).mangaSourceExtra(card.manga.source).build()
++					// Full resolution: a strip page is read at screen width, so nothing may shrink it first
++					ImageRequest.Builder(ctx).data(url).size(Size.ORIGINAL).crossfade(true)
++						.mangaSourceExtra(card.manga.source).build()
+ 				},
+ 				imageLoader = imageLoader,
+ 				contentDescription = null,
+ 				contentScale = ContentScale.FillWidth,
+-				modifier = Modifier.fillMaxWidth(),
++				filterQuality = FilterQuality.High,
++				onSuccess = { success ->
++					val size = success.painter.intrinsicSize
++					if (size.width > 0f && size.height > 0f) ratios[url] = size.width / size.height
++				},
++				modifier = Modifier.fillMaxWidth().then(
++					if (ratio != null) Modifier.aspectRatio(ratio) else Modifier.height(WEBTOON_PLACEHOLDER_HEIGHT),
++				),
+ 			)
+ 		}
+ 	}
+ }
+ 
++private val WEBTOON_PLACEHOLDER_HEIGHT = 520.dp
++
+ @Composable
+ private fun NovelShort(card: CatalogueCard, imageLoader: ImageLoader, actions: CatalogueActions, speaking: Boolean) {
+ 	val ctx = LocalContext.current
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueViewModel.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueViewModel.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueViewModel.kt	2026-11-29 18:57:09.112968993 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/catalogue/CatalogueViewModel.kt	2026-11-29 18:56:47.641989150 +0000
+@@ -42,7 +42,12 @@
+ import org.koitharu.kotatsu.home.ui.model.HomeMode
+ import org.koitharu.kotatsu.parsers.model.Manga
+ import org.koitharu.kotatsu.parsers.model.MangaChapter
++import org.koitharu.kotatsu.metadata.DiscoverSort
++import org.koitharu.kotatsu.metadata.DiscoverTags
++import org.koitharu.kotatsu.parsers.model.ContentType
+ import org.koitharu.kotatsu.parsers.model.MangaListFilter
++import org.koitharu.kotatsu.parsers.model.MangaState
++import org.koitharu.kotatsu.parsers.model.MangaTag
+ import org.koitharu.kotatsu.parsers.model.MangaSource
+ import org.koitharu.kotatsu.parsers.model.SortOrder
+ import org.koitharu.kotatsu.reader.domain.DetectReaderModeUseCase
+@@ -185,16 +190,18 @@
+ 							withTimeout(LIST_TIMEOUT_MS) {
+ 								val repo = repositoryFactory.create(source)
+ 								val offset = offsets[source.name] ?: 0
+-								// Newest first where the extension supports it, otherwise its popular list
++								// The order asked for where the extension offers it, otherwise the nearest it has
+ 								val f = mutableFilters.value
+-								val filter = f.query.takeIf { it.isNotBlank() }?.let { MangaListFilter(query = it) }
+-								val first = if (f.sort == CatalogueFilters.Sort.POPULAR) SortOrder.POPULARITY else SortOrder.UPDATED
+-								val second = if (first == SortOrder.UPDATED) SortOrder.POPULARITY else SortOrder.UPDATED
+-								val list = runCatching { repo.getList(offset, first, filter) }.getOrDefault(emptyList())
+-									.ifEmpty { repo.getList(offset, second, filter) }
++								val plan = planFor(repo, f)
++								val orders = orderCandidates(f.sort).let { all ->
++									(all.filter { it in repo.sortOrders } + all).distinct()
++								}
++								val list = runCatching { repo.getList(offset, orders[0], plan.filter) }.getOrDefault(emptyList())
++									.ifEmpty { repo.getList(offset, orders[1], plan.filter) }
+ 								offsets[source.name] = offset + list.size
+ 								list.asSequence()
+ 									.filter { !(hideAdult && it.isNsfw) }
++									.filter(plan::accepts)
+ 									.take(PER_SOURCE)
+ 									.map { CatalogueCard(key = "${source.name}|${it.id}", manga = it, sourceTitle = title) }
+ 									.toList()
+@@ -243,6 +250,95 @@
+ 		if (index >= cards.size - 4) loadMore()
+ 	}
+ 
++	// ---- Filters: Discover's terms mapped onto each source ----------------------------------------------------
++
++	/** The sort orders to try for a Discover sort, best match first. */
++	private fun orderCandidates(sort: DiscoverSort): List<SortOrder> = when (sort) {
++		DiscoverSort.TRENDING -> listOf(SortOrder.UPDATED, SortOrder.POPULARITY)
++		DiscoverSort.POPULAR -> listOf(SortOrder.POPULARITY, SortOrder.UPDATED)
++		DiscoverSort.SCORE -> listOf(SortOrder.RATING, SortOrder.POPULARITY)
++		DiscoverSort.NEWEST -> listOf(SortOrder.NEWEST, SortOrder.UPDATED)
++		DiscoverSort.TITLE -> listOf(SortOrder.ALPHABETICAL, SortOrder.POPULARITY)
++	}
++
++	/**
++	 * What one source is asked for, and what is checked on what it sends back. Genres, status, format and year go
++	 * to the source when it can filter on them; whatever it cannot is applied to the titles that come back, using
++	 * the genres and status the list carries. A title that carries nothing to judge by is kept rather than lost.
++	 */
++	private class FilterPlan(
++		val filter: MangaListFilter?,
++		private val mustHave: List<String>,
++		private val mustNotHave: List<String>,
++		private val state: MangaState?,
++	) {
++
++		fun accepts(manga: Manga): Boolean {
++			val genres = manga.tags.map { it.title }
++			if (genres.isNotEmpty()) {
++				if (mustHave.any { term -> !DiscoverTags.matches(term, genres, emptyList()) }) return false
++				if (mustNotHave.any { term -> DiscoverTags.matches(term, genres, emptyList()) }) return false
++			}
++			val known = manga.state
++			return state == null || known == null || known == state
++		}
++	}
++
++	private suspend fun planFor(repo: MangaRepository, f: CatalogueFilters): FilterPlan {
++		if (!f.hasCriteria) return FilterPlan(null, emptyList(), emptyList(), null)
++		val caps = repo.filterCapabilities
++		val options = runCatching { repo.getFilterOptions() }.getOrNull()
++		val sourceTags = options?.availableTags.orEmpty()
++		fun tagFor(term: String): MangaTag? =
++			sourceTags.firstOrNull { DiscoverTags.matches(term, listOf(it.title), emptyList()) }
++
++		val serverTags = LinkedHashSet<MangaTag>()
++		val checkHere = ArrayList<String>()
++		for (term in f.include) {
++			val tag = tagFor(term)
++			// A source that filters by one tag only takes the first; the others are checked on the results
++			if (tag != null && (caps.isMultipleTagsSupported || serverTags.isEmpty())) serverTags += tag else checkHere += term
++		}
++		val serverExclude = LinkedHashSet<MangaTag>()
++		if (caps.isTagsExclusionSupported) {
++			f.exclude.forEach { term -> tagFor(term)?.let { serverExclude += it } }
++		}
++		val state = f.status?.let(::stateOf)
++		val serverState = state?.takeIf { options != null && it in options.availableStates }
++		val type = f.format?.let(::typeOf)
++		val serverType = type?.takeIf { options != null && it in options.availableContentTypes }
++		var filter = MangaListFilter(
++			tags = serverTags,
++			tagsExclude = serverExclude,
++			states = setOfNotNull(serverState),
++			types = setOfNotNull(serverType),
++		)
++		f.year?.takeIf { caps.isYearSupported }?.let { filter = filter.copy(year = it) }
++		return FilterPlan(
++			filter = filter.takeIf { it.isNotEmpty() },
++			mustHave = checkHere,
++			mustNotHave = f.exclude.toList(),
++			state = state.takeIf { serverState == null },
++		)
++	}
++
++	private fun stateOf(status: String): MangaState? = when (status) {
++		"RELEASING" -> MangaState.ONGOING
++		"FINISHED" -> MangaState.FINISHED
++		"NOT_YET_RELEASED" -> MangaState.UPCOMING
++		"HIATUS" -> MangaState.PAUSED
++		"CANCELLED" -> MangaState.ABANDONED
++		else -> null
++	}
++
++	private fun typeOf(format: String): ContentType? = when (format) {
++		"MANGA" -> ContentType.MANGA
++		"MANHWA" -> ContentType.MANHWA
++		"MANHUA" -> ContentType.MANHUA
++		"ONE_SHOT" -> ContentType.ONE_SHOT
++		else -> null
++	}
++
+ 	private suspend fun loadDetails(card: CatalogueCard): CatalogueCard {
+ 		val repo = repositoryFactory.create(card.manga.source)
+ 		val full = repo.getDetails(card.manga)
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt	2026-11-29 18:57:09.113118745 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt	2026-11-29 18:56:32.097216349 +0000
+@@ -158,10 +158,10 @@
+ 	}
+ 	if (showCatalogueFilters) {
+ 		org.koitharu.kotatsu.explore.ui.catalogue.CatalogueFiltersSheet(
++			mode = state.mode,
++			tvMovies = state.tvMovies,
+ 			current = catalogueFilters,
+-			hideAdult = prefs.hideAdult,
+ 			adultAllowed = prefs.adultAllowed,
+-			onHideAdult = actions.onHideAdult,
+ 			onApply = {
+ 				showCatalogueFilters = false
+ 				actions.onCatalogueFilters(it)
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreMetadataScreen.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreMetadataScreen.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreMetadataScreen.kt	2026-11-29 18:57:09.113286897 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreMetadataScreen.kt	2026-11-29 18:56:32.096610674 +0000
+@@ -245,6 +245,10 @@
+ 	adultAllowed: Boolean,
+ 	onApply: (DiscoverFilters) -> Unit,
+ 	onDismiss: () -> Unit,
++	/** What Reset goes back to: Discover's own default, or the Catalogue's. */
++	resetSort: DiscoverSort = DiscoverSort.POPULAR,
++	/** Seasons are an AniList anime filter; sources in the Catalogue cannot take one. */
++	showSeason: Boolean = true,
+ ) {
+ 	// Hentai is an adult-only genre: its chip exists only while NSFW is on, and a hidden chip never keeps filtering
+ 	var include by remember { mutableStateOf(if (adultAllowed) current.include else current.include - ADULT_GENRE) }
+@@ -328,7 +332,7 @@
+ 				}
+ 			}
+ 
+-			if (provider == HomeMetadata.ANILIST && mode == HomeMode.ANIME && !tvMovies) {
++			if (showSeason && provider == HomeMetadata.ANILIST && mode == HomeMode.ANIME && !tvMovies) {
+ 				SheetLabel("Season (combine with a year)")
+ 				FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+ 					SEASONS.forEach { key ->
+@@ -373,7 +377,7 @@
+ 						format = null
+ 						season = null
+ 						yearText = ""
+-						sort = DiscoverSort.POPULAR
++						sort = resetSort
+ 					},
+ 					modifier = Modifier.weight(1f),
+ 				) { Text("Reset") }
