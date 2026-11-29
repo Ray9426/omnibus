@@ -48,6 +48,14 @@
 			android:layout_height="wrap_content"
 			android:visibility="gone" />
 
+		<!-- Catalogue tab: a lazy list / pager, so it gets a fixed height (set in ExploreFragment.sizeCatalogue)
+		     rather than wrap_content, which a scrolling child cannot have inside this scroller. -->
+		<androidx.compose.ui.platform.ComposeView
+			android:id="@+id/catalogueCompose"
+			android:layout_width="match_parent"
+			android:layout_height="600dp"
+			android:visibility="gone" />
+
 	</LinearLayout>
 
 	</androidx.core.widget.NestedScrollView>

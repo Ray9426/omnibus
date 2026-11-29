@@ -79,6 +79,7 @@ class ExploreFragment :
 
 	private val viewModel by viewModels<ExploreViewModel>()
 	private val metaViewModel by viewModels<ExploreMetadataViewModel>()
+	private val catalogueViewModel by viewModels<org.koitharu.kotatsu.explore.ui.catalogue.CatalogueViewModel>()
 
 	@Inject
 	lateinit var coil: ImageLoader
@@ -164,7 +165,9 @@ class ExploreFragment :
 		}
 		// Pull-to-refresh works on both halves: Sources regenerates its suggestions, Discover reloads the feed
 		binding.swipeRefreshLayout.setOnRefreshListener {
-			if (metaViewModel.selectedTab.value == 1) {
+			if (metaViewModel.selectedTab.value == 2) {
+				binding.swipeRefreshLayout.isRefreshing = false
+			} else if (metaViewModel.selectedTab.value == 1) {
 				if (metaViewModel.state.value.isAvailable) metaViewModel.refresh() else binding.swipeRefreshLayout.isRefreshing = false
 			} else {
 				viewModel.refresh()
@@ -262,6 +265,8 @@ class ExploreFragment :
 			onLanguageFilter = ::showLanguageFilterDialog,
 			onOpenExtensionSettings = { router.openExtensionsSettings() },
 			onDiscoverDefault = metaViewModel::setDiscoverDefault,
+			onCatalogueDefault = metaViewModel::setCatalogueDefault,
+			onCatalogueAutoplay = metaViewModel::setCatalogueAutoplay,
 			onSetListView = metaViewModel::setListView,
 			onAutoUpdateExtensions = metaViewModel::setAutoUpdateExtensions,
 			onHideAdult = metaViewModel::setHideAdult,
@@ -277,6 +282,7 @@ class ExploreFragment :
 				ExploreHeader(state = state, tab = tab, sources = sources, prefs = prefs, actions = headerActions)
 			}
 		}
+		setupCatalogueTab(binding)
 		showExploreTab(binding, metaViewModel.selectedTab.value)
 		metaViewModel.onOpen.observeEvent(viewLifecycleOwner, ::onOpenMetadataTarget)
 		// Next / Previous page keeps the old posters dimmed under a spinner while the new page loads. Jump back to
@@ -319,11 +325,75 @@ class ExploreFragment :
 	private fun showExploreTab(binding: FragmentExploreBinding, index: Int) {
 		metaViewModel.selectedTab.value = index
 		val isMetadata = index == 1
-		binding.header.root.isVisible = !isMetadata
-		binding.pager.isVisible = !isMetadata
+		val isCatalogue = index == 2
+		binding.header.root.isVisible = index == 0
+		binding.pager.isVisible = index == 0
 		binding.metadataCompose.isVisible = isMetadata
+		binding.catalogueCompose.isVisible = isCatalogue
 		binding.swipeRefreshLayout.isRefreshing = false
-		if (isMetadata) metaViewModel.sync() else binding.pager.post(::updatePagerHeight)
+		// The Catalogue scrolls by itself, so pulling down must not start a refresh over it
+		binding.swipeRefreshLayout.isEnabled = !isCatalogue
+		if (isCatalogue) {
+			binding.scrollView.scrollTo(0, 0)
+			sizeCatalogue(binding)
+		} else if (isMetadata) {
+			metaViewModel.sync()
+		} else {
+			binding.pager.post(::updatePagerHeight)
+		}
+	}
+
+	// ---- Explore: Catalogue ----------------------------------------------------------------------------------
+
+	private fun setupCatalogueTab(binding: FragmentExploreBinding) {
+		binding.catalogueCompose.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+		val context = binding.root.context
+		val actions = org.koitharu.kotatsu.explore.ui.catalogue.CatalogueActions(
+			onVisible = catalogueViewModel::ensureDetails,
+			onPlayEpisode = { card ->
+				org.koitharu.kotatsu.anime.player.AnimePlayerLauncher.openEpisode(
+					requireContext(), card.manga, card.episode?.id ?: -1L,
+				)
+			},
+			onOpenDetails = { card -> router.openDetails(card.manga) },
+			onRead = { card -> router.openReader(card.manga) },
+			// Text-to-speech lives in the reader, so Listen opens the reader on the title
+			onListen = { card -> router.openReader(card.manga) },
+		)
+		binding.catalogueCompose.setContent {
+			DropSauceTheme {
+				val state by catalogueViewModel.state.collectAsState()
+				val prefs by metaViewModel.quickPrefs.collectAsState()
+				org.koitharu.kotatsu.explore.ui.catalogue.CatalogueScreen(
+					state = state,
+					imageLoader = coil,
+					autoplay = prefs.catalogueAutoplay,
+					resolvePreview = catalogueViewModel::resolvePreview,
+					actions = actions,
+				)
+			}
+		}
+		// Feed the Catalogue the same extension list the Sources tab shows, so mode and TV & Movies agree
+		kotlinx.coroutines.flow.combine(viewModel.visibleSources, viewModel.modeAndKindFlow) { list, modeKind ->
+			Triple(list, modeKind.first, modeKind.second)
+		}.observe(viewLifecycleOwner) { (list, mode, kind) ->
+			val entries = list.filterIsInstance<MangaSourceItem>().map { it.source.mangaSource to it.source.getTitle(context) }
+			catalogueViewModel.setSources(
+				mode, kind == org.koitharu.kotatsu.home.ui.model.StreamingKind.TV_MOVIES && mode == org.koitharu.kotatsu.home.ui.model.HomeMode.ANIME, entries,
+			)
+		}
+		// Keep the Catalogue exactly one screen tall (below the header) whenever the layout changes
+		binding.scrollView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+			if (metaViewModel.selectedTab.value == 2) sizeCatalogue(binding)
+		}
+	}
+
+	/** The Catalogue fills what is left of the screen under the Explore header; it scrolls by itself. */
+	private fun sizeCatalogue(binding: FragmentExploreBinding) {
+		val available = binding.scrollView.height - binding.exploreHeader.height
+		if (available > 0 && binding.catalogueCompose.layoutParams.height != available) {
+			binding.catalogueCompose.updateLayoutParams { height = available }
+		}
 	}
 
 	private fun onOpenMetadataTarget(target: MetaTarget) {

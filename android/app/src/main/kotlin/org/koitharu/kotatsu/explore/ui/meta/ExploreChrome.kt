@@ -64,6 +64,8 @@ class ExploreHeaderActions(
 	val onLanguageFilter: () -> Unit,
 	val onOpenExtensionSettings: () -> Unit,
 	val onDiscoverDefault: (Boolean) -> Unit,
+	val onCatalogueDefault: (Boolean) -> Unit,
+	val onCatalogueAutoplay: (String) -> Unit,
 	val onSetListView: (Boolean) -> Unit,
 	val onAutoUpdateExtensions: (Boolean) -> Unit,
 	val onHideAdult: (Boolean) -> Unit,
@@ -177,13 +179,13 @@ private fun FeedPill(feed: ExploreFeed, tab: Int, sources: List<ExploreSourceEnt
 				horizontalArrangement = Arrangement.spacedBy(8.dp),
 			) {
 				Icon(
-					painter = painterResource(if (tab == 1) FEED_ICONS.getValue(feed) else R.drawable.ic_explore_normal),
+					painter = painterResource(when (tab) { 1 -> FEED_ICONS.getValue(feed); 2 -> R.drawable.ic_play_circle; else -> R.drawable.ic_explore_normal }),
 					contentDescription = null,
 					tint = MaterialTheme.colorScheme.primary,
 					modifier = Modifier.size(16.dp),
 				)
 				Text(
-					text = (if (tab == 1) feed.label else "Sources").uppercase(),
+					text = (when (tab) { 1 -> feed.label; 2 -> "Catalogue"; else -> "Sources" }).uppercase(),
 					style = MaterialTheme.typography.labelLarge,
 					fontWeight = FontWeight.ExtraBold,
 					letterSpacing = 1.sp,
@@ -403,12 +405,43 @@ private fun QuickPrefsSheet(
 					label = { Text(discoverLabel) },
 					leadingIcon = { Icon(painterResource(R.drawable.ic_sparkles), null, Modifier.size(18.dp)) },
 				)
+				FilterChip(
+					selected = tab == 2,
+					onClick = {
+						actions.onSelectTab(2)
+						actions.onCatalogueDefault(true)
+					},
+					label = { Text("Catalogue") },
+					leadingIcon = { Icon(painterResource(R.drawable.ic_play_circle), null, Modifier.size(18.dp)) },
+				)
 			}
 			Text(
 				"What Explore opens on, and what it shows right now",
 				style = MaterialTheme.typography.bodySmall,
 				color = MaterialTheme.colorScheme.onSurfaceVariant,
 			)
+
+			if (tab == 2) {
+				PrefLabel("Preview autoplay")
+				FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+					listOf(
+						"wifi" to "Wi-Fi only",
+						"always" to "Always",
+						"off" to "Off",
+					).forEach { (value, label) ->
+						FilterChip(
+							selected = prefs.catalogueAutoplay == value,
+							onClick = { actions.onCatalogueAutoplay(value) },
+							label = { Text(label) },
+						)
+					}
+				}
+				Text(
+					"Plays a muted clip of the card in the middle of the screen",
+					style = MaterialTheme.typography.bodySmall,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+			}
 
 			PrefLabel("Layout")
 			FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

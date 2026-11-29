@@ -1167,6 +1167,16 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		}
 		set(value) = prefs.edit { putBoolean(areaWriteKey(ModeOverrideArea.EXPLORE, KEY_EXPLORE_DISCOVER_DEFAULT), value) }
 
+	/** Explore opens on the Catalogue tab (the video-style feed) rather than Sources or Discover. */
+	var isExploreCatalogueDefault: Boolean
+		get() = prefs.getBoolean(areaReadKey(ModeOverrideArea.EXPLORE, KEY_EXPLORE_CATALOGUE_DEFAULT), false)
+		set(value) = prefs.edit { putBoolean(areaWriteKey(ModeOverrideArea.EXPLORE, KEY_EXPLORE_CATALOGUE_DEFAULT), value) }
+
+	/** When the Catalogue plays a muted preview of the focused card: Wi-Fi only (default), always, or never. */
+	var catalogueAutoplay: String
+		get() = prefs.getString(KEY_CATALOGUE_AUTOPLAY, CATALOGUE_AUTOPLAY_WIFI) ?: CATALOGUE_AUTOPLAY_WIFI
+		set(value) = prefs.edit { putString(KEY_CATALOGUE_AUTOPLAY, value) }
+
 	/** Explore's Discover page lists titles as rows instead of a poster grid. */
 	var isExploreListView: Boolean
 		get() = prefs.getBoolean(areaReadKey(ModeOverrideArea.EXPLORE, KEY_EXPLORE_LIST_VIEW), false)
@@ -2136,7 +2146,7 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 			KEY_METADATA_FROM_TRACKER, KEY_HOME_GENRES_INCLUDE, KEY_HOME_GENRES_EXCLUDE, KEY_HOME_HIDE_NSFW,
 			KEY_HOME_FAV_CATEGORIES, KEY_HOME_HIDDEN_CAROUSELS,
 			// Settings > Override global defaults
-			KEY_EXPLORE_NOVEL_TAB_FIRST, KEY_EXPLORE_DISCOVER_DEFAULT, KEY_EXPLORE_LIST_VIEW,
+			KEY_EXPLORE_NOVEL_TAB_FIRST, KEY_EXPLORE_DISCOVER_DEFAULT, KEY_EXPLORE_CATALOGUE_DEFAULT, KEY_EXPLORE_LIST_VIEW,
 			KEY_EXPLORE_PROVIDER, KEY_EXPLORE_INFO_TRACKER,
 			KEY_SHOW_EMPTY_MODE_CATEGORIES,
 			KEY_UPDATES_ALL_MODES, KEY_FEED_ALL_MODES, KEY_HISTORY_ALL_MODES, KEY_SUGGESTIONS_SOURCE,
@@ -2174,6 +2184,11 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_GLOBAL_SEARCH_NOVEL_SCOPE = "global_search_novel_scope"
 		const val KEY_GLOBAL_SEARCH_TRACKERS = "global_search_trackers"
 		const val KEY_EXPLORE_DISCOVER_DEFAULT = "explore_discover_default"
+		const val KEY_EXPLORE_CATALOGUE_DEFAULT = "explore_catalogue_default"
+		const val KEY_CATALOGUE_AUTOPLAY = "catalogue_autoplay"
+		const val CATALOGUE_AUTOPLAY_WIFI = "wifi"
+		const val CATALOGUE_AUTOPLAY_ALWAYS = "always"
+		const val CATALOGUE_AUTOPLAY_OFF = "off"
 		const val KEY_EXPLORE_LIST_VIEW = "explore_list_view"
 		const val KEY_SEARCH_PINNED_ONLY = "search_pinned_only"
 		const val KEY_SEARCH_LOCAL_ONLY = "search_local_only"

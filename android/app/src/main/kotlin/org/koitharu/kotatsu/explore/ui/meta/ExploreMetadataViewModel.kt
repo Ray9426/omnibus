@@ -52,6 +52,7 @@ enum class ExploreFeed(val label: String, val subtitle: String) {
 /** The switches behind Explore's quick preferences sheet; each one is a real app setting. */
 data class ExploreQuickPrefs(
 	val discoverDefault: Boolean = true,
+	val catalogueAutoplay: String = AppSettings.CATALOGUE_AUTOPLAY_WIFI,
 	val autoUpdateExtensions: Boolean = false,
 	val hideAdult: Boolean = false,
 	/** True when adult content is allowed at all (global NSFW switch on and Explore's "hide adult" off). */
@@ -130,12 +131,12 @@ class ExploreMetadataViewModel @Inject constructor(
 
 	val onOpen = MutableEventFlow<MetaTarget>()
 
-	/** 0 = Sources, 1 = Discover; kept here so a rotation does not bounce back to the sources. */
-	val selectedTab = MutableStateFlow(if (settings.isExploreDiscoverDefault) 1 else 0)
+	/** 0 = Sources, 1 = Discover, 2 = Catalogue; kept here so a rotation does not bounce back to the sources. */
+	val selectedTab = MutableStateFlow(defaultTab())
 
 	// The mode and the "Open on Discover" value the tab above was last set from
 	private var tabDefaultMode = settings.homeMode
-	private var tabDefaultValue = settings.isExploreDiscoverDefault
+	private var tabDefaultValue = defaultTab()
 
 	/**
 	 * "Open on Discover" is kept per mode and can be changed in Settings, but [selectedTab] is only read when this view
@@ -144,12 +145,19 @@ class ExploreMetadataViewModel @Inject constructor(
 	 */
 	fun applyTabDefaultIfChanged(): Boolean {
 		val mode = settings.homeMode
-		val wanted = settings.isExploreDiscoverDefault
+		val wanted = defaultTab()
 		if (mode == tabDefaultMode && wanted == tabDefaultValue) return false
 		tabDefaultMode = mode
 		tabDefaultValue = wanted
-		selectedTab.value = if (wanted) 1 else 0
+		selectedTab.value = wanted
 		return true
+	}
+
+	/** The tab Explore opens on: 2 = Catalogue, 1 = Discover, 0 = Sources. */
+	private fun defaultTab(): Int = when {
+		settings.isExploreCatalogueDefault -> 2
+		settings.isExploreDiscoverDefault -> 1
+		else -> 0
 	}
 
 	private val mutableQuickPrefs = MutableStateFlow(readQuickPrefs())
@@ -362,6 +370,18 @@ class ExploreMetadataViewModel @Inject constructor(
 
 	fun setDiscoverDefault(value: Boolean) {
 		settings.isExploreDiscoverDefault = value
+		settings.isExploreCatalogueDefault = false
+		mutableQuickPrefs.value = readQuickPrefs()
+	}
+
+	fun setCatalogueAutoplay(value: String) {
+		settings.catalogueAutoplay = value
+		mutableQuickPrefs.value = readQuickPrefs()
+	}
+
+	/** "Open on Catalogue"; choosing Sources or Discover again turns it off (see [setDiscoverDefault]). */
+	fun setCatalogueDefault(value: Boolean) {
+		settings.isExploreCatalogueDefault = value
 		mutableQuickPrefs.value = readQuickPrefs()
 	}
 
@@ -400,6 +420,7 @@ class ExploreMetadataViewModel @Inject constructor(
 		val mode = settings.homeMode
 		return ExploreQuickPrefs(
 			discoverDefault = settings.isExploreDiscoverDefault,
+			catalogueAutoplay = settings.catalogueAutoplay,
 			autoUpdateExtensions = settings.isAutoUpdateExtensionsEnabled,
 			hideAdult = settings.isHomeHideNsfw,
 			adultAllowed = !hideAdult(),
