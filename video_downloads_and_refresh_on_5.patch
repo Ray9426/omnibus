@@ -1,0 +1,657 @@
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/anime/download/AnimeVideoDownloader.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/anime/download/AnimeVideoDownloader.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/anime/download/AnimeVideoDownloader.kt	1970-01-01 00:00:00.000000000 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/anime/download/AnimeVideoDownloader.kt	2026-11-30 08:14:55.668083122 +0000
+@@ -0,0 +1,302 @@
++package org.koitharu.kotatsu.anime.download
++
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.withContext
++import okhttp3.HttpUrl.Companion.toHttpUrl
++import okhttp3.OkHttpClient
++import okhttp3.Request
++import org.koitharu.kotatsu.anime.AnimeStream
++import org.koitharu.kotatsu.anime.player.StreamKind
++import java.io.File
++import java.io.FileOutputStream
++import java.io.IOException
++import javax.crypto.Cipher
++import javax.crypto.spec.IvParameterSpec
++import javax.crypto.spec.SecretKeySpec
++
++/**
++ * Saves one episode's stream as a video file: a plain video file as it is, an HLS stream by fetching its
++ * segments and joining them (decrypting AES-128 ones), always the best quality the playlist offers. Subtitle
++ * tracks the stream carries are saved next to it. DASH and DRM-protected streams are not supported.
++ *
++ * Nothing here is public API of the app: it only needs the stream, a folder and a name.
++ */
++class AnimeVideoDownloader(private val fallbackClient: OkHttpClient) {
++
++	/**
++	 * @param onProgress (done, total): bytes for a plain file, segments for HLS; total is 0 when unknown
++	 * @return the video file, named [baseName] plus the extension that suits what was downloaded
++	 */
++	suspend fun download(
++		stream: AnimeStream,
++		kind: StreamKind,
++		dir: File,
++		baseName: String,
++		onProgress: suspend (done: Long, total: Long) -> Unit,
++	): File = withContext(Dispatchers.IO) {
++		val client = stream.client ?: fallbackClient
++		val headers = HashMap<String, String>()
++		stream.video.headers?.let { h -> for (i in 0 until h.size) headers[h.name(i)] = h.value(i) }
++		val url = stream.video.videoUrl
++		val file = when (kind) {
++			StreamKind.PROGRESSIVE -> downloadPlain(client, headers, url, dir, baseName, onProgress)
++			StreamKind.HLS -> downloadHls(client, headers, url, dir, baseName, onProgress)
++			else -> throw IOException("This kind of stream cannot be downloaded")
++		}
++		for (track in stream.video.subtitleTracks) {
++			try {
++				val ext = track.url.substringBefore('?').substringAfterLast('.', "vtt").lowercase()
++					.takeIf { it in SUBTITLE_EXTENSIONS } ?: "vtt"
++				val lang = track.lang.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "sub" }
++				fetchToFile(client, headers, track.url, File(dir, "$baseName.$lang.$ext"), null)
++			} catch (e: CancellationException) {
++				throw e
++			} catch (_: Exception) {
++				// A subtitle that will not download does not fail the episode
++			}
++		}
++		file
++	}
++
++	// ---- a plain video file -------------------------------------------------------------------------------
++
++	private suspend fun downloadPlain(
++		client: OkHttpClient,
++		headers: Map<String, String>,
++		url: String,
++		dir: File,
++		baseName: String,
++		onProgress: suspend (Long, Long) -> Unit,
++	): File {
++		val ext = url.substringBefore('?').substringAfterLast('.', "").lowercase()
++			.takeIf { it in VIDEO_EXTENSIONS } ?: "mp4"
++		val target = File(dir, "$baseName.$ext")
++		fetchToFile(client, headers, url, target, onProgress)
++		return target
++	}
++
++	/** Streams a response to [target] through a .part file, so a half-written video never looks finished. */
++	private suspend fun fetchToFile(
++		client: OkHttpClient,
++		headers: Map<String, String>,
++		url: String,
++		target: File,
++		onProgress: (suspend (Long, Long) -> Unit)?,
++	) {
++		val part = File(target.parentFile, target.name + ".part")
++		try {
++			client.newCall(request(url, headers)).execute().use { response ->
++				if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
++				val body = response.body
++				val total = body.contentLength().coerceAtLeast(0L)
++				var done = 0L
++				body.byteStream().use { input ->
++					FileOutputStream(part).use { output ->
++						val buffer = ByteArray(BUFFER_SIZE)
++						while (true) {
++							currentCoroutineContext().ensureActive()
++							val read = input.read(buffer)
++							if (read < 0) break
++							output.write(buffer, 0, read)
++							done += read
++							onProgress?.invoke(done, total)
++						}
++					}
++				}
++			}
++			if (target.exists()) target.delete()
++			if (!part.renameTo(target)) throw IOException("Cannot save ${target.name}")
++		} catch (e: Exception) {
++			part.delete()
++			throw e
++		}
++	}
++
++	// ---- HLS ----------------------------------------------------------------------------------------------
++
++	private class Variant(val url: String, val bandwidth: Long, val audioGroup: String?)
++
++	private class Segment(val url: String, val key: KeyInfo?, val sequence: Long)
++
++	private class KeyInfo(val url: String, val iv: String?)
++
++	private suspend fun downloadHls(
++		client: OkHttpClient,
++		headers: Map<String, String>,
++		url: String,
++		dir: File,
++		baseName: String,
++		onProgress: suspend (Long, Long) -> Unit,
++	): File {
++		val text = fetchText(client, headers, url)
++		val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
++		if (lines.none { it.startsWith("#EXT-X-STREAM-INF") }) {
++			return downloadMediaPlaylist(client, headers, url, text, dir, baseName, onProgress)
++		}
++		// A master playlist: take the best quality. Its audio may sit in a separate rendition.
++		val variants = ArrayList<Variant>()
++		val audio = LinkedHashMap<String, String>()
++		var i = 0
++		while (i < lines.size) {
++			val line = lines[i]
++			if (line.startsWith("#EXT-X-MEDIA:") && attribute(line, "TYPE") == "AUDIO") {
++				val uri = attribute(line, "URI")
++				val group = attribute(line, "GROUP-ID")
++				if (uri != null && group != null) audio.putIfAbsent(group, resolve(url, uri))
++			} else if (line.startsWith("#EXT-X-STREAM-INF:")) {
++				val next = lines.getOrNull(i + 1)
++				if (next != null && !next.startsWith("#")) {
++					variants += Variant(
++						url = resolve(url, next),
++						bandwidth = attribute(line, "BANDWIDTH")?.toLongOrNull() ?: 0L,
++						audioGroup = attribute(line, "AUDIO"),
++					)
++					i++
++				}
++			}
++			i++
++		}
++		val best = variants.maxByOrNull { it.bandwidth } ?: throw IOException("The playlist has no video")
++		val mediaText = fetchText(client, headers, best.url)
++		val video = downloadMediaPlaylist(client, headers, best.url, mediaText, dir, baseName, onProgress)
++		val audioUrl = best.audioGroup?.let { audio[it] }
++		if (audioUrl != null && audioUrl != best.url) {
++			// Joining audio and video needs a muxer, so the audio comes alongside as its own file
++			runCatching {
++				val audioText = fetchText(client, headers, audioUrl)
++				downloadMediaPlaylist(client, headers, audioUrl, audioText, dir, "$baseName.audio", onProgress)
++			}.onFailure { if (it is CancellationException) throw it }
++		}
++		return video
++	}
++
++	private suspend fun downloadMediaPlaylist(
++		client: OkHttpClient,
++		headers: Map<String, String>,
++		playlistUrl: String,
++		text: String,
++		dir: File,
++		baseName: String,
++		onProgress: suspend (Long, Long) -> Unit,
++	): File {
++		var sequence = 0L
++		var key: KeyInfo? = null
++		var mapUrl: String? = null
++		val segments = ArrayList<Segment>()
++		for (raw in text.lines()) {
++			val line = raw.trim()
++			when {
++				line.isEmpty() -> Unit
++				line.startsWith("#EXT-X-MEDIA-SEQUENCE:") -> sequence = line.substringAfter(':').trim().toLongOrNull() ?: 0L
++				line.startsWith("#EXT-X-KEY:") -> {
++					key = when (attribute(line, "METHOD")) {
++						null, "NONE" -> null
++						"AES-128" -> KeyInfo(
++							url = resolve(playlistUrl, attribute(line, "URI") ?: throw IOException("Encrypted stream without a key")),
++							iv = attribute(line, "IV"),
++						)
++						else -> throw IOException("This stream is protected and cannot be downloaded")
++					}
++				}
++				line.startsWith("#EXT-X-MAP:") -> mapUrl = attribute(line, "URI")?.let { resolve(playlistUrl, it) }
++				line.startsWith("#") -> Unit
++				else -> segments += Segment(resolve(playlistUrl, line), key, sequence + segments.size)
++			}
++		}
++		if (segments.isEmpty()) throw IOException("The playlist has no segments")
++		val ext = if (mapUrl != null) "mp4" else "ts"
++		val target = File(dir, "$baseName.$ext")
++		val part = File(dir, "$baseName.$ext.part")
++		val keys = HashMap<String, ByteArray>()
++		try {
++			FileOutputStream(part).use { output ->
++				mapUrl?.let { output.write(fetchBytes(client, headers, it)) }
++				for ((index, segment) in segments.withIndex()) {
++					currentCoroutineContext().ensureActive()
++					var data = fetchBytes(client, headers, segment.url)
++					val k = segment.key
++					if (k != null) {
++						val keyBytes = keys.getOrPut(k.url) { fetchBytes(client, headers, k.url) }
++						data = decrypt(data, keyBytes, ivOf(k, segment.sequence))
++					}
++					output.write(data)
++					onProgress(index + 1L, segments.size.toLong())
++				}
++			}
++			if (target.exists()) target.delete()
++			if (!part.renameTo(target)) throw IOException("Cannot save ${target.name}")
++		} catch (e: Exception) {
++			part.delete()
++			throw e
++		}
++		return target
++	}
++
++	private fun ivOf(key: KeyInfo, sequence: Long): ByteArray {
++		val hex = key.iv?.removePrefix("0x")?.removePrefix("0X")
++		if (hex != null) {
++			val padded = hex.padStart(32, '0').takeLast(32)
++			return ByteArray(16) { padded.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
++		}
++		// With no IV given, the segment's sequence number stands in, as a big-endian 16 byte value
++		val iv = ByteArray(16)
++		var n = sequence
++		for (b in 15 downTo 8) {
++			iv[b] = (n and 0xFF).toByte()
++			n = n shr 8
++		}
++		return iv
++	}
++
++	private fun decrypt(data: ByteArray, key: ByteArray, iv: ByteArray): ByteArray {
++		val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
++		cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
++		return cipher.doFinal(data)
++	}
++
++	// ---- shared -------------------------------------------------------------------------------------------
++
++	private fun request(url: String, headers: Map<String, String>): Request =
++		Request.Builder().url(url).apply { headers.forEach { (name, value) -> header(name, value) } }.build()
++
++	private suspend fun fetchText(client: OkHttpClient, headers: Map<String, String>, url: String): String =
++		String(fetchBytes(client, headers, url), Charsets.UTF_8)
++
++	/** A small resource (playlist, key, segment), tried a few times before giving up. */
++	private suspend fun fetchBytes(client: OkHttpClient, headers: Map<String, String>, url: String): ByteArray {
++		var failure: IOException? = null
++		repeat(ATTEMPTS) {
++			currentCoroutineContext().ensureActive()
++			try {
++				client.newCall(request(url, headers)).execute().use { response ->
++					if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
++					return response.body.bytes()
++				}
++			} catch (e: IOException) {
++				failure = e
++			}
++		}
++		throw failure ?: IOException("Download failed")
++	}
++
++	private fun resolve(base: String, reference: String): String =
++		base.toHttpUrl().resolve(reference)?.toString() ?: reference
++
++	/** One attribute of a playlist tag line, quotes removed. */
++	private fun attribute(line: String, name: String): String? {
++		val match = Regex("[:,]" + Regex.escape(name) + "=(\"([^\"]*)\"|[^,]*)").find(line) ?: return null
++		val quoted = match.groupValues[2]
++		return if (match.groupValues[1].startsWith("\"")) quoted else match.groupValues[1]
++	}
++
++	private companion object {
++
++		const val BUFFER_SIZE = 64 * 1024
++		const val ATTEMPTS = 3
++		val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "webm", "avi", "mov", "m4v")
++		val SUBTITLE_EXTENSIONS = setOf("vtt", "srt", "ass", "ssa")
++	}
++}
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/download/ui/dialog/DownloadDialogFragment.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/download/ui/dialog/DownloadDialogFragment.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/download/ui/dialog/DownloadDialogFragment.kt	2026-11-30 08:16:09.822577404 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/download/ui/dialog/DownloadDialogFragment.kt	2026-11-30 08:16:02.311220181 +0000
+@@ -52,6 +52,7 @@
+ import com.google.android.material.snackbar.Snackbar
+ import dagger.hilt.android.AndroidEntryPoint
+ import org.koitharu.kotatsu.R
++import org.koitharu.kotatsu.core.model.contentMode
+ import org.koitharu.kotatsu.core.nav.AppRouter
+ import org.koitharu.kotatsu.core.nav.router
+ import org.koitharu.kotatsu.core.prefs.DownloadFormat
+@@ -65,6 +66,7 @@
+ import org.koitharu.kotatsu.core.util.ext.getQuantityStringSafe
+ import org.koitharu.kotatsu.core.util.ext.joinToStringWithLimit
+ import org.koitharu.kotatsu.core.util.ext.observeEvent
++import org.koitharu.kotatsu.home.ui.model.HomeMode
+ import org.koitharu.kotatsu.main.ui.owners.BottomNavOwner
+ import org.koitharu.kotatsu.parsers.util.format
+ import org.koitharu.kotatsu.settings.storage.DirectoryModel
+@@ -102,6 +104,15 @@
+ 		}
+ 		val summary = remember { viewModel.manga.joinToStringWithLimit(context, 120) { it.title } }
+ 		val formatLabels = stringArrayResource(R.array.download_formats)
++		// Anime and movies are saved as video files, so the dialog talks about episodes and has no page format
++		val isVideo = remember { viewModel.manga.any { it.source.contentMode == HomeMode.ANIME } }
++		val count = { n: Int ->
++			if (isVideo) {
++				if (n == 1) "1 episode" else "$n episodes"
++			} else {
++				context.resources.getQuantityStringSafe(R.plurals.chapters, n, n)
++			}
++		}
+ 
+ 		ExpressiveDialogCard(
+ 			icon = painterResource(R.drawable.ic_download),
+@@ -116,10 +127,10 @@
+ 				// Whole manga
+ 				OptionRow(
+ 					selected = selectedOption == OPTION_WHOLE_MANGA,
+-					title = stringResource(R.string.download_option_whole_manga),
++					title = if (isVideo) "All episodes" else stringResource(R.string.download_option_whole_manga),
+ 					subtitle = options.wholeManga.chaptersCount
+ 						.takeIf { it > 0 }
+-						?.let { context.resources.getQuantityStringSafe(R.plurals.chapters, it, it) },
++						?.let { count(it) },
+ 					onSelect = { selectedOption = OPTION_WHOLE_MANGA },
+ 				)
+ 				// All chapters for the selected branch
+@@ -127,10 +138,14 @@
+ 					val keys = branch.branches.keys.toList()
+ 					OptionRow(
+ 						selected = selectedOption == OPTION_WHOLE_BRANCH,
+-						title = stringResource(R.string.download_option_all_chapters, branch.selectedBranch ?: ""),
++						title = if (isVideo) {
++							"All episodes in ${branch.selectedBranch ?: ""}"
++						} else {
++							stringResource(R.string.download_option_all_chapters, branch.selectedBranch ?: "")
++						},
+ 						subtitle = branch.chaptersCount
+ 							.takeIf { it > 0 }
+-							?.let { context.resources.getQuantityStringSafe(R.plurals.chapters, it, it) },
++							?.let { count(it) },
+ 						selectorLabel = branch.selectedBranch ?: stringResource(R.string.unknown),
+ 						selectorItems = keys.map { it ?: stringResource(R.string.unknown) },
+ 						onSelectItem = { viewModel.setSelectedBranch(keys.getOrNull(it)) },
+@@ -142,14 +157,18 @@
+ 					val values = chaptersCount(first.maxAvailableCount).toList()
+ 					OptionRow(
+ 						selected = selectedOption == OPTION_FIRST_CHAPTERS,
+-						title = stringResource(
+-							R.string.download_option_first_n_chapters,
+-							context.resources.getQuantityStringSafe(
+-								R.plurals.chapters,
+-								first.chaptersCount,
+-								first.chaptersCount,
+-							),
+-						),
++						title = if (isVideo) {
++							"First ${count(first.chaptersCount)}"
++						} else {
++							stringResource(
++								R.string.download_option_first_n_chapters,
++								context.resources.getQuantityStringSafe(
++									R.plurals.chapters,
++									first.chaptersCount,
++									first.chaptersCount,
++								),
++							)
++						},
+ 						subtitle = first.branch,
+ 						selectorLabel = first.chaptersCount.format(),
+ 						selectorItems = values.map { it.format() },
+@@ -163,7 +182,9 @@
+ 					OptionRow(
+ 						selected = selectedOption == OPTION_UNREAD_CHAPTERS,
+ 						title = if (unread.chaptersCount == Int.MAX_VALUE) {
+-							stringResource(R.string.download_option_all_unread)
++							if (isVideo) "All unwatched episodes" else stringResource(R.string.download_option_all_unread)
++						} else if (isVideo) {
++							"Next unwatched ${count(unread.chaptersCount)}"
+ 						} else {
+ 							stringResource(
+ 								R.string.download_option_next_unread_n_chapters,
+@@ -210,7 +231,11 @@
+ 						)
+ 						Spacer(Modifier.size(8.dp))
+ 						Text(
+-							text = stringResource(R.string.chapter_selection_hint),
++							text = if (isVideo) {
++								"You can select episodes to download by long press on an item in the episode list."
++							} else {
++								stringResource(R.string.chapter_selection_hint)
++							},
+ 							style = MaterialTheme.typography.bodySmall,
+ 							color = MaterialTheme.colorScheme.onSurfaceVariant,
+ 						)
+@@ -277,12 +302,22 @@
+ 							items = destinations.map { it.title ?: stringResource(it.titleRes) },
+ 							onSelect = { destinationIndex = it },
+ 						)
+-						SelectorField(
+-							label = stringResource(R.string.preferred_download_format),
+-							current = formatLabels.getOrNull(formatIndex) ?: "",
+-							items = formatLabels.toList(),
+-							onSelect = { formatIndex = it },
+-						)
++						if (isVideo) {
++							Text(
++								text = "Saved as video files (MP4 or TS) in the best quality the source offers, " +
++									"with its subtitles beside them. Streams that are protected cannot be downloaded.",
++								style = MaterialTheme.typography.bodySmall,
++								color = MaterialTheme.colorScheme.onSurfaceVariant,
++								modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
++							)
++						} else {
++							SelectorField(
++								label = stringResource(R.string.preferred_download_format),
++								current = formatLabels.getOrNull(formatIndex) ?: "",
++								items = formatLabels.toList(),
++								onSelect = { formatIndex = it },
++							)
++						}
+ 					}
+ 				}
+ 			}
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/download/ui/worker/DownloadWorker.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/download/ui/worker/DownloadWorker.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/download/ui/worker/DownloadWorker.kt	2026-11-30 08:16:09.823279238 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/download/ui/worker/DownloadWorker.kt	2026-11-30 08:16:02.309324405 +0000
+@@ -44,7 +44,14 @@
+ import okio.sink
+ import okio.use
+ import org.koitharu.kotatsu.R
++import org.koitharu.kotatsu.anime.AnimeMangaRepository
++import org.koitharu.kotatsu.anime.download.AnimeVideoDownloader
++import org.koitharu.kotatsu.anime.player.AnimeStreamAutoPicker
++import org.koitharu.kotatsu.anime.player.AnimeStreamProbe
++import org.koitharu.kotatsu.anime.player.StreamKind
++import org.koitharu.kotatsu.home.ui.model.HomeMode
+ import org.koitharu.kotatsu.core.image.BitmapDecoderCompat
++import org.koitharu.kotatsu.core.model.contentMode
+ import org.koitharu.kotatsu.core.model.ids
+ import org.koitharu.kotatsu.core.model.isLocal
+ import org.koitharu.kotatsu.core.network.MangaHttpClient
+@@ -126,6 +133,7 @@
+ 		get() = checkNotNull(lastPublishedState)
+ 
+ 	private val etaEstimator = RealtimeEtaEstimator()
++	private val animeDownloader by lazy { AnimeVideoDownloader(okHttp) }
+ 	private val notificationThrottler = Throttler(400)
+ 
+ 	override suspend fun doWork(): Result {
+@@ -209,6 +217,13 @@
+ 				}
+ 				val repo = mangaRepositoryFactory.create(manga.source)
+ 				val mangaDetails = if (manga.chapters.isNullOrEmpty() || manga.description.isNullOrEmpty()) repo.getDetails(manga) else manga
++				// Anime and movies are video files, not pages: they take their own path and never touch the
++				// manga archive below
++				if (mangaDetails.source.contentMode == HomeMode.ANIME) {
++					downloadVideos(repo, mangaDetails, destination, task)
++					isCompleted = true
++					return@withLock
++				}
+ 				output = LocalMangaOutput.getOrCreate(
+ 					root = destination,
+ 					manga = mangaDetails,
+@@ -372,6 +387,126 @@
+ 		}
+ 	}
+ 
++	// ---- Anime and movies: each episode saved as a video file --------------------------------------------
++
++	private suspend fun downloadVideos(repo: MangaRepository, manga: Manga, root: File, task: DownloadTask) {
++		val animeRepo = repo as? AnimeMangaRepository ?: error("${manga.source.name} cannot provide video")
++		val videosRoot = File(root, VIDEOS_DIR).apply { mkdirs() }
++		// This marker keeps the library scan from listing the folder as a manga
++		File(videosRoot, ".notamanga").apply { if (!exists()) createNewFile() }
++		val titleDir = File(videosRoot, safeFileName(manga.title)).apply { mkdirs() }
++		check(titleDir.isDirectory) { applicationContext.getString(R.string.cannot_find_available_storage) }
++		val episodes = getChapters(manga, task)
++		var failed = 0
++		var lastError: Exception? = null
++		for ((position, episode) in episodes.withIndex()) {
++			checkIsPaused()
++			val name = episodeFileName(episode.value, episode.index)
++			if (hasEpisodeFile(titleDir, name)) {
++				publishState(
++					currentState.copy(
++						totalChapters = episodes.size,
++						currentChapter = position,
++						downloadedChapters = currentState.downloadedChapters + 1,
++					),
++				)
++				continue
++			}
++			try {
++				downloadEpisode(animeRepo, episode.value, titleDir, name, position, episodes.size)
++			} catch (e: CancellationException) {
++				throw e
++			} catch (e: Exception) {
++				// Only this episode is lost; the rest of the queue carries on
++				e.printStackTraceDebug()
++				failed++
++				lastError = e
++				continue
++			}
++			publishState(currentState.copy(downloadedChapters = currentState.downloadedChapters + 1))
++		}
++		val error = lastError
++		publishState(
++			if (error != null) {
++				currentState.copy(
++					eta = -1L,
++					isStuck = false,
++					error = error,
++					errorMessage = applicationContext.resources.getQuantityStringSafe(
++						R.plurals.download_chapters_failed,
++						failed,
++						failed,
++						error.getDisplayMessage(applicationContext.resources),
++					),
++				)
++			} else {
++				currentState.copy(isIndeterminate = true, eta = -1L, isStuck = false)
++			},
++		)
++	}
++
++	private suspend fun downloadEpisode(
++		repo: AnimeMangaRepository,
++		episode: MangaChapter,
++		dir: File,
++		name: String,
++		position: Int,
++		total: Int,
++	) {
++		val streams = runFailsafe { repo.getStreams(episode) }.orEmpty()
++		check(streams.isNotEmpty()) { "No stream was found for this episode" }
++		var lastError: Exception? = null
++		// The same ranking the player uses, so the preferred server and quality come first
++		for (i in AnimeStreamAutoPicker.order(applicationContext, streams, null).take(MAX_STREAM_ATTEMPTS)) {
++			checkIsPaused()
++			val stream = streams[i]
++			val kind = runCatchingCancellable { AnimeStreamProbe.probe(stream) }.getOrNull()?.kind
++			if (kind == null || kind == StreamKind.ERROR || kind == StreamKind.DASH) continue
++			try {
++				animeDownloader.download(stream, kind, dir, name) { done, size ->
++					val percent = if (size > 0L) (done * 100L / size).toInt().coerceIn(0, 100) else 0
++					publishState(
++						currentState.copy(
++							totalChapters = total,
++							currentChapter = position,
++							totalPages = 100,
++							currentPage = percent,
++							isIndeterminate = size <= 0L,
++							eta = etaEstimator.getEta(),
++							isStuck = etaEstimator.isStuck(),
++						),
++					)
++				}
++				return
++			} catch (e: CancellationException) {
++				throw e
++			} catch (e: Exception) {
++				lastError = e
++			}
++		}
++		throw lastError ?: IOException("No stream of this episode can be downloaded")
++	}
++
++	private fun episodeFileName(chapter: MangaChapter, index: Int): String {
++		val number = chapter.number.takeIf { it > 0f }
++			?.let { if (it % 1f == 0f) it.toInt().toString().padStart(2, '0') else it.toString() }
++			?: (index + 1).toString().padStart(2, '0')
++		return safeFileName(
++			buildString {
++				chapter.branch?.takeIf { it.isNotBlank() }?.let { append(it).append(" - ") }
++				append("E").append(number)
++				chapter.title?.takeIf { it.isNotBlank() }?.let { append(" - ").append(it.take(80)) }
++			},
++		)
++	}
++
++	private fun hasEpisodeFile(dir: File, name: String): Boolean = dir.listFiles { f ->
++		f.isFile && f.nameWithoutExtension == name && f.extension.lowercase() in VIDEO_FILE_EXTENSIONS
++	}?.isNotEmpty() == true
++
++	private fun safeFileName(name: String): String =
++		name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trim('.').take(120).ifBlank { "video" }
++
+ 	private suspend fun <R> runFailsafe(
+ 		block: suspend () -> R,
+ 	): R? {
+@@ -704,5 +839,8 @@
+ 		const val DOWNLOAD_ERROR_DELAY = 2_000L
+ 		const val MAX_RETRY_DELAY = 7_200_000L // 2 hours
+ 		const val TAG = "download"
++		const val VIDEOS_DIR = "Anime Downloads"
++		const val MAX_STREAM_ATTEMPTS = 3
++		val VIDEO_FILE_EXTENSIONS = setOf("mp4", "ts", "mkv", "webm", "avi", "mov", "m4v")
+ 	}
+ }
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/ExploreFragment.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/ExploreFragment.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/ExploreFragment.kt	2026-11-30 08:16:09.823877749 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/ExploreFragment.kt	2026-11-30 08:15:50.635687798 +0000
+@@ -268,6 +268,7 @@
+ 			onCatalogueDefault = metaViewModel::setCatalogueDefault,
+ 			onCatalogueSources = metaViewModel::setCatalogueSources,
+ 			onCatalogueFilters = catalogueViewModel::setFilters,
++			onCatalogueRefresh = catalogueViewModel::refresh,
+ 			onCatalogueAutoplay = metaViewModel::setCatalogueAutoplay,
+ 			onSetListView = metaViewModel::setListView,
+ 			onAutoUpdateExtensions = metaViewModel::setAutoUpdateExtensions,
+diff -ruN a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt
+--- a/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt	2026-11-30 08:16:09.823743216 +0000
++++ b/android/app/src/main/kotlin/org/koitharu/kotatsu/explore/ui/meta/ExploreChrome.kt	2026-11-30 08:15:50.635137087 +0000
+@@ -67,6 +67,7 @@
+ 	val onCatalogueDefault: (Boolean) -> Unit,
+ 	val onCatalogueSources: (Set<String>) -> Unit,
+ 	val onCatalogueFilters: (org.koitharu.kotatsu.explore.ui.catalogue.CatalogueFilters) -> Unit,
++	val onCatalogueRefresh: () -> Unit,
+ 	val onCatalogueAutoplay: (String) -> Unit,
+ 	val onSetListView: (Boolean) -> Unit,
+ 	val onAutoUpdateExtensions: (Boolean) -> Unit,
+@@ -125,6 +126,7 @@
+ 				}
+ 			}
+ 			if (tab == 2) {
++				HeaderIcon(R.drawable.ic_sync, "Refresh", actions.onCatalogueRefresh)
+ 				Box {
+ 					HeaderIcon(R.drawable.ic_filter_funnel, "Catalogue filters") { showCatalogueFilters = true }
+ 					if (catalogueFilters.isActive) {
