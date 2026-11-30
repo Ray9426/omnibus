@@ -268,6 +268,7 @@ class ExploreFragment :
 			onCatalogueDefault = metaViewModel::setCatalogueDefault,
 			onCatalogueSources = metaViewModel::setCatalogueSources,
 			onCatalogueFilters = catalogueViewModel::setFilters,
+			onCatalogueRefresh = catalogueViewModel::refresh,
 			onCatalogueAutoplay = metaViewModel::setCatalogueAutoplay,
 			onSetListView = metaViewModel::setListView,
 			onAutoUpdateExtensions = metaViewModel::setAutoUpdateExtensions,

@@ -44,7 +44,14 @@ import okio.buffer
 import okio.sink
 import okio.use
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.anime.AnimeMangaRepository
+import org.koitharu.kotatsu.anime.download.AnimeVideoDownloader
+import org.koitharu.kotatsu.anime.player.AnimeStreamAutoPicker
+import org.koitharu.kotatsu.anime.player.AnimeStreamProbe
+import org.koitharu.kotatsu.anime.player.StreamKind
+import org.koitharu.kotatsu.home.ui.model.HomeMode
 import org.koitharu.kotatsu.core.image.BitmapDecoderCompat
+import org.koitharu.kotatsu.core.model.contentMode
 import org.koitharu.kotatsu.core.model.ids
 import org.koitharu.kotatsu.core.model.isLocal
 import org.koitharu.kotatsu.core.network.MangaHttpClient
@@ -126,6 +133,7 @@ class DownloadWorker @AssistedInject constructor(
 		get() = checkNotNull(lastPublishedState)
 
 	private val etaEstimator = RealtimeEtaEstimator()
+	private val animeDownloader by lazy { AnimeVideoDownloader(okHttp) }
 	private val notificationThrottler = Throttler(400)
 
 	override suspend fun doWork(): Result {
@@ -209,6 +217,13 @@ class DownloadWorker @AssistedInject constructor(
 				}
 				val repo = mangaRepositoryFactory.create(manga.source)
 				val mangaDetails = if (manga.chapters.isNullOrEmpty() || manga.description.isNullOrEmpty()) repo.getDetails(manga) else manga
+				// Anime and movies are video files, not pages: they take their own path and never touch the
+				// manga archive below
+				if (mangaDetails.source.contentMode == HomeMode.ANIME) {
+					downloadVideos(repo, mangaDetails, destination, task)
+					isCompleted = true
+					return@withLock
+				}
 				output = LocalMangaOutput.getOrCreate(
 					root = destination,
 					manga = mangaDetails,
@@ -371,6 +386,126 @@ class DownloadWorker @AssistedInject constructor(
 			}.onFailure(Throwable::printStackTraceDebug)
 		}
 	}
+
+	// ---- Anime and movies: each episode saved as a video file --------------------------------------------
+
+	private suspend fun downloadVideos(repo: MangaRepository, manga: Manga, root: File, task: DownloadTask) {
+		val animeRepo = repo as? AnimeMangaRepository ?: error("${manga.source.name} cannot provide video")
+		val videosRoot = File(root, VIDEOS_DIR).apply { mkdirs() }
+		// This marker keeps the library scan from listing the folder as a manga
+		File(videosRoot, ".notamanga").apply { if (!exists()) createNewFile() }
+		val titleDir = File(videosRoot, safeFileName(manga.title)).apply { mkdirs() }
+		check(titleDir.isDirectory) { applicationContext.getString(R.string.cannot_find_available_storage) }
+		val episodes = getChapters(manga, task)
+		var failed = 0
+		var lastError: Exception? = null
+		for ((position, episode) in episodes.withIndex()) {
+			checkIsPaused()
+			val name = episodeFileName(episode.value, episode.index)
+			if (hasEpisodeFile(titleDir, name)) {
+				publishState(
+					currentState.copy(
+						totalChapters = episodes.size,
+						currentChapter = position,
+						downloadedChapters = currentState.downloadedChapters + 1,
+					),
+				)
+				continue
+			}
+			try {
+				downloadEpisode(animeRepo, episode.value, titleDir, name, position, episodes.size)
+			} catch (e: CancellationException) {
+				throw e
+			} catch (e: Exception) {
+				// Only this episode is lost; the rest of the queue carries on
+				e.printStackTraceDebug()
+				failed++
+				lastError = e
+				continue
+			}
+			publishState(currentState.copy(downloadedChapters = currentState.downloadedChapters + 1))
+		}
+		val error = lastError
+		publishState(
+			if (error != null) {
+				currentState.copy(
+					eta = -1L,
+					isStuck = false,
+					error = error,
+					errorMessage = applicationContext.resources.getQuantityStringSafe(
+						R.plurals.download_chapters_failed,
+						failed,
+						failed,
+						error.getDisplayMessage(applicationContext.resources),
+					),
+				)
+			} else {
+				currentState.copy(isIndeterminate = true, eta = -1L, isStuck = false)
+			},
+		)
+	}
+
+	private suspend fun downloadEpisode(
+		repo: AnimeMangaRepository,
+		episode: MangaChapter,
+		dir: File,
+		name: String,
+		position: Int,
+		total: Int,
+	) {
+		val streams = runFailsafe { repo.getStreams(episode) }.orEmpty()
+		check(streams.isNotEmpty()) { "No stream was found for this episode" }
+		var lastError: Exception? = null
+		// The same ranking the player uses, so the preferred server and quality come first
+		for (i in AnimeStreamAutoPicker.order(applicationContext, streams, null).take(MAX_STREAM_ATTEMPTS)) {
+			checkIsPaused()
+			val stream = streams[i]
+			val kind = runCatchingCancellable { AnimeStreamProbe.probe(stream) }.getOrNull()?.kind
+			if (kind == null || kind == StreamKind.ERROR || kind == StreamKind.DASH) continue
+			try {
+				animeDownloader.download(stream, kind, dir, name) { done, size ->
+					val percent = if (size > 0L) (done * 100L / size).toInt().coerceIn(0, 100) else 0
+					publishState(
+						currentState.copy(
+							totalChapters = total,
+							currentChapter = position,
+							totalPages = 100,
+							currentPage = percent,
+							isIndeterminate = size <= 0L,
+							eta = etaEstimator.getEta(),
+							isStuck = etaEstimator.isStuck(),
+						),
+					)
+				}
+				return
+			} catch (e: CancellationException) {
+				throw e
+			} catch (e: Exception) {
+				lastError = e
+			}
+		}
+		throw lastError ?: IOException("No stream of this episode can be downloaded")
+	}
+
+	private fun episodeFileName(chapter: MangaChapter, index: Int): String {
+		val number = chapter.number.takeIf { it > 0f }
+			?.let { if (it % 1f == 0f) it.toInt().toString().padStart(2, '0') else it.toString() }
+			?: (index + 1).toString().padStart(2, '0')
+		return safeFileName(
+			buildString {
+				chapter.branch?.takeIf { it.isNotBlank() }?.let { append(it).append(" - ") }
+				append("E").append(number)
+				chapter.title?.takeIf { it.isNotBlank() }?.let { append(" - ").append(it.take(80)) }
+			},
+		)
+	}
+
+	private fun hasEpisodeFile(dir: File, name: String): Boolean = dir.listFiles { f ->
+		f.isFile && f.nameWithoutExtension == name && f.extension.lowercase() in VIDEO_FILE_EXTENSIONS
+	}?.isNotEmpty() == true
+
+	private fun safeFileName(name: String): String =
+		name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trim('.').take(120).ifBlank { "video" }
 
 	private suspend fun <R> runFailsafe(
 		block: suspend () -> R,
@@ -704,5 +839,8 @@ class DownloadWorker @AssistedInject constructor(
 		const val DOWNLOAD_ERROR_DELAY = 2_000L
 		const val MAX_RETRY_DELAY = 7_200_000L // 2 hours
 		const val TAG = "download"
+		const val VIDEOS_DIR = "Anime Downloads"
+		const val MAX_STREAM_ATTEMPTS = 3
+		val VIDEO_FILE_EXTENSIONS = setOf("mp4", "ts", "mkv", "webm", "avi", "mov", "m4v")
 	}
 }

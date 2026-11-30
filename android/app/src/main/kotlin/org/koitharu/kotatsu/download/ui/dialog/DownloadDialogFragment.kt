@@ -52,6 +52,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import org.koitharu.kotatsu.R
+import org.koitharu.kotatsu.core.model.contentMode
 import org.koitharu.kotatsu.core.nav.AppRouter
 import org.koitharu.kotatsu.core.nav.router
 import org.koitharu.kotatsu.core.prefs.DownloadFormat
@@ -65,6 +66,7 @@ import org.koitharu.kotatsu.core.util.ext.getDisplayMessage
 import org.koitharu.kotatsu.core.util.ext.getQuantityStringSafe
 import org.koitharu.kotatsu.core.util.ext.joinToStringWithLimit
 import org.koitharu.kotatsu.core.util.ext.observeEvent
+import org.koitharu.kotatsu.home.ui.model.HomeMode
 import org.koitharu.kotatsu.main.ui.owners.BottomNavOwner
 import org.koitharu.kotatsu.parsers.util.format
 import org.koitharu.kotatsu.settings.storage.DirectoryModel
@@ -102,6 +104,15 @@ class DownloadDialogFragment : ComposeAlertDialogFragment() {
 		}
 		val summary = remember { viewModel.manga.joinToStringWithLimit(context, 120) { it.title } }
 		val formatLabels = stringArrayResource(R.array.download_formats)
+		// Anime and movies are saved as video files, so the dialog talks about episodes and has no page format
+		val isVideo = remember { viewModel.manga.any { it.source.contentMode == HomeMode.ANIME } }
+		val count = { n: Int ->
+			if (isVideo) {
+				if (n == 1) "1 episode" else "$n episodes"
+			} else {
+				context.resources.getQuantityStringSafe(R.plurals.chapters, n, n)
+			}
+		}
 
 		ExpressiveDialogCard(
 			icon = painterResource(R.drawable.ic_download),
@@ -116,10 +127,10 @@ class DownloadDialogFragment : ComposeAlertDialogFragment() {
 				// Whole manga
 				OptionRow(
 					selected = selectedOption == OPTION_WHOLE_MANGA,
-					title = stringResource(R.string.download_option_whole_manga),
+					title = if (isVideo) "All episodes" else stringResource(R.string.download_option_whole_manga),
 					subtitle = options.wholeManga.chaptersCount
 						.takeIf { it > 0 }
-						?.let { context.resources.getQuantityStringSafe(R.plurals.chapters, it, it) },
+						?.let { count(it) },
 					onSelect = { selectedOption = OPTION_WHOLE_MANGA },
 				)
 				// All chapters for the selected branch
@@ -127,10 +138,14 @@ class DownloadDialogFragment : ComposeAlertDialogFragment() {
 					val keys = branch.branches.keys.toList()
 					OptionRow(
 						selected = selectedOption == OPTION_WHOLE_BRANCH,
-						title = stringResource(R.string.download_option_all_chapters, branch.selectedBranch ?: ""),
+						title = if (isVideo) {
+							"All episodes in ${branch.selectedBranch ?: ""}"
+						} else {
+							stringResource(R.string.download_option_all_chapters, branch.selectedBranch ?: "")
+						},
 						subtitle = branch.chaptersCount
 							.takeIf { it > 0 }
-							?.let { context.resources.getQuantityStringSafe(R.plurals.chapters, it, it) },
+							?.let { count(it) },
 						selectorLabel = branch.selectedBranch ?: stringResource(R.string.unknown),
 						selectorItems = keys.map { it ?: stringResource(R.string.unknown) },
 						onSelectItem = { viewModel.setSelectedBranch(keys.getOrNull(it)) },
@@ -142,14 +157,18 @@ class DownloadDialogFragment : ComposeAlertDialogFragment() {
 					val values = chaptersCount(first.maxAvailableCount).toList()
 					OptionRow(
 						selected = selectedOption == OPTION_FIRST_CHAPTERS,
-						title = stringResource(
-							R.string.download_option_first_n_chapters,
-							context.resources.getQuantityStringSafe(
-								R.plurals.chapters,
-								first.chaptersCount,
-								first.chaptersCount,
-							),
-						),
+						title = if (isVideo) {
+							"First ${count(first.chaptersCount)}"
+						} else {
+							stringResource(
+								R.string.download_option_first_n_chapters,
+								context.resources.getQuantityStringSafe(
+									R.plurals.chapters,
+									first.chaptersCount,
+									first.chaptersCount,
+								),
+							)
+						},
 						subtitle = first.branch,
 						selectorLabel = first.chaptersCount.format(),
 						selectorItems = values.map { it.format() },
@@ -163,7 +182,9 @@ class DownloadDialogFragment : ComposeAlertDialogFragment() {
 					OptionRow(
 						selected = selectedOption == OPTION_UNREAD_CHAPTERS,
 						title = if (unread.chaptersCount == Int.MAX_VALUE) {
-							stringResource(R.string.download_option_all_unread)
+							if (isVideo) "All unwatched episodes" else stringResource(R.string.download_option_all_unread)
+						} else if (isVideo) {
+							"Next unwatched ${count(unread.chaptersCount)}"
 						} else {
 							stringResource(
 								R.string.download_option_next_unread_n_chapters,
@@ -210,7 +231,11 @@ class DownloadDialogFragment : ComposeAlertDialogFragment() {
 						)
 						Spacer(Modifier.size(8.dp))
 						Text(
-							text = stringResource(R.string.chapter_selection_hint),
+							text = if (isVideo) {
+								"You can select episodes to download by long press on an item in the episode list."
+							} else {
+								stringResource(R.string.chapter_selection_hint)
+							},
 							style = MaterialTheme.typography.bodySmall,
 							color = MaterialTheme.colorScheme.onSurfaceVariant,
 						)
@@ -277,12 +302,22 @@ class DownloadDialogFragment : ComposeAlertDialogFragment() {
 							items = destinations.map { it.title ?: stringResource(it.titleRes) },
 							onSelect = { destinationIndex = it },
 						)
-						SelectorField(
-							label = stringResource(R.string.preferred_download_format),
-							current = formatLabels.getOrNull(formatIndex) ?: "",
-							items = formatLabels.toList(),
-							onSelect = { formatIndex = it },
-						)
+						if (isVideo) {
+							Text(
+								text = "Saved as video files (MP4 or TS) in the best quality the source offers, " +
+									"with its subtitles beside them. Streams that are protected cannot be downloaded.",
+								style = MaterialTheme.typography.bodySmall,
+								color = MaterialTheme.colorScheme.onSurfaceVariant,
+								modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+							)
+						} else {
+							SelectorField(
+								label = stringResource(R.string.preferred_download_format),
+								current = formatLabels.getOrNull(formatIndex) ?: "",
+								items = formatLabels.toList(),
+								onSelect = { formatIndex = it },
+							)
+						}
 					}
 				}
 			}
