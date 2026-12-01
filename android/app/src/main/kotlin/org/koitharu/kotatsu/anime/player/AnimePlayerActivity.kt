@@ -165,6 +165,7 @@ class AnimePlayerActivity : AppCompatActivity() {
 	@Inject lateinit var history: HistoryRepository
 	@Inject lateinit var db: MangaDatabase
 	@Inject lateinit var appSettings: AppSettings
+	@Inject lateinit var downloadScheduler: org.koitharu.kotatsu.download.ui.worker.DownloadWorker.Scheduler
 
 	// watch-time bookkeeping for the watching stats (one stats row per viewing session, like the reader does)
 	private var watchSessionStart = 0L
@@ -1078,6 +1079,8 @@ class AnimePlayerActivity : AppCompatActivity() {
 				onSpeed = { dialog = PlayerDialog.SPEED },
 				onSubtitles = { dialog = PlayerDialog.SUBTITLES },
 				onAudio = { dialog = PlayerDialog.AUDIO },
+				onDownload = { downloadCurrentEpisode() },
+				onDownloadEpisode = { downloadEpisodes(listOf(it)) },
 			)
 		}
 		Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -1486,6 +1489,7 @@ class AnimePlayerActivity : AppCompatActivity() {
 					PanelMenuRow(R.drawable.ic_ap_speed, "Playback speed", speedLabel(speed)) { dialog = PlayerDialog.SPEED }
 					PanelMenuRow(R.drawable.ic_ap_subtitles, "Subtitles", null) { dialog = PlayerDialog.SUBTITLES }
 					PanelMenuRow(R.drawable.ic_ap_audio, "Audio track", null) { dialog = PlayerDialog.AUDIO }
+					if (index >= 0) PanelMenuRow(R.drawable.ic_ap_download, "Download episode", null) { dialog = PlayerDialog.NONE; downloadCurrentEpisode() }
 					if (AnimePlaybackSession.streams.size > 1) {
 						PanelMenuRow(R.drawable.ic_ap_settings, "Server / quality", qualityChip.takeIf { it.isNotBlank() }) { dialog = PlayerDialog.QUALITY }
 					}
@@ -1676,6 +1680,34 @@ class AnimePlayerActivity : AppCompatActivity() {
 	}
 
 	// --- watch page actions ---------------------------------------------------------------------
+
+	private fun downloadCurrentEpisode() {
+		chapters.getOrNull(index)?.let { downloadEpisodes(listOf(it)) }
+	}
+
+	/** Queues these episodes with the app's download manager: the same queue and screen as manga downloads. */
+	private fun downloadEpisodes(episodes: List<MangaChapter>) {
+		val m = pageManga ?: return
+		if (episodes.isEmpty()) return
+		val task = org.koitharu.kotatsu.download.ui.worker.DownloadTask(
+			mangaId = m.id,
+			isPaused = false,
+			isSilent = false,
+			chaptersIds = episodes.map { it.id }.toLongArray(),
+			destination = null,
+			format = null,
+			allowMeteredNetwork = true,
+		)
+		lifecycleScope.launch {
+			val started = runCatching { downloadScheduler.schedule(listOf(m to task)) }.isSuccess
+			val label = if (episodes.size == 1) AnimePlaybackSession.episodeLabel(episodes.first()) else "${episodes.size} episodes"
+			Toast.makeText(
+				this@AnimePlayerActivity,
+				if (started) "Downloading $label" else "Could not start the download",
+				Toast.LENGTH_SHORT,
+			).show()
+		}
+	}
 
 	private fun addNote(text: String) {
 		val m = pageManga ?: return

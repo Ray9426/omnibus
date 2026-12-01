@@ -31,7 +31,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -41,6 +43,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -66,7 +71,9 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Size
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.koitharu.kotatsu.R
@@ -85,6 +92,8 @@ class CatalogueActions(
 	/** Manga / webtoon / novel: open the reader on the title. */
 	val onRead: (CatalogueCard) -> Unit,
 	val onListen: (CatalogueCard) -> Unit,
+	/** Pull down on the feed: load it again from the top. */
+	val onRefresh: () -> Unit,
 )
 
 private fun isAutoplayAllowed(context: Context, mode: String): Boolean = when (mode) {
@@ -96,6 +105,7 @@ private fun isAutoplayAllowed(context: Context, mode: String): Boolean = when (m
 	}
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CatalogueScreen(
 	state: CatalogueState,
@@ -109,11 +119,29 @@ internal fun CatalogueScreen(
 	// Nothing here sits on a Surface, so text would default to black on the dark feed (titles and the novel text
 	// were invisible); give it the theme's own on-surface colour.
 	CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-	Box(modifier.fillMaxSize()) {
+	// Pull down anywhere on the feed to load it again, the way Discover and Sources do
+	var refreshing by remember { mutableStateOf(false) }
+	val loadingNow by rememberUpdatedState(state.isLoading)
+	LaunchedEffect(refreshing) {
+		if (refreshing) {
+			// Give the reload a moment to start, then hold the spinner until it has finished
+			delay(500)
+			snapshotFlow { loadingNow }.first { !it }
+			refreshing = false
+		}
+	}
+	PullToRefreshBox(
+		isRefreshing = refreshing,
+		onRefresh = {
+			refreshing = true
+			actions.onRefresh()
+		},
+		modifier = modifier.fillMaxSize(),
+	) {
 		when {
 			state.noSources -> Message("No extensions installed for this mode yet.\nAdd some from the extension settings.")
 			state.isLoading && state.cards.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-			state.failed && state.cards.isEmpty() -> Message("Nothing loaded. Pull the tab again or check your connection.")
+			state.failed && state.cards.isEmpty() -> Message("Nothing loaded. Pull down to try again, or check your connection.")
 			state.mode == HomeMode.ANIME ->
 				EpisodeFeed(state, imageLoader, autoplay, active, resolvePreview, actions)
 			else -> ShortsFeed(state, imageLoader, actions)
@@ -124,12 +152,15 @@ internal fun CatalogueScreen(
 
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.Message(text: String) {
-	Text(
-		text,
-		modifier = Modifier.align(Alignment.Center).padding(32.dp),
-		style = MaterialTheme.typography.bodyMedium,
-		color = MaterialTheme.colorScheme.onSurfaceVariant,
-	)
+	// Scrollable, so a pull down still reaches the refresh when there is nothing to list
+	Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+		Text(
+			text,
+			modifier = Modifier.padding(32.dp),
+			style = MaterialTheme.typography.bodyMedium,
+			color = MaterialTheme.colorScheme.onSurfaceVariant,
+		)
+	}
 }
 
 // ---- Anime & TV: a YouTube-style feed of episodes ----------------------------------------------------------

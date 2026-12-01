@@ -268,7 +268,6 @@ class ExploreFragment :
 			onCatalogueDefault = metaViewModel::setCatalogueDefault,
 			onCatalogueSources = metaViewModel::setCatalogueSources,
 			onCatalogueFilters = catalogueViewModel::setFilters,
-			onCatalogueRefresh = catalogueViewModel::refresh,
 			onCatalogueAutoplay = metaViewModel::setCatalogueAutoplay,
 			onSetListView = metaViewModel::setListView,
 			onAutoUpdateExtensions = metaViewModel::setAutoUpdateExtensions,
@@ -367,6 +366,7 @@ class ExploreFragment :
 			onRead = { card -> router.openReader(card.manga) },
 			// Listen reads the card's chapter aloud right here, with the app's reader voice settings
 			onListen = { card -> catalogueViewModel.listen(card) },
+			onRefresh = { catalogueViewModel.refresh() },
 		)
 		binding.catalogueCompose.setContent {
 			DropSauceTheme {

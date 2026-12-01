@@ -110,6 +110,10 @@ internal class WatchPageActions(
 	val onSpeed: () -> Unit,
 	val onSubtitles: () -> Unit,
 	val onAudio: () -> Unit,
+	/** Download the episode that is loaded. */
+	val onDownload: () -> Unit,
+	/** Download one episode from the list. */
+	val onDownloadEpisode: (MangaChapter) -> Unit,
 )
 
 /** What sits under the video: title, details card, notes and the episode list, in one scrolling column. */
@@ -222,6 +226,7 @@ internal fun WatchPage(
 				watched = historyIdx >= 0 && (position < historyIdx || (position == historyIdx && data.historyPercent >= 0.9f)),
 				stripSeason = seasonKeys.isNotEmpty(),
 				onClick = { actions.onSelectEpisode(position) },
+				onDownload = { actions.onDownloadEpisode(chapters[position]) },
 			)
 		}
 	}
@@ -354,6 +359,7 @@ private fun QuickControls(actions: WatchPageActions) {
 			Triple(R.drawable.ic_ap_speed, "Speed", actions.onSpeed),
 			Triple(R.drawable.ic_ap_subtitles, "Subtitles", actions.onSubtitles),
 			Triple(R.drawable.ic_ap_audio, "Audio", actions.onAudio),
+			Triple(R.drawable.ic_ap_download, "Download", actions.onDownload),
 		).forEach { (icon, label, onClick) ->
 			Row(
 				Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f))
@@ -650,6 +656,7 @@ private fun EpisodeCard(
 	watched: Boolean,
 	stripSeason: Boolean,
 	onClick: () -> Unit,
+	onDownload: () -> Unit,
 ) {
 	val ctx = LocalContext.current
 	val thumb = AnimeEpisodeMeta.previews[chapter.id] ?: manga.coverUrl
@@ -713,6 +720,11 @@ private fun EpisodeCard(
 					)
 				}
 			}
+			Icon(
+				painterResource(R.drawable.ic_ap_download), "Download episode",
+				tint = MaterialTheme.colorScheme.onSurfaceVariant,
+				modifier = Modifier.padding(end = 4.dp).size(36.dp).clip(CircleShape).clickable(onClick = onDownload).padding(8.dp),
+			)
 			when {
 				selected -> Box(Modifier.size(22.dp).clip(CircleShape).background(primary), contentAlignment = Alignment.Center) {
 					Icon(

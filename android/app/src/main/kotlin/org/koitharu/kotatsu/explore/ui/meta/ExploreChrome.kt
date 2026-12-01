@@ -67,7 +67,6 @@ class ExploreHeaderActions(
 	val onCatalogueDefault: (Boolean) -> Unit,
 	val onCatalogueSources: (Set<String>) -> Unit,
 	val onCatalogueFilters: (org.koitharu.kotatsu.explore.ui.catalogue.CatalogueFilters) -> Unit,
-	val onCatalogueRefresh: () -> Unit,
 	val onCatalogueAutoplay: (String) -> Unit,
 	val onSetListView: (Boolean) -> Unit,
 	val onAutoUpdateExtensions: (Boolean) -> Unit,
@@ -126,7 +125,6 @@ fun ExploreHeader(
 				}
 			}
 			if (tab == 2) {
-				HeaderIcon(R.drawable.ic_sync, "Refresh", actions.onCatalogueRefresh)
 				Box {
 					HeaderIcon(R.drawable.ic_filter_funnel, "Catalogue filters") { showCatalogueFilters = true }
 					if (catalogueFilters.isActive) {
