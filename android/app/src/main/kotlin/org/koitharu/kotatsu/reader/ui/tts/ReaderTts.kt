@@ -43,6 +43,10 @@ class ReaderTts @Inject constructor(
 	private var text: String = ""
 	private var chapter: Int = -1
 	private var pendingPlayFrom: Int? = null
+	private var pendingTestText: String? = null
+
+	/** The user's pronunciation / skip rules in compiled form; rebuilt whenever a read starts. */
+	private var rules: TtsTextRules.Compiled = TtsTextRules.compileAll(emptyList(), emptyList(), false)
 
 	/** How much of the current sentence the engine has already spoken, in characters. */
 	private var spokenOffset = 0
@@ -191,6 +195,7 @@ class ReaderTts @Inject constructor(
 
 	/** A line or two from where the reader is, so a voice is judged on the book itself. */
 	private fun sampleText(): String {
+		refreshRules()
 		val from = _position.value?.index ?: 0
 		val sample = StringBuilder()
 		for (i in from..chunks.lastIndex) {
@@ -317,6 +322,7 @@ class ReaderTts @Inject constructor(
 		tts = null
 		isInitialized = false
 		pendingPlayFrom = null
+		pendingTestText = null
 		chapter = -1
 		text = ""
 		chunks = emptyList()
@@ -377,6 +383,45 @@ class ReaderTts @Inject constructor(
 			pendingPlayFrom = null
 			speakFrom(it)
 		}
+		pendingTestText?.let {
+			pendingTestText = null
+			speakTest(it)
+		}
+	}
+
+	private fun refreshRules() {
+		rules = TtsTextRules.compileAll(
+			pronunciations = TtsTextRules.parse(settings.epubTtsPronunciations),
+			skipped = TtsTextRules.parse(settings.epubTtsSkipWords),
+			skipSymbols = settings.isEpubTtsSkipSymbols,
+		)
+	}
+
+	/**
+	 * The pronunciation / skip rules or the symbol option changed. While reading, the current
+	 * sentence is spoken again from its start so the change is heard right away.
+	 */
+	fun rulesChanged() {
+		refreshRules()
+		if (_isPlaying.value) {
+			val index = _position.value?.index ?: return
+			speakFrom(index)
+		}
+	}
+
+	/** Speaks [text] once, as the engine would say it, so a correction can be judged by ear. Pauses the reading. */
+	fun speakTest(text: String) {
+		val spoken = text.trim()
+		if (spoken.isEmpty()) return
+		val engine = tts?.takeIf { isInitialized }
+		if (engine == null) {
+			pendingTestText = spoken
+			ensureEngine()
+			return
+		}
+		if (_isPlaying.value) pause()
+		applySettings()
+		engine.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, PREVIEW_UTTERANCE_PREFIX + "test")
 	}
 
 	private fun ensureEngine() {
@@ -395,6 +440,7 @@ class ReaderTts @Inject constructor(
 			return
 		}
 		applySettings()
+		refreshRules()
 		engine.stop()
 		_isPlaying.value = true
 		spokenPrefix = skipChars
@@ -402,14 +448,20 @@ class ReaderTts @Inject constructor(
 		for (i in startIndex..chunks.lastIndex) {
 			val queueMode = if (i == startIndex) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
 			val sentence = spokenText(i).let { if (i == startIndex) it.drop(skipChars) else it }
-			engine.speak(sentence, queueMode, null, i.toString())
+			if (sentence.isBlank()) {
+				// Everything in this sentence was skipped. Engines refuse empty text, which would break
+				// the queue (and the end-of-chapter callback), so a silent beat keeps the order intact.
+				engine.playSilentUtterance(1L, queueMode, i.toString())
+			} else {
+				engine.speak(sentence, queueMode, null, i.toString())
+			}
 		}
 	}
 
 	/** Line wrapping inside a sentence makes engines pause mid-phrase; feed them a clean single line. */
-	private fun spokenText(index: Int): String = WHITESPACE
-		.replace(text.substring(chunks[index].start, chunks[index].end), " ")
-		.trim()
+	private fun spokenText(index: Int): String = rules.apply(
+		WHITESPACE.replace(text.substring(chunks[index].start, chunks[index].end), " ").trim(),
+	)
 
 	private fun positionAt(index: Int): Position? = chunks.getOrNull(index)?.let {
 		Position(chapter, index, it.start, it.end)

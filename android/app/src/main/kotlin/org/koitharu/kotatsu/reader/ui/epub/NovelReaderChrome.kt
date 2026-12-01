@@ -1141,6 +1141,9 @@ private fun MorePage(
 			color = Bar.textMuted,
 		)
 	}
+	ToggleRow("Enable select text", settings.isEpubTextSelectionEnabled, "Long-press to select, copy and highlight text. Turn off to avoid accidental selections") {
+		settings.isEpubTextSelectionEnabled = it; refresh()
+	}
 	ToggleRow("TTS floating icon", settings.isEpubTtsEnabled, "Show the round Listen button above the bar") {
 		settings.isEpubTtsEnabled = it
 		// Only the shortcut goes away: the TTS mode stays in the quick settings, and anything playing keeps playing

@@ -434,6 +434,29 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		get() = prefs.getInt(KEY_EPUB_TTS_VOICE, 0)
 		set(value) = prefs.edit { putInt(KEY_EPUB_TTS_VOICE, value) }
 
+	/**
+	 * Long-press text selection in the novel reader. On by default (it powers highlighting and copy);
+	 * turn it off to stop accidental selections while scrolling or tapping.
+	 */
+	var isEpubTextSelectionEnabled: Boolean
+		get() = prefs.getBoolean(KEY_EPUB_TEXT_SELECTION, true)
+		set(value) = prefs.edit { putBoolean(KEY_EPUB_TEXT_SELECTION, value) }
+
+	/** Strip symbols (and emojis) from the text before the novel text-to-speech reads it. */
+	var isEpubTtsSkipSymbols: Boolean
+		get() = prefs.getBoolean(KEY_EPUB_TTS_SKIP_SYMBOLS, false)
+		set(value) = prefs.edit { putBoolean(KEY_EPUB_TTS_SKIP_SYMBOLS, value) }
+
+	/** Pronunciation corrections for the novel text-to-speech, a JSON array (see TtsTextRules). */
+	var epubTtsPronunciations: String
+		get() = prefs.getString(KEY_EPUB_TTS_PRONUNCIATIONS, "[]").orEmpty()
+		set(value) = prefs.edit { putString(KEY_EPUB_TTS_PRONUNCIATIONS, value) }
+
+	/** Words the novel text-to-speech skips entirely, a JSON array (see TtsTextRules). */
+	var epubTtsSkipWords: String
+		get() = prefs.getString(KEY_EPUB_TTS_SKIP_WORDS, "[]").orEmpty()
+		set(value) = prefs.edit { putString(KEY_EPUB_TTS_SKIP_WORDS, value) }
+
 	var isEpubPagedTapGesturesEnabled: Boolean
 		get() = prefs.getBoolean(KEY_EPUB_PAGED_TAP_GESTURES, false)
 		set(value) = prefs.edit { putBoolean(KEY_EPUB_PAGED_TAP_GESTURES, value) }
@@ -1960,6 +1983,10 @@ class AppSettings @Inject constructor(@ApplicationContext context: Context) {
 		const val KEY_EPUB_TTS_AUTO_ADVANCE = "epub_tts_auto_advance"
 		const val KEY_EPUB_TTS_VOICE = "epub_tts_voice_index"
 		const val KEY_EPUB_TTS_PITCH = "epub_tts_pitch"
+		const val KEY_EPUB_TEXT_SELECTION = "epub_text_selection"
+		const val KEY_EPUB_TTS_SKIP_SYMBOLS = "epub_tts_skip_symbols"
+		const val KEY_EPUB_TTS_PRONUNCIATIONS = "epub_tts_pronunciations"
+		const val KEY_EPUB_TTS_SKIP_WORDS = "epub_tts_skip_words"
 		const val KEY_EPUB_PUBLISHER_STYLE = "epub_publisher_style"
 		const val KEY_EPUB_BIONIC_READING = "epub_bionic_reading"
 		const val KEY_EPUB_THEME = "epub_theme"

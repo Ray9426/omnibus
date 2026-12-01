@@ -658,9 +658,8 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 	private var highlightMangaId = 0L
 	private var cachedCustomTypeface: Typeface? = null
 	private var cachedCustomTypefaceStamp = Long.MIN_VALUE
-	private var ttsHighlightHost: TextView? = null
+	private var ttsHighlightHost: EpubSelectableTextView? = null
 	private var isTtsPickMode = false
-	private val ttsHighlightSpan = HighlightColorSpan(0)
 
 	private val rebuildRunnable = Runnable {
 		val locator = reflowLocator
@@ -730,6 +729,8 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 			.observe(viewLifecycleOwner) { scheduleReflow() }
 		settings.observeAsFlow(AppSettings.KEY_EPUB_BIONIC_READING) { isEpubBionicReadingEnabled }
 			.observe(viewLifecycleOwner) { scheduleReflow() }
+		settings.observeAsFlow(AppSettings.KEY_EPUB_TEXT_SELECTION) { isEpubTextSelectionEnabled }
+			.observe(viewLifecycleOwner) { refreshTextSelection() }
 		settings.observeAsFlow(AppSettings.KEY_EPUB_READING_MODE) { epubReadingMode }
 			.observe(viewLifecycleOwner) {
 				binding.root.requestApplyInsets()
@@ -900,7 +901,7 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 	}
 
 	private fun onTtsPositionChanged(position: ReaderTts.Position?) {
-		(ttsHighlightHost?.text as? Spannable)?.removeSpan(ttsHighlightSpan)
+		ttsHighlightHost?.clearTtsOutline()
 		ttsHighlightHost = null
 		if (position == null) {
 			return
@@ -935,14 +936,14 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 	}
 
 	private fun applyTtsHighlight(position: ReaderTts.Position) {
-		ttsHighlightSpan.color = highlightColor
-		val host = textViewAt(position.chapter, position.start) ?: return
+		val host = textViewAt(position.chapter, position.start) as? EpubSelectableTextView ?: return
 		val location = host.tag as? TextLocation ?: return
-		val spannable = host.text as? Spannable ?: return
-		val start = (position.start - location.baseOffset).coerceIn(0, spannable.length)
-		val end = (position.end - location.baseOffset).coerceIn(start, spannable.length)
+		val length = host.text.length
+		val start = (position.start - location.baseOffset).coerceIn(0, length)
+		val end = (position.end - location.baseOffset).coerceIn(start, length)
 		if (start != end) {
-			spannable.setSpan(ttsHighlightSpan, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+			// The spoken sentence is framed with an outline rather than filled in like a highlighter.
+			host.setTtsOutline(start, end, foregroundColor)
 			ttsHighlightHost = host
 		}
 		followTtsLine(host, start)
@@ -1417,6 +1418,18 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 		recolor(pagerView?.getChildAt(0) as? RecyclerView)
 	}
 
+	/** Applies the "Enable select text" switch to the pages that are on screen; bound pages pick it up in onBind. */
+	private fun refreshTextSelection() {
+		val enabled = settings.isEpubTextSelectionEnabled
+		fun update(recycler: RecyclerView?) {
+			if (recycler != null) for (index in 0 until recycler.childCount) {
+				(recycler.getChildAt(index) as? EpubSelectableTextView)?.selectionEnabled = enabled
+			}
+		}
+		update(verticalView)
+		update(pagerView?.getChildAt(0) as? RecyclerView)
+	}
+
 	private fun refreshAlignment() {
 		fun update(recycler: RecyclerView?) {
 			if (recycler != null) for (index in 0 until recycler.childCount) {
@@ -1742,6 +1755,7 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 		setTag(R.id.tag_epub_selectable_text, true)
 		customSelectionActionModeCallback = TextSelectionCallback(this)
 		installHighlightTapHandler(this)
+		selectionEnabled = settings.isEpubTextSelectionEnabled
 	}
 
 	private fun styledChapterText(chapterIndex: Int): Spanned {
@@ -2492,6 +2506,10 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 					applyTextStyle(holder.text, false)
 					holder.text.tag = TextLocation(position, 0)
 					holder.text.text = styledChapterText(position)
+					(holder.text as? EpubSelectableTextView)?.apply {
+						clearTtsOutline()
+						selectionEnabled = settings.isEpubTextSelectionEnabled
+					}
 				}
 			}
 			preloadAround(position)
@@ -2519,6 +2537,10 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 			applyTextStyle(holder.text, true)
 			holder.text.tag = TextLocation(page.chapter, visibleStart)
 			holder.text.text = chapterText.subSequence(visibleStart, page.end)
+			(holder.text as? EpubSelectableTextView)?.apply {
+				clearTtsOutline()
+				selectionEnabled = settings.isEpubTextSelectionEnabled
+			}
 		}
 	}
 
@@ -2587,6 +2609,103 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 	private class EpubSelectableTextView(context: Context) : AppCompatTextView(
 		ContextThemeWrapper(context, R.style.ThemeOverlay_Kotatsu_EpubSelectableText),
 	) {
+		/**
+		 * Whether a long press may start a text selection. The text stays "selectable" as far as the framework
+		 * is concerned (the highlights and the TTS outline need its Spannable buffer); only the gesture is off.
+		 */
+		var selectionEnabled: Boolean = true
+			set(value) {
+				if (field == value) return
+				field = value
+				isLongClickable = value
+				if (!value) {
+					(text as? Spannable)?.let(android.text.Selection::removeSelection)
+				}
+			}
+
+		private var ttsStart = -1
+		private var ttsEnd = -1
+		private var ttsPath: Path? = null
+		private var ttsPathLayout: Layout? = null
+		private val ttsOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+		private val ttsRect = RectF()
+
+		/** Frames [start] until [end] (offsets into this view's text) with an outline in [color]. */
+		fun setTtsOutline(start: Int, end: Int, color: Int) {
+			ttsStart = start
+			ttsEnd = end
+			ttsPath = null
+			ttsOutlinePaint.color = ColorUtils.setAlphaComponent(color, 170)
+			ttsOutlinePaint.strokeWidth = 1.5f * resources.displayMetrics.density
+			invalidate()
+		}
+
+		fun clearTtsOutline() {
+			if (ttsStart < 0) return
+			ttsStart = -1
+			ttsEnd = -1
+			ttsPath = null
+			invalidate()
+		}
+
+		override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? =
+			if (selectionEnabled) super.startActionMode(callback, type) else null
+
+		/** One rounded outline around the spoken sentence, however many lines it wraps over. */
+		private fun buildTtsPath(textLayout: Layout): Path? {
+			val length = text.length
+			val start = ttsStart.coerceIn(0, length)
+			val end = ttsEnd.coerceIn(start, length)
+			if (start == end) return null
+			val density = resources.displayMetrics.density
+			val padX = 6 * density
+			val padY = 3 * density
+			val radius = 10 * density
+			val metrics = paint.fontMetrics
+			val firstLine = textLayout.getLineForOffset(start)
+			val lastLine = textLayout.getLineForOffset((end - 1).coerceAtLeast(start))
+			val path = Path()
+			val piece = Path()
+			for (line in firstLine..lastLine) {
+				val lineStart = textLayout.getLineStart(line)
+				val lineEnd = textLayout.getLineEnd(line)
+				val from = maxOf(start, lineStart)
+				val to = minOf(end, lineEnd)
+				if (from >= to) continue
+				val x1 = correctedHorizontal(from, line)
+				val x2 = selectionEndHorizontal(to, line)
+				val baseline = textLayout.getLineBaseline(line).toFloat()
+				// Neighbouring lines meet halfway through the line gap, so the pieces fuse into a single outline.
+				val top = if (line == firstLine) {
+					baseline + metrics.ascent - padY
+				} else {
+					(textLayout.getLineBaseline(line - 1) + metrics.descent + baseline + metrics.ascent) / 2f
+				}
+				val bottom = if (line == lastLine) {
+					baseline + metrics.descent + padY
+				} else {
+					(baseline + metrics.descent + textLayout.getLineBaseline(line + 1) + metrics.ascent) / 2f
+				}
+				ttsRect.set(minOf(x1, x2) - padX, top, maxOf(x1, x2) + padX, bottom)
+				piece.rewind()
+				piece.addRoundRect(ttsRect, radius, radius, Path.Direction.CW)
+				if (path.isEmpty) path.set(piece) else path.op(piece, Path.Op.UNION)
+			}
+			return path
+		}
+
+		private fun drawTtsOutline(canvas: Canvas) {
+			if (ttsStart < 0) return
+			val textLayout = layout ?: return
+			if (ttsPath == null || ttsPathLayout !== textLayout) {
+				ttsPath = buildTtsPath(textLayout)
+				ttsPathLayout = textLayout
+			}
+			val path = ttsPath ?: return
+			canvas.withTranslation(compoundPaddingLeft.toFloat(), extendedPaddingTop.toFloat()) {
+				drawPath(path, ttsOutlinePaint)
+			}
+		}
 		private val selectionBackgroundColor = highlightColor
 		private var selectionBackgroundSpan: SelectionBackgroundSpan? = null
 		private var suppressDoubleTap = false
@@ -2615,14 +2734,19 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 		}
 
 		override fun onDraw(canvas: Canvas) {
-			val justified = compatJustifiedLayout() ?: return super.onDraw(canvas)
-			// What TextView.onDraw does for this view (top gravity, no drawables, never scrolled), minus
-			// drawing its own unjustified layout. Selection is our LineBackgroundSpan, so it draws too.
-			paint.color = currentTextColor
-			paint.drawableState = drawableState
-			canvas.withClip(compoundPaddingLeft, 0, width - compoundPaddingRight, height - extendedPaddingBottom) {
-				withTranslation(compoundPaddingLeft.toFloat(), extendedPaddingTop.toFloat()) { justified.draw(this) }
+			val justified = compatJustifiedLayout()
+			if (justified == null) {
+				super.onDraw(canvas)
+			} else {
+				// What TextView.onDraw does for this view (top gravity, no drawables, never scrolled), minus
+				// drawing its own unjustified layout. Selection is our LineBackgroundSpan, so it draws too.
+				paint.color = currentTextColor
+				paint.drawableState = drawableState
+				canvas.withClip(compoundPaddingLeft, 0, width - compoundPaddingRight, height - extendedPaddingBottom) {
+					withTranslation(compoundPaddingLeft.toFloat(), extendedPaddingTop.toFloat()) { justified.draw(this) }
+				}
 			}
+			drawTtsOutline(canvas)
 		}
 
 		/**
@@ -2682,6 +2806,10 @@ class EpubReaderFragment : BaseReaderFragment<FragmentReaderEpubBinding>() {
 		override fun onSelectionChanged(selStart: Int, selEnd: Int) {
 			super.onSelectionChanged(selStart, selEnd)
 			val spannable = text as? Spannable ?: return
+			if (!selectionEnabled && selStart != selEnd) {
+				android.text.Selection.removeSelection(spannable)
+				return
+			}
 			selectionBackgroundSpan?.let(spannable::removeSpan)
 			selectionBackgroundSpan = null
 			if (selStart < 0 || selEnd < 0 || selStart == selEnd) return

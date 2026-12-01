@@ -24,16 +24,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,9 +51,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.koitharu.kotatsu.R
 import org.koitharu.kotatsu.core.prefs.AppSettings
 import org.koitharu.kotatsu.reader.ui.tts.ReaderTts
+import org.koitharu.kotatsu.reader.ui.tts.TtsRule
+import org.koitharu.kotatsu.reader.ui.tts.TtsTextRules
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -426,6 +433,23 @@ private inline fun OptionsTab(
 ) {
 	ToggleRow("Follow reading", settings.isEpubTtsFollowEnabled) { settings.isEpubTtsFollowEnabled = it; refresh() }
 	ToggleRow("Continue to next chapter", settings.isEpubTtsAutoAdvance) { settings.isEpubTtsAutoAdvance = it; refresh() }
+	ToggleRow("Skip symbols", settings.isEpubTtsSkipSymbols, "Don't read symbols and emojis aloud") {
+		settings.isEpubTtsSkipSymbols = it; tts.rulesChanged(); refresh()
+	}
+	var editor by remember { mutableStateOf<RuleListKind?>(null) }
+	RuleEntryRow(
+		title = "Pronunciation correction",
+		subtitle = "Say a word differently when it can't be pronounced right",
+		count = TtsTextRules.parse(settings.epubTtsPronunciations).size,
+	) { editor = RuleListKind.PRONUNCIATION }
+	RuleEntryRow(
+		title = "Skip words",
+		subtitle = "Words the voice should leave out",
+		count = TtsTextRules.parse(settings.epubTtsSkipWords).size,
+	) { editor = RuleListKind.SKIP }
+	editor?.let { kind ->
+		RuleListDialog(kind, tts, settings, onChanged = { tts.rulesChanged(); refresh() }) { editor = null }
+	}
 	Section("Sleep timer", if (sleepMs > 0) formatClock(sleepMs) else null) {
 		val options = listOf("off" to "Off", "15" to "15 min", "30" to "30 min", "45" to "45 min", "60" to "60 min", "end" to "End of chapter")
 		val current = when {
@@ -442,6 +466,193 @@ private inline fun OptionsTab(
 			refresh()
 		}
 	}
+}
+
+private enum class RuleListKind(val title: String, val hasReplacement: Boolean) {
+	PRONUNCIATION("Pronunciation correction", true),
+	SKIP("Skip words", false),
+}
+
+@Composable
+private fun RuleEntryRow(title: String, subtitle: String, count: Int, onClick: () -> Unit) {
+	Surface(onClick = onClick, shape = RoundedCornerShape(18.dp), color = Bar.surfaceVariant) {
+		Row(
+			modifier = Modifier
+				.fillMaxWidth()
+				.padding(horizontal = 14.dp, vertical = 10.dp),
+			verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.spacedBy(12.dp),
+		) {
+			Column(Modifier.weight(1f)) {
+				Text(text = title, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Bar.textPrimary)
+				Text(text = subtitle, style = MaterialTheme.typography.labelSmall, color = Bar.textMuted)
+			}
+			if (count > 0) {
+				Text(text = count.toString(), style = MaterialTheme.typography.labelLarge, color = Bar.accent)
+			}
+			Icon(painterResource(R.drawable.ic_chevron_right), null, tint = Bar.textMuted, modifier = Modifier.size(20.dp))
+		}
+	}
+}
+
+/** The saved rules of one kind, with add / edit / delete. Saved to the settings on every change. */
+@Composable
+private fun RuleListDialog(
+	kind: RuleListKind,
+	tts: ReaderTts,
+	settings: AppSettings,
+	onChanged: () -> Unit,
+	onDismiss: () -> Unit,
+) {
+	val rules = remember {
+		TtsTextRules.parse(
+			if (kind == RuleListKind.PRONUNCIATION) settings.epubTtsPronunciations else settings.epubTtsSkipWords,
+		).toMutableStateList()
+	}
+	// Index being edited, -1 = a new rule, null = the list is showing.
+	var editing by remember { mutableStateOf<Int?>(null) }
+	fun save() {
+		val json = TtsTextRules.serialize(rules.toList())
+		if (kind == RuleListKind.PRONUNCIATION) settings.epubTtsPronunciations = json else settings.epubTtsSkipWords = json
+		onChanged()
+	}
+
+	val index = editing
+	if (index != null) {
+		RuleEditDialog(
+			kind = kind,
+			initial = rules.getOrNull(index),
+			tts = tts,
+			onSave = { rule ->
+				if (index >= 0) rules[index] = rule else rules.add(rule)
+				save()
+				editing = null
+			},
+			onDelete = if (index >= 0) {
+				{ rules.removeAt(index); save(); editing = null }
+			} else null,
+			onDismiss = { editing = null },
+		)
+		return
+	}
+
+	AlertDialog(
+		onDismissRequest = onDismiss,
+		title = { Text(kind.title) },
+		text = {
+			Column(
+				modifier = Modifier
+					.heightIn(max = 360.dp)
+					.verticalScroll(rememberScrollState()),
+				verticalArrangement = Arrangement.spacedBy(8.dp),
+			) {
+				if (rules.isEmpty()) {
+					Text(
+						text = if (kind.hasReplacement) {
+							"If a word is not pronounced correctly, add it here with a word that sounds right."
+						} else {
+							"Words added here are left out when the chapter is read aloud."
+						},
+						style = MaterialTheme.typography.bodySmall,
+						color = Bar.textSecondary,
+					)
+				}
+				rules.forEachIndexed { i, rule ->
+					Surface(
+						onClick = { editing = i },
+						shape = RoundedCornerShape(Bar.radiusSmall),
+						color = Bar.surfaceElevated,
+					) {
+						Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+							Text(
+								text = if (kind.hasReplacement) "${rule.word}  \u2192  ${rule.replacement}" else rule.word,
+								style = MaterialTheme.typography.bodyMedium,
+								fontWeight = FontWeight.Medium,
+								color = if (rule.enabled) Bar.textPrimary else Bar.textDisabled,
+								maxLines = 2,
+								overflow = TextOverflow.Ellipsis,
+							)
+							val flags = listOfNotNull(
+								if (rule.isRegex) "Regex" else if (rule.wholeWord) "Whole word" else null,
+								if (rule.caseSensitive) "Case sensitive" else null,
+								if (!rule.enabled) "Off" else null,
+							).joinToString(" \u00B7 ")
+							if (flags.isNotEmpty()) {
+								Text(text = flags, style = MaterialTheme.typography.labelSmall, color = Bar.textMuted)
+							}
+						}
+					}
+				}
+			}
+		},
+		confirmButton = { TextButton(onClick = { editing = -1 }) { Text("Add") } },
+		dismissButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+	)
+}
+
+@Composable
+private fun RuleEditDialog(
+	kind: RuleListKind,
+	initial: TtsRule?,
+	tts: ReaderTts,
+	onSave: (TtsRule) -> Unit,
+	onDelete: (() -> Unit)?,
+	onDismiss: () -> Unit,
+) {
+	var word by remember { mutableStateOf(initial?.word.orEmpty()) }
+	var replacement by remember { mutableStateOf(initial?.replacement.orEmpty()) }
+	var wholeWord by remember { mutableStateOf(initial?.wholeWord ?: true) }
+	var caseSensitive by remember { mutableStateOf(initial?.caseSensitive ?: false) }
+	var enabled by remember { mutableStateOf(initial?.enabled ?: true) }
+	AlertDialog(
+		onDismissRequest = onDismiss,
+		title = { Text(if (initial == null) "New rule" else "Edit rule") },
+		text = {
+			Column(
+				modifier = Modifier.verticalScroll(rememberScrollState()),
+				verticalArrangement = Arrangement.spacedBy(8.dp),
+			) {
+				OutlinedTextField(
+					value = word,
+					onValueChange = { word = it },
+					label = { Text("Word or phrase in the book") },
+					supportingText = { Text("For a regular expression, start and end with a slash: /pattern/") },
+					singleLine = true,
+					modifier = Modifier.fillMaxWidth(),
+				)
+				if (kind.hasReplacement) {
+					Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+						OutlinedTextField(
+							value = replacement,
+							onValueChange = { replacement = it },
+							label = { Text("Pronounce as") },
+							supportingText = { Text("Spell it the way it sounds") },
+							singleLine = true,
+							modifier = Modifier.weight(1f),
+						)
+						TextButton(onClick = { tts.speakTest(replacement) }, enabled = replacement.isNotBlank()) { Text("Test") }
+					}
+				}
+				ToggleRow("Match whole word", wholeWord, "Not part of a longer word") { wholeWord = it }
+				ToggleRow("Case sensitive", caseSensitive) { caseSensitive = it }
+				ToggleRow("Enable this rule", enabled) { enabled = it }
+			}
+		},
+		confirmButton = {
+			TextButton(
+				onClick = {
+					onSave(TtsRule(word.trim(), if (kind.hasReplacement) replacement.trim() else "", wholeWord, caseSensitive, enabled))
+				},
+				enabled = word.isNotBlank() && (!kind.hasReplacement || replacement.isNotBlank()),
+			) { Text("Save") }
+		},
+		dismissButton = {
+			Row {
+				onDelete?.let { TextButton(onClick = it) { Text("Delete") } }
+				TextButton(onClick = onDismiss) { Text("Cancel") }
+			}
+		},
+	)
 }
 
 private fun formatClock(ms: Long): String {
