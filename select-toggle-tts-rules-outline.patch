@@ -1,0 +1,766 @@
+diff -ruN orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/core/prefs/AppSettings.kt proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/core/prefs/AppSettings.kt
+--- orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/core/prefs/AppSettings.kt	2026-12-01 06:09:19.000000000 +0000
++++ proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/core/prefs/AppSettings.kt	2026-12-01 06:38:32.667683311 +0000
+@@ -434,6 +434,29 @@
+ 		get() = prefs.getInt(KEY_EPUB_TTS_VOICE, 0)
+ 		set(value) = prefs.edit { putInt(KEY_EPUB_TTS_VOICE, value) }
+ 
++	/**
++	 * Long-press text selection in the novel reader. On by default (it powers highlighting and copy);
++	 * turn it off to stop accidental selections while scrolling or tapping.
++	 */
++	var isEpubTextSelectionEnabled: Boolean
++		get() = prefs.getBoolean(KEY_EPUB_TEXT_SELECTION, true)
++		set(value) = prefs.edit { putBoolean(KEY_EPUB_TEXT_SELECTION, value) }
++
++	/** Strip symbols (and emojis) from the text before the novel text-to-speech reads it. */
++	var isEpubTtsSkipSymbols: Boolean
++		get() = prefs.getBoolean(KEY_EPUB_TTS_SKIP_SYMBOLS, false)
++		set(value) = prefs.edit { putBoolean(KEY_EPUB_TTS_SKIP_SYMBOLS, value) }
++
++	/** Pronunciation corrections for the novel text-to-speech, a JSON array (see TtsTextRules). */
++	var epubTtsPronunciations: String
++		get() = prefs.getString(KEY_EPUB_TTS_PRONUNCIATIONS, "[]").orEmpty()
++		set(value) = prefs.edit { putString(KEY_EPUB_TTS_PRONUNCIATIONS, value) }
++
++	/** Words the novel text-to-speech skips entirely, a JSON array (see TtsTextRules). */
++	var epubTtsSkipWords: String
++		get() = prefs.getString(KEY_EPUB_TTS_SKIP_WORDS, "[]").orEmpty()
++		set(value) = prefs.edit { putString(KEY_EPUB_TTS_SKIP_WORDS, value) }
++
+ 	var isEpubPagedTapGesturesEnabled: Boolean
+ 		get() = prefs.getBoolean(KEY_EPUB_PAGED_TAP_GESTURES, false)
+ 		set(value) = prefs.edit { putBoolean(KEY_EPUB_PAGED_TAP_GESTURES, value) }
+@@ -1960,6 +1983,10 @@
+ 		const val KEY_EPUB_TTS_AUTO_ADVANCE = "epub_tts_auto_advance"
+ 		const val KEY_EPUB_TTS_VOICE = "epub_tts_voice_index"
+ 		const val KEY_EPUB_TTS_PITCH = "epub_tts_pitch"
++		const val KEY_EPUB_TEXT_SELECTION = "epub_text_selection"
++		const val KEY_EPUB_TTS_SKIP_SYMBOLS = "epub_tts_skip_symbols"
++		const val KEY_EPUB_TTS_PRONUNCIATIONS = "epub_tts_pronunciations"
++		const val KEY_EPUB_TTS_SKIP_WORDS = "epub_tts_skip_words"
+ 		const val KEY_EPUB_PUBLISHER_STYLE = "epub_publisher_style"
+ 		const val KEY_EPUB_BIONIC_READING = "epub_bionic_reading"
+ 		const val KEY_EPUB_THEME = "epub_theme"
+diff -ruN orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/EpubReaderFragment.kt proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/EpubReaderFragment.kt
+--- orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/EpubReaderFragment.kt	2026-12-01 06:09:19.000000000 +0000
++++ proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/EpubReaderFragment.kt	2026-12-01 06:40:13.727190345 +0000
+@@ -658,9 +658,8 @@
+ 	private var highlightMangaId = 0L
+ 	private var cachedCustomTypeface: Typeface? = null
+ 	private var cachedCustomTypefaceStamp = Long.MIN_VALUE
+-	private var ttsHighlightHost: TextView? = null
++	private var ttsHighlightHost: EpubSelectableTextView? = null
+ 	private var isTtsPickMode = false
+-	private val ttsHighlightSpan = HighlightColorSpan(0)
+ 
+ 	private val rebuildRunnable = Runnable {
+ 		val locator = reflowLocator
+@@ -730,6 +729,8 @@
+ 			.observe(viewLifecycleOwner) { scheduleReflow() }
+ 		settings.observeAsFlow(AppSettings.KEY_EPUB_BIONIC_READING) { isEpubBionicReadingEnabled }
+ 			.observe(viewLifecycleOwner) { scheduleReflow() }
++		settings.observeAsFlow(AppSettings.KEY_EPUB_TEXT_SELECTION) { isEpubTextSelectionEnabled }
++			.observe(viewLifecycleOwner) { refreshTextSelection() }
+ 		settings.observeAsFlow(AppSettings.KEY_EPUB_READING_MODE) { epubReadingMode }
+ 			.observe(viewLifecycleOwner) {
+ 				binding.root.requestApplyInsets()
+@@ -900,7 +901,7 @@
+ 	}
+ 
+ 	private fun onTtsPositionChanged(position: ReaderTts.Position?) {
+-		(ttsHighlightHost?.text as? Spannable)?.removeSpan(ttsHighlightSpan)
++		ttsHighlightHost?.clearTtsOutline()
+ 		ttsHighlightHost = null
+ 		if (position == null) {
+ 			return
+@@ -935,14 +936,14 @@
+ 	}
+ 
+ 	private fun applyTtsHighlight(position: ReaderTts.Position) {
+-		ttsHighlightSpan.color = highlightColor
+-		val host = textViewAt(position.chapter, position.start) ?: return
++		val host = textViewAt(position.chapter, position.start) as? EpubSelectableTextView ?: return
+ 		val location = host.tag as? TextLocation ?: return
+-		val spannable = host.text as? Spannable ?: return
+-		val start = (position.start - location.baseOffset).coerceIn(0, spannable.length)
+-		val end = (position.end - location.baseOffset).coerceIn(start, spannable.length)
++		val length = host.text.length
++		val start = (position.start - location.baseOffset).coerceIn(0, length)
++		val end = (position.end - location.baseOffset).coerceIn(start, length)
+ 		if (start != end) {
+-			spannable.setSpan(ttsHighlightSpan, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
++			// The spoken sentence is framed with an outline rather than filled in like a highlighter.
++			host.setTtsOutline(start, end, foregroundColor)
+ 			ttsHighlightHost = host
+ 		}
+ 		followTtsLine(host, start)
+@@ -1417,6 +1418,18 @@
+ 		recolor(pagerView?.getChildAt(0) as? RecyclerView)
+ 	}
+ 
++	/** Applies the "Enable select text" switch to the pages that are on screen; bound pages pick it up in onBind. */
++	private fun refreshTextSelection() {
++		val enabled = settings.isEpubTextSelectionEnabled
++		fun update(recycler: RecyclerView?) {
++			if (recycler != null) for (index in 0 until recycler.childCount) {
++				(recycler.getChildAt(index) as? EpubSelectableTextView)?.selectionEnabled = enabled
++			}
++		}
++		update(verticalView)
++		update(pagerView?.getChildAt(0) as? RecyclerView)
++	}
++
+ 	private fun refreshAlignment() {
+ 		fun update(recycler: RecyclerView?) {
+ 			if (recycler != null) for (index in 0 until recycler.childCount) {
+@@ -1742,6 +1755,7 @@
+ 		setTag(R.id.tag_epub_selectable_text, true)
+ 		customSelectionActionModeCallback = TextSelectionCallback(this)
+ 		installHighlightTapHandler(this)
++		selectionEnabled = settings.isEpubTextSelectionEnabled
+ 	}
+ 
+ 	private fun styledChapterText(chapterIndex: Int): Spanned {
+@@ -2492,6 +2506,10 @@
+ 					applyTextStyle(holder.text, false)
+ 					holder.text.tag = TextLocation(position, 0)
+ 					holder.text.text = styledChapterText(position)
++					(holder.text as? EpubSelectableTextView)?.apply {
++						clearTtsOutline()
++						selectionEnabled = settings.isEpubTextSelectionEnabled
++					}
+ 				}
+ 			}
+ 			preloadAround(position)
+@@ -2519,6 +2537,10 @@
+ 			applyTextStyle(holder.text, true)
+ 			holder.text.tag = TextLocation(page.chapter, visibleStart)
+ 			holder.text.text = chapterText.subSequence(visibleStart, page.end)
++			(holder.text as? EpubSelectableTextView)?.apply {
++				clearTtsOutline()
++				selectionEnabled = settings.isEpubTextSelectionEnabled
++			}
+ 		}
+ 	}
+ 
+@@ -2587,6 +2609,103 @@
+ 	private class EpubSelectableTextView(context: Context) : AppCompatTextView(
+ 		ContextThemeWrapper(context, R.style.ThemeOverlay_Kotatsu_EpubSelectableText),
+ 	) {
++		/**
++		 * Whether a long press may start a text selection. The text stays "selectable" as far as the framework
++		 * is concerned (the highlights and the TTS outline need its Spannable buffer); only the gesture is off.
++		 */
++		var selectionEnabled: Boolean = true
++			set(value) {
++				if (field == value) return
++				field = value
++				isLongClickable = value
++				if (!value) {
++					(text as? Spannable)?.let(android.text.Selection::removeSelection)
++				}
++			}
++
++		private var ttsStart = -1
++		private var ttsEnd = -1
++		private var ttsPath: Path? = null
++		private var ttsPathLayout: Layout? = null
++		private val ttsOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
++		private val ttsRect = RectF()
++
++		/** Frames [start] until [end] (offsets into this view's text) with an outline in [color]. */
++		fun setTtsOutline(start: Int, end: Int, color: Int) {
++			ttsStart = start
++			ttsEnd = end
++			ttsPath = null
++			ttsOutlinePaint.color = ColorUtils.setAlphaComponent(color, 170)
++			ttsOutlinePaint.strokeWidth = 1.5f * resources.displayMetrics.density
++			invalidate()
++		}
++
++		fun clearTtsOutline() {
++			if (ttsStart < 0) return
++			ttsStart = -1
++			ttsEnd = -1
++			ttsPath = null
++			invalidate()
++		}
++
++		override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? =
++			if (selectionEnabled) super.startActionMode(callback, type) else null
++
++		/** One rounded outline around the spoken sentence, however many lines it wraps over. */
++		private fun buildTtsPath(textLayout: Layout): Path? {
++			val length = text.length
++			val start = ttsStart.coerceIn(0, length)
++			val end = ttsEnd.coerceIn(start, length)
++			if (start == end) return null
++			val density = resources.displayMetrics.density
++			val padX = 6 * density
++			val padY = 3 * density
++			val radius = 10 * density
++			val metrics = paint.fontMetrics
++			val firstLine = textLayout.getLineForOffset(start)
++			val lastLine = textLayout.getLineForOffset((end - 1).coerceAtLeast(start))
++			val path = Path()
++			val piece = Path()
++			for (line in firstLine..lastLine) {
++				val lineStart = textLayout.getLineStart(line)
++				val lineEnd = textLayout.getLineEnd(line)
++				val from = maxOf(start, lineStart)
++				val to = minOf(end, lineEnd)
++				if (from >= to) continue
++				val x1 = correctedHorizontal(from, line)
++				val x2 = selectionEndHorizontal(to, line)
++				val baseline = textLayout.getLineBaseline(line).toFloat()
++				// Neighbouring lines meet halfway through the line gap, so the pieces fuse into a single outline.
++				val top = if (line == firstLine) {
++					baseline + metrics.ascent - padY
++				} else {
++					(textLayout.getLineBaseline(line - 1) + metrics.descent + baseline + metrics.ascent) / 2f
++				}
++				val bottom = if (line == lastLine) {
++					baseline + metrics.descent + padY
++				} else {
++					(baseline + metrics.descent + textLayout.getLineBaseline(line + 1) + metrics.ascent) / 2f
++				}
++				ttsRect.set(minOf(x1, x2) - padX, top, maxOf(x1, x2) + padX, bottom)
++				piece.rewind()
++				piece.addRoundRect(ttsRect, radius, radius, Path.Direction.CW)
++				if (path.isEmpty) path.set(piece) else path.op(piece, Path.Op.UNION)
++			}
++			return path
++		}
++
++		private fun drawTtsOutline(canvas: Canvas) {
++			if (ttsStart < 0) return
++			val textLayout = layout ?: return
++			if (ttsPath == null || ttsPathLayout !== textLayout) {
++				ttsPath = buildTtsPath(textLayout)
++				ttsPathLayout = textLayout
++			}
++			val path = ttsPath ?: return
++			canvas.withTranslation(compoundPaddingLeft.toFloat(), extendedPaddingTop.toFloat()) {
++				drawPath(path, ttsOutlinePaint)
++			}
++		}
+ 		private val selectionBackgroundColor = highlightColor
+ 		private var selectionBackgroundSpan: SelectionBackgroundSpan? = null
+ 		private var suppressDoubleTap = false
+@@ -2615,14 +2734,19 @@
+ 		}
+ 
+ 		override fun onDraw(canvas: Canvas) {
+-			val justified = compatJustifiedLayout() ?: return super.onDraw(canvas)
+-			// What TextView.onDraw does for this view (top gravity, no drawables, never scrolled), minus
+-			// drawing its own unjustified layout. Selection is our LineBackgroundSpan, so it draws too.
+-			paint.color = currentTextColor
+-			paint.drawableState = drawableState
+-			canvas.withClip(compoundPaddingLeft, 0, width - compoundPaddingRight, height - extendedPaddingBottom) {
+-				withTranslation(compoundPaddingLeft.toFloat(), extendedPaddingTop.toFloat()) { justified.draw(this) }
++			val justified = compatJustifiedLayout()
++			if (justified == null) {
++				super.onDraw(canvas)
++			} else {
++				// What TextView.onDraw does for this view (top gravity, no drawables, never scrolled), minus
++				// drawing its own unjustified layout. Selection is our LineBackgroundSpan, so it draws too.
++				paint.color = currentTextColor
++				paint.drawableState = drawableState
++				canvas.withClip(compoundPaddingLeft, 0, width - compoundPaddingRight, height - extendedPaddingBottom) {
++					withTranslation(compoundPaddingLeft.toFloat(), extendedPaddingTop.toFloat()) { justified.draw(this) }
++				}
+ 			}
++			drawTtsOutline(canvas)
+ 		}
+ 
+ 		/**
+@@ -2682,6 +2806,10 @@
+ 		override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+ 			super.onSelectionChanged(selStart, selEnd)
+ 			val spannable = text as? Spannable ?: return
++			if (!selectionEnabled && selStart != selEnd) {
++				android.text.Selection.removeSelection(spannable)
++				return
++			}
+ 			selectionBackgroundSpan?.let(spannable::removeSpan)
+ 			selectionBackgroundSpan = null
+ 			if (selStart < 0 || selEnd < 0 || selStart == selEnd) return
+diff -ruN orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/NovelReaderChrome.kt proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/NovelReaderChrome.kt
+--- orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/NovelReaderChrome.kt	2026-12-01 06:09:19.000000000 +0000
++++ proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/NovelReaderChrome.kt	2026-12-01 06:39:29.490630672 +0000
+@@ -1141,6 +1141,9 @@
+ 			color = Bar.textMuted,
+ 		)
+ 	}
++	ToggleRow("Enable select text", settings.isEpubTextSelectionEnabled, "Long-press to select, copy and highlight text. Turn off to avoid accidental selections") {
++		settings.isEpubTextSelectionEnabled = it; refresh()
++	}
+ 	ToggleRow("TTS floating icon", settings.isEpubTtsEnabled, "Show the round Listen button above the bar") {
+ 		settings.isEpubTtsEnabled = it
+ 		// Only the shortcut goes away: the TTS mode stays in the quick settings, and anything playing keeps playing
+diff -ruN orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/NovelTtsPlayer.kt proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/NovelTtsPlayer.kt
+--- orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/NovelTtsPlayer.kt	2026-12-01 06:09:19.000000000 +0000
++++ proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/epub/NovelTtsPlayer.kt	2026-12-01 06:39:25.894297610 +0000
+@@ -24,16 +24,20 @@
+ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.AlertDialog
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.IconButton
+ import androidx.compose.material3.LinearProgressIndicator
+ import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.TextButton
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.DisposableEffect
+ import androidx.compose.runtime.collectAsState
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.toMutableStateList
+ import androidx.compose.runtime.mutableIntStateOf
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+@@ -47,9 +51,12 @@
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
+ import org.koitharu.kotatsu.R
+ import org.koitharu.kotatsu.core.prefs.AppSettings
+ import org.koitharu.kotatsu.reader.ui.tts.ReaderTts
++import org.koitharu.kotatsu.reader.ui.tts.TtsRule
++import org.koitharu.kotatsu.reader.ui.tts.TtsTextRules
+ import kotlin.math.abs
+ import kotlin.math.roundToInt
+ 
+@@ -426,6 +433,23 @@
+ ) {
+ 	ToggleRow("Follow reading", settings.isEpubTtsFollowEnabled) { settings.isEpubTtsFollowEnabled = it; refresh() }
+ 	ToggleRow("Continue to next chapter", settings.isEpubTtsAutoAdvance) { settings.isEpubTtsAutoAdvance = it; refresh() }
++	ToggleRow("Skip symbols", settings.isEpubTtsSkipSymbols, "Don't read symbols and emojis aloud") {
++		settings.isEpubTtsSkipSymbols = it; tts.rulesChanged(); refresh()
++	}
++	var editor by remember { mutableStateOf<RuleListKind?>(null) }
++	RuleEntryRow(
++		title = "Pronunciation correction",
++		subtitle = "Say a word differently when it can't be pronounced right",
++		count = TtsTextRules.parse(settings.epubTtsPronunciations).size,
++	) { editor = RuleListKind.PRONUNCIATION }
++	RuleEntryRow(
++		title = "Skip words",
++		subtitle = "Words the voice should leave out",
++		count = TtsTextRules.parse(settings.epubTtsSkipWords).size,
++	) { editor = RuleListKind.SKIP }
++	editor?.let { kind ->
++		RuleListDialog(kind, tts, settings, onChanged = { tts.rulesChanged(); refresh() }) { editor = null }
++	}
+ 	Section("Sleep timer", if (sleepMs > 0) formatClock(sleepMs) else null) {
+ 		val options = listOf("off" to "Off", "15" to "15 min", "30" to "30 min", "45" to "45 min", "60" to "60 min", "end" to "End of chapter")
+ 		val current = when {
+@@ -444,6 +468,193 @@
+ 	}
+ }
+ 
++private enum class RuleListKind(val title: String, val hasReplacement: Boolean) {
++	PRONUNCIATION("Pronunciation correction", true),
++	SKIP("Skip words", false),
++}
++
++@Composable
++private fun RuleEntryRow(title: String, subtitle: String, count: Int, onClick: () -> Unit) {
++	Surface(onClick = onClick, shape = RoundedCornerShape(18.dp), color = Bar.surfaceVariant) {
++		Row(
++			modifier = Modifier
++				.fillMaxWidth()
++				.padding(horizontal = 14.dp, vertical = 10.dp),
++			verticalAlignment = Alignment.CenterVertically,
++			horizontalArrangement = Arrangement.spacedBy(12.dp),
++		) {
++			Column(Modifier.weight(1f)) {
++				Text(text = title, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Bar.textPrimary)
++				Text(text = subtitle, style = MaterialTheme.typography.labelSmall, color = Bar.textMuted)
++			}
++			if (count > 0) {
++				Text(text = count.toString(), style = MaterialTheme.typography.labelLarge, color = Bar.accent)
++			}
++			Icon(painterResource(R.drawable.ic_chevron_right), null, tint = Bar.textMuted, modifier = Modifier.size(20.dp))
++		}
++	}
++}
++
++/** The saved rules of one kind, with add / edit / delete. Saved to the settings on every change. */
++@Composable
++private fun RuleListDialog(
++	kind: RuleListKind,
++	tts: ReaderTts,
++	settings: AppSettings,
++	onChanged: () -> Unit,
++	onDismiss: () -> Unit,
++) {
++	val rules = remember {
++		TtsTextRules.parse(
++			if (kind == RuleListKind.PRONUNCIATION) settings.epubTtsPronunciations else settings.epubTtsSkipWords,
++		).toMutableStateList()
++	}
++	// Index being edited, -1 = a new rule, null = the list is showing.
++	var editing by remember { mutableStateOf<Int?>(null) }
++	fun save() {
++		val json = TtsTextRules.serialize(rules.toList())
++		if (kind == RuleListKind.PRONUNCIATION) settings.epubTtsPronunciations = json else settings.epubTtsSkipWords = json
++		onChanged()
++	}
++
++	val index = editing
++	if (index != null) {
++		RuleEditDialog(
++			kind = kind,
++			initial = rules.getOrNull(index),
++			tts = tts,
++			onSave = { rule ->
++				if (index >= 0) rules[index] = rule else rules.add(rule)
++				save()
++				editing = null
++			},
++			onDelete = if (index >= 0) {
++				{ rules.removeAt(index); save(); editing = null }
++			} else null,
++			onDismiss = { editing = null },
++		)
++		return
++	}
++
++	AlertDialog(
++		onDismissRequest = onDismiss,
++		title = { Text(kind.title) },
++		text = {
++			Column(
++				modifier = Modifier
++					.heightIn(max = 360.dp)
++					.verticalScroll(rememberScrollState()),
++				verticalArrangement = Arrangement.spacedBy(8.dp),
++			) {
++				if (rules.isEmpty()) {
++					Text(
++						text = if (kind.hasReplacement) {
++							"If a word is not pronounced correctly, add it here with a word that sounds right."
++						} else {
++							"Words added here are left out when the chapter is read aloud."
++						},
++						style = MaterialTheme.typography.bodySmall,
++						color = Bar.textSecondary,
++					)
++				}
++				rules.forEachIndexed { i, rule ->
++					Surface(
++						onClick = { editing = i },
++						shape = RoundedCornerShape(Bar.radiusSmall),
++						color = Bar.surfaceElevated,
++					) {
++						Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
++							Text(
++								text = if (kind.hasReplacement) "${rule.word}  \u2192  ${rule.replacement}" else rule.word,
++								style = MaterialTheme.typography.bodyMedium,
++								fontWeight = FontWeight.Medium,
++								color = if (rule.enabled) Bar.textPrimary else Bar.textDisabled,
++								maxLines = 2,
++								overflow = TextOverflow.Ellipsis,
++							)
++							val flags = listOfNotNull(
++								if (rule.isRegex) "Regex" else if (rule.wholeWord) "Whole word" else null,
++								if (rule.caseSensitive) "Case sensitive" else null,
++								if (!rule.enabled) "Off" else null,
++							).joinToString(" \u00B7 ")
++							if (flags.isNotEmpty()) {
++								Text(text = flags, style = MaterialTheme.typography.labelSmall, color = Bar.textMuted)
++							}
++						}
++					}
++				}
++			}
++		},
++		confirmButton = { TextButton(onClick = { editing = -1 }) { Text("Add") } },
++		dismissButton = { TextButton(onClick = onDismiss) { Text("Done") } },
++	)
++}
++
++@Composable
++private fun RuleEditDialog(
++	kind: RuleListKind,
++	initial: TtsRule?,
++	tts: ReaderTts,
++	onSave: (TtsRule) -> Unit,
++	onDelete: (() -> Unit)?,
++	onDismiss: () -> Unit,
++) {
++	var word by remember { mutableStateOf(initial?.word.orEmpty()) }
++	var replacement by remember { mutableStateOf(initial?.replacement.orEmpty()) }
++	var wholeWord by remember { mutableStateOf(initial?.wholeWord ?: true) }
++	var caseSensitive by remember { mutableStateOf(initial?.caseSensitive ?: false) }
++	var enabled by remember { mutableStateOf(initial?.enabled ?: true) }
++	AlertDialog(
++		onDismissRequest = onDismiss,
++		title = { Text(if (initial == null) "New rule" else "Edit rule") },
++		text = {
++			Column(
++				modifier = Modifier.verticalScroll(rememberScrollState()),
++				verticalArrangement = Arrangement.spacedBy(8.dp),
++			) {
++				OutlinedTextField(
++					value = word,
++					onValueChange = { word = it },
++					label = { Text("Word or phrase in the book") },
++					supportingText = { Text("For a regular expression, start and end with a slash: /pattern/") },
++					singleLine = true,
++					modifier = Modifier.fillMaxWidth(),
++				)
++				if (kind.hasReplacement) {
++					Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++						OutlinedTextField(
++							value = replacement,
++							onValueChange = { replacement = it },
++							label = { Text("Pronounce as") },
++							supportingText = { Text("Spell it the way it sounds") },
++							singleLine = true,
++							modifier = Modifier.weight(1f),
++						)
++						TextButton(onClick = { tts.speakTest(replacement) }, enabled = replacement.isNotBlank()) { Text("Test") }
++					}
++				}
++				ToggleRow("Match whole word", wholeWord, "Not part of a longer word") { wholeWord = it }
++				ToggleRow("Case sensitive", caseSensitive) { caseSensitive = it }
++				ToggleRow("Enable this rule", enabled) { enabled = it }
++			}
++		},
++		confirmButton = {
++			TextButton(
++				onClick = {
++					onSave(TtsRule(word.trim(), if (kind.hasReplacement) replacement.trim() else "", wholeWord, caseSensitive, enabled))
++				},
++				enabled = word.isNotBlank() && (!kind.hasReplacement || replacement.isNotBlank()),
++			) { Text("Save") }
++		},
++		dismissButton = {
++			Row {
++				onDelete?.let { TextButton(onClick = it) { Text("Delete") } }
++				TextButton(onClick = onDismiss) { Text("Cancel") }
++			}
++		},
++	)
++}
++
+ private fun formatClock(ms: Long): String {
+ 	val total = (ms / 1000).toInt()
+ 	return "%d:%02d".format(total / 60, total % 60)
+diff -ruN orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/tts/ReaderTts.kt proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/tts/ReaderTts.kt
+--- orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/tts/ReaderTts.kt	2026-12-01 06:09:19.000000000 +0000
++++ proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/tts/ReaderTts.kt	2026-12-01 06:38:59.442057051 +0000
+@@ -43,6 +43,10 @@
+ 	private var text: String = ""
+ 	private var chapter: Int = -1
+ 	private var pendingPlayFrom: Int? = null
++	private var pendingTestText: String? = null
++
++	/** The user's pronunciation / skip rules in compiled form; rebuilt whenever a read starts. */
++	private var rules: TtsTextRules.Compiled = TtsTextRules.compileAll(emptyList(), emptyList(), false)
+ 
+ 	/** How much of the current sentence the engine has already spoken, in characters. */
+ 	private var spokenOffset = 0
+@@ -191,6 +195,7 @@
+ 
+ 	/** A line or two from where the reader is, so a voice is judged on the book itself. */
+ 	private fun sampleText(): String {
++		refreshRules()
+ 		val from = _position.value?.index ?: 0
+ 		val sample = StringBuilder()
+ 		for (i in from..chunks.lastIndex) {
+@@ -317,6 +322,7 @@
+ 		tts = null
+ 		isInitialized = false
+ 		pendingPlayFrom = null
++		pendingTestText = null
+ 		chapter = -1
+ 		text = ""
+ 		chunks = emptyList()
+@@ -377,6 +383,45 @@
+ 			pendingPlayFrom = null
+ 			speakFrom(it)
+ 		}
++		pendingTestText?.let {
++			pendingTestText = null
++			speakTest(it)
++		}
++	}
++
++	private fun refreshRules() {
++		rules = TtsTextRules.compileAll(
++			pronunciations = TtsTextRules.parse(settings.epubTtsPronunciations),
++			skipped = TtsTextRules.parse(settings.epubTtsSkipWords),
++			skipSymbols = settings.isEpubTtsSkipSymbols,
++		)
++	}
++
++	/**
++	 * The pronunciation / skip rules or the symbol option changed. While reading, the current
++	 * sentence is spoken again from its start so the change is heard right away.
++	 */
++	fun rulesChanged() {
++		refreshRules()
++		if (_isPlaying.value) {
++			val index = _position.value?.index ?: return
++			speakFrom(index)
++		}
++	}
++
++	/** Speaks [text] once, as the engine would say it, so a correction can be judged by ear. Pauses the reading. */
++	fun speakTest(text: String) {
++		val spoken = text.trim()
++		if (spoken.isEmpty()) return
++		val engine = tts?.takeIf { isInitialized }
++		if (engine == null) {
++			pendingTestText = spoken
++			ensureEngine()
++			return
++		}
++		if (_isPlaying.value) pause()
++		applySettings()
++		engine.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, PREVIEW_UTTERANCE_PREFIX + "test")
+ 	}
+ 
+ 	private fun ensureEngine() {
+@@ -395,6 +440,7 @@
+ 			return
+ 		}
+ 		applySettings()
++		refreshRules()
+ 		engine.stop()
+ 		_isPlaying.value = true
+ 		spokenPrefix = skipChars
+@@ -402,14 +448,20 @@
+ 		for (i in startIndex..chunks.lastIndex) {
+ 			val queueMode = if (i == startIndex) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+ 			val sentence = spokenText(i).let { if (i == startIndex) it.drop(skipChars) else it }
+-			engine.speak(sentence, queueMode, null, i.toString())
++			if (sentence.isBlank()) {
++				// Everything in this sentence was skipped. Engines refuse empty text, which would break
++				// the queue (and the end-of-chapter callback), so a silent beat keeps the order intact.
++				engine.playSilentUtterance(1L, queueMode, i.toString())
++			} else {
++				engine.speak(sentence, queueMode, null, i.toString())
++			}
+ 		}
+ 	}
+ 
+ 	/** Line wrapping inside a sentence makes engines pause mid-phrase; feed them a clean single line. */
+-	private fun spokenText(index: Int): String = WHITESPACE
+-		.replace(text.substring(chunks[index].start, chunks[index].end), " ")
+-		.trim()
++	private fun spokenText(index: Int): String = rules.apply(
++		WHITESPACE.replace(text.substring(chunks[index].start, chunks[index].end), " ").trim(),
++	)
+ 
+ 	private fun positionAt(index: Int): Position? = chunks.getOrNull(index)?.let {
+ 		Position(chapter, index, it.start, it.end)
+diff -ruN orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/tts/TtsTextRules.kt proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/tts/TtsTextRules.kt
+--- orig/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/tts/TtsTextRules.kt	1970-01-01 00:00:00.000000000 +0000
++++ proj/DeepSync-main/android/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/tts/TtsTextRules.kt	2026-12-01 06:38:42.652502045 +0000
+@@ -0,0 +1,97 @@
++package org.koitharu.kotatsu.reader.ui.tts
++
++import org.json.JSONArray
++import org.json.JSONObject
++
++/**
++ * One text-to-speech correction: [word] is what the book says, [replacement] is what the voice
++ * should say instead. An empty [replacement] skips the word. A [word] written as `/pattern/` is a
++ * regular expression (the replacement may then use `$1`-style groups).
++ */
++data class TtsRule(
++	val word: String,
++	val replacement: String = "",
++	val wholeWord: Boolean = true,
++	val caseSensitive: Boolean = false,
++	val enabled: Boolean = true,
++) {
++	val isRegex: Boolean
++		get() = word.length >= 3 && word.startsWith('/') && word.endsWith('/')
++
++	/** Null when the rule is switched off, empty or its regular expression does not compile. */
++	internal fun compile(): Pair<Regex, String>? {
++		if (!enabled || word.isEmpty()) return null
++		val options = if (caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
++		return runCatching {
++			if (isRegex) {
++				Regex(word.substring(1, word.length - 1), options) to replacement
++			} else {
++				val quoted = Regex.escape(word)
++				val pattern = if (wholeWord) "(?<![\\p{L}\\p{N}_])$quoted(?![\\p{L}\\p{N}_])" else quoted
++				Regex(pattern, options) to Regex.escapeReplacement(replacement)
++			}
++		}.getOrNull()
++	}
++}
++
++/** Reads, stores and applies the user's pronunciation and skip rules. */
++object TtsTextRules {
++
++	fun parse(json: String): List<TtsRule> = runCatching {
++		val array = JSONArray(json)
++		List(array.length()) { index ->
++			val item = array.getJSONObject(index)
++			TtsRule(
++				word = item.optString("word"),
++				replacement = item.optString("replacement"),
++				wholeWord = item.optBoolean("wholeWord", true),
++				caseSensitive = item.optBoolean("caseSensitive", false),
++				enabled = item.optBoolean("enabled", true),
++			)
++		}.filter { it.word.isNotEmpty() }
++	}.getOrDefault(emptyList())
++
++	fun serialize(rules: List<TtsRule>): String {
++		val array = JSONArray()
++		rules.forEach { rule ->
++			array.put(
++				JSONObject()
++					.put("word", rule.word)
++					.put("replacement", rule.replacement)
++					.put("wholeWord", rule.wholeWord)
++					.put("caseSensitive", rule.caseSensitive)
++					.put("enabled", rule.enabled),
++			)
++		}
++		return array.toString()
++	}
++
++	/** Everything except letters, digits, whitespace and the punctuation a voice needs for its rhythm. */
++	private val SYMBOLS = Regex("""[^\p{L}\p{N}\p{M}\s.,!?;:'"’‘“”()\-–—…]""")
++	private val SPACES = Regex("""[ \t]{2,}""")
++
++	/** Applies [rules] (pronunciations first, then skipped words) and optionally strips symbols. */
++	fun compileAll(pronunciations: List<TtsRule>, skipped: List<TtsRule>, skipSymbols: Boolean): Compiled =
++		Compiled(
++			steps = (pronunciations + skipped.map { it.copy(replacement = "") }).mapNotNull { it.compile() },
++			skipSymbols = skipSymbols,
++		)
++
++	class Compiled internal constructor(
++		private val steps: List<Pair<Regex, String>>,
++		private val skipSymbols: Boolean,
++	) {
++		val isEmpty: Boolean get() = steps.isEmpty() && !skipSymbols
++
++		fun apply(text: String): String {
++			if (isEmpty) return text
++			var result = text
++			for ((regex, replacement) in steps) {
++				// A bad group reference in a user's regex replacement must not stop the reading.
++				result = runCatching { regex.replace(result, replacement) }.getOrDefault(result)
++			}
++			if (skipSymbols) result = SYMBOLS.replace(result, " ")
++			return SPACES.replace(result, " ").trim()
++		}
++	}
++}
