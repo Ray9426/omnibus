@@ -108,6 +108,10 @@ class FastScroller @JvmOverloads constructor(
 	// list's visible content area. This keeps it off the top bar and follows the bar as it slides.
 	private val boundsTracker = ViewTreeObserver.OnPreDrawListener { fitToRecyclerView() }
 
+	// Use the View's own removeCallbacks()/postDelayed() rather than `handler`: View.getHandler() is null
+	// whenever this scroller is detached from the window, while the RecyclerView it listens to can still
+	// deliver scroll-state changes (a touch that lands as a page is torn down or swapped), which crashed
+	// with a NullPointerException. The View methods are safe in that state.
 	private val scrollbarHider = Runnable {
 		hideBubble()
 		hideScrollbar()
@@ -132,13 +136,13 @@ class FastScroller @JvmOverloads constructor(
 			if (isEnabled) {
 				when (newState) {
 					RecyclerView.SCROLL_STATE_DRAGGING -> {
-						handler.removeCallbacks(scrollbarHider)
+						removeCallbacks(scrollbarHider)
 						showScrollbar()
 						if (showBubbleAlways && sectionIndexer != null) showBubble()
 					}
 
 					RecyclerView.SCROLL_STATE_IDLE -> if (hideScrollbar && !binding.thumb.isSelected) {
-						handler.postDelayed(scrollbarHider, SCROLLBAR_HIDE_DELAY)
+						postDelayed(scrollbarHider, SCROLLBAR_HIDE_DELAY)
 					}
 				}
 			}
@@ -229,7 +233,7 @@ class FastScroller @JvmOverloads constructor(
 				requestDisallowInterceptTouchEvent(true)
 				setHandleSelected(true)
 
-				handler.removeCallbacks(scrollbarHider)
+				removeCallbacks(scrollbarHider)
 				showScrollbar()
 				if (showBubble && sectionIndexer != null) showBubble()
 
@@ -248,7 +252,7 @@ class FastScroller @JvmOverloads constructor(
 				requestDisallowInterceptTouchEvent(false)
 				setHandleSelected(false)
 
-				if (hideScrollbar) handler.postDelayed(scrollbarHider, SCROLLBAR_HIDE_DELAY)
+				if (hideScrollbar) postDelayed(scrollbarHider, SCROLLBAR_HIDE_DELAY)
 				if (!showBubbleAlways) hideBubble()
 
 				fastScrollListener?.onFastScrollStop(this)
