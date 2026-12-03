@@ -330,9 +330,16 @@ class MainNavigationDelegate(
 		}
 	}
 
-	/** The fragment's NestedScrollView, whether it is the root or sits inside a wrapper (Explore's pull-to-refresh). */
+	/**
+	 * The fragment's NestedScrollView, whether it is the root or sits inside a wrapper (Explore's pull-to-refresh).
+	 *
+	 * `R.id.scrollView` is shared by many layouts, including the chip rows (a [android.widget.HorizontalScrollView]
+	 * subclass) inside list fragments such as Favourites' pager pages. Looking it up with an inferred
+	 * `NestedScrollView` type makes the generic `findViewById<T>` cast unchecked at the call site and throws a
+	 * ClassCastException, so look it up as a plain View and check the type ourselves.
+	 */
 	private fun View.findScroller(): NestedScrollView? =
-		this as? NestedScrollView ?: findViewById(R.id.scrollView)
+		this as? NestedScrollView ?: findViewById<View>(R.id.scrollView) as? NestedScrollView
 
 	private fun Fragment.resetContentToTop() {
 		// Explore scrolls its whole content in one NestedScrollView rather than exposing a list.
