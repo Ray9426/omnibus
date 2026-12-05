@@ -1,0 +1,2953 @@
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/README.md b/desktop/shinkai/README.md
+--- a/desktop/shinkai/README.md	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/shinkai/README.md	2026-12-05 11:22:58.727377271 +0000
+@@ -131,7 +131,7 @@
+ ## Not in the desktop version (yet)
+ 
+ - LNReader plugins and novel extension sources (Aniyomi/Mihon extensions are supported, see below).
+-- MyAnimeList, MangaBaka, Kitsu, Shikimori, Discord presence, Google Drive sync, downloads.
++- MyAnimeList, MangaBaka, Kitsu, Shikimori, Discord presence, Google Drive sync (GitHub, Dropbox, OneDrive and WebDAV sync exist, see below), downloads.
+ - Novel progress is stored locally only (EPUB sections don't map to AniList chapters).
+ 
+ ## Status
+@@ -150,3 +150,7 @@
+ - **Preferences button** (above it): Incognito, Library filters (genre include / exclude), Metadata source, Home layout.
+ - The mode is **global**: Home, Discover, Search, My lists, Suggestions and Local library all follow it, and changing it on any of them (or opening a link for another mode) changes it everywhere.
+ - **Metadata** (preferences → Metadata source, or Settings → Appearance): choose AniList, MyAnimeList or MangaBaka (MangaBaka has no anime) to drive Home, Discover and Search; "Covers & info from tracker" decides whether a title opened from a source shows the tracker's page (matched by name, kind and BL / manhwa / manhua) or the source's; "Source catalogue" makes Home list what your installed sources offer. MyAnimeList and MangaBaka are fetched in the main process (`main/metadata.js`).
++
++## Cloud sync and first-run setup
++
++Settings > **Cloud sync** keeps favourites, history, progress, library links, stats and appearance settings the same on every desktop you use, through **GitHub, Dropbox, OneDrive or WebDAV** (one at a time, like Yugen). The first launch also shows a short welcome flow (look, mode, restore from cloud or a backup file) that can be skipped. Details, setup of each provider and the merge rules: [docs/SYNC.md](../../docs/SYNC.md#desktop-shinkai-and-yomi). Tests: `npm test` (`test/sync.test.js` runs the real WebDAV and GitHub code against local mock servers).
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/api.js b/desktop/shinkai/main/api.js
+--- a/desktop/shinkai/main/api.js	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/shinkai/main/api.js	2026-12-05 11:20:26.457813555 +0000
+@@ -12,12 +12,14 @@
+ const mangadex = require('./sources/mangadex')
+ const extensionsManager = require('./extensions/manager')
+ const sysvolume = require('./sysvolume')
++const cloudSync = require('./sync')
+ 
+-function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl }) {
++function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl, openExternal, safeStorage, autoSync = true, syncFetch }) {
+   const al = createClient({ getToken: () => store.settings.trackers.anilist.token, cache: store.cache, fetchImpl })
+   const metadata = metadataLib.createMetadata({ fetchImpl, cache: store.cache, getHideAdult: () => store.settings.hideAdult, getClientId: () => store.settings.trackers.mal?.clientId })
+   const sources = { mangadex: mangadex.create({ fetchImpl, getHideAdult: () => store.settings.hideAdult }) }
+   const ext = extensionsManager.create({ dir: store.dir, store, fetchImpl, proxyUrl })
++  const cloud = cloudSync.create({ store, fetchImpl: syncFetch, openExternal, safeStorage, autoStart: autoSync })
+   const opened = new Set() // files the user explicitly picked; media protocol may serve them
+   let lastScan = null
+   const demoLists = {} // in-memory demo tracker lists so the tracking UI can be exercised offline
+@@ -303,8 +305,8 @@
+       store.addHistory(entry)
+       return true
+     },
+-    'history:remove': async ({ key }) => (delete store.history[key], store._later('history', () => store.history), true),
+-    'history:clear': async () => ((store.history = {}), store._later('history', () => store.history), true),
++    'history:remove': async ({ key }) => store.removeHistory(key),
++    'history:clear': async () => store.removeHistory(null),
+     'stats:get': async () => {
+       const day = (t) => new Date(t).toISOString().slice(0, 10)
+       const byDay = {}, byMode = { anime: 0, manga: 0, novel: 0 }
+@@ -315,6 +317,7 @@
+       const titles = Object.values(store.history)
+       return { byDay, byMode, total: store.activity.length, streak, titles: titles.length, favourites: Object.keys(store.favourites.items).length, top: titles.sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 5) }
+     },
++    ...cloud.handlers,
+     'backup:export': async () => ({ settings: store.publicSettings(), progress: store.progress, links: store.links, favourites: store.favourites, history: store.history, activity: store.activity, exportedAt: new Date().toISOString() }),
+     'backup:importAndroid': async ({ b64 }) => {
+       const { convertBuffer } = require('./android-backup')
+@@ -396,7 +399,7 @@
+     }
+   }
+ 
+-  return { call, isAllowed, allow: (p) => opened.add(p), handlers: h, ext, shutdown: () => ext.stopAll() }
++  return { call, isAllowed, allow: (p) => opened.add(p), handlers: h, ext, shutdown: () => (cloud.shutdown(), ext.stopAll()), cloud }
+ }
+ 
+ module.exports = { createApi }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/main.js b/desktop/shinkai/main/main.js
+--- a/desktop/shinkai/main/main.js	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/shinkai/main/main.js	2026-12-05 11:15:40.801590329 +0000
+@@ -1,5 +1,5 @@
+ 'use strict'
+-const { app, BrowserWindow, ipcMain, protocol, dialog, shell, Menu } = require('electron')
++const { app, BrowserWindow, ipcMain, protocol, dialog, shell, Menu, safeStorage } = require('electron')
+ const path = require('path')
+ const fs = require('fs')
+ const { Readable } = require('stream')
+@@ -77,7 +77,7 @@
+ app.whenReady().then(() => {
+   store = new Store(app.getPath('userData'))
+   api = createApi({
+-    store, zipUrl, proxyUrl: proxyUrlFor('deepsync://proxy/'), streamUrl: streamUrlFor('deepsync://stream/'),
++    store, safeStorage, openExternal: (u) => (/^https?:\/\//.test(u) ? shell.openExternal(u) : undefined), zipUrl, proxyUrl: proxyUrlFor('deepsync://proxy/'), streamUrl: streamUrlFor('deepsync://stream/'),
+     dialogs: {
+       folder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory'] })).filePaths[0],
+       file: async (kind) => {
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/store.js b/desktop/shinkai/main/store.js
+--- a/desktop/shinkai/main/store.js	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/shinkai/main/store.js	2026-12-05 11:21:57.505953364 +0000
+@@ -2,6 +2,15 @@
+ // Small JSON-file store: settings, reading/watching progress, local-library links and an API cache.
+ const fs = require('fs')
+ const path = require('path')
++const crypto = require('crypto')
++
++// Settings that follow you between devices (cloud sync). Anything machine-specific (library folders, Java / mpv paths,
++// tracker tokens, window chrome) stays out. Nested objects list the keys that must NOT travel.
++const SYNCED_SETTINGS = {
++  theme: 1, colorMode: 1, amoled: 1, startupAnimation: 1, bannerStyle: 1, autoRotate: 1, titleLanguage: 1, hideAdult: 1, metadata: 1,
++  fromTracker: 1, catalogue: 1, catalogueSource: 1, homeFilters: 1, floatingButtons: 1, mode: 1, hiddenCarousels: 1,
++  player: ['mpvPath', 'volumeScope'], extensions: ['javaPath', 'bridgeJar', 'acceptedRisk'],
++}
+ 
+ const DEFAULTS = {
+   theme: 'totoro', // one of the Android app's colour schemes (renderer/css/theme.css)
+@@ -32,6 +41,8 @@
+     mangabaka: { token: '' },
+   },
+   sources: { mangadex: true },
++  onboarded: false, // first-run welcome flow has been completed or skipped
++  sync: { provider: '', webdav: { url: '', user: '' }, github: { clientId: '' }, dropbox: { appKey: '' }, onedrive: { clientId: '' }, covers: true, auto: true, intervalMin: 15 }, // secrets live in sync-secrets.json, never here
+   extensions: { repos: [], javaPath: '', bridgeJar: '', acceptedRisk: false, autoLangs: ['en', 'all'] },
+ }
+ 
+@@ -90,6 +101,10 @@
+     this.favourites = this._read('favourites', { categories: [{ id: 'default', name: 'Favourites' }], items: {} })
+     this.history = this._read('history', {}) // key -> latest entry for that title
+     this.activity = this._read('activity', []) // [{ t, mode, n }] one row per chapter / episode finished (for Stats)
++    // Cloud-sync bookkeeping: this device's id, per-record versions where the data has none of its own, and deletion tombstones.
++    this.meta = { device: '', linkV: {}, catV: 0, setV: {}, tomb: { fav: {}, hist: {}, link: {}, prog: {} }, cursors: {}, uploaded: '', joined: false, ...this._read('syncmeta', {}) }
++    this.meta.tomb = { fav: {}, hist: {}, link: {}, prog: {}, ...this.meta.tomb }
++    if (!this.meta.device) { this.meta.device = crypto.randomBytes(5).toString('hex'); this._later('syncmeta', () => this.meta) }
+     this.cache = new TtlCache()
+     this.cache.load(this._read('cache', []))
+     this._cacheTimer = setInterval(() => this._flushCache(), 30000)
+@@ -125,11 +140,20 @@
+     }
+   }
+ 
+-  patchSettings(patch) {
++  patchSettings(patch, { remote = false } = {}) {
+     this.settings = merge(this.settings, patch)
+     this._later('settings', () => this.settings)
++    if (!remote) {
++      for (const k of Object.keys(patch || {})) if (SYNCED_SETTINGS[k]) this.meta.setV[k] = Date.now()
++      this._later('syncmeta', () => this.meta)
++    }
+     return this.settings
+   }
++  _tomb(table, key, on = true) {
++    if (on) this.meta.tomb[table][key] = Date.now()
++    else delete this.meta.tomb[table][key]
++    this._later('syncmeta', () => this.meta)
++  }
+   // Renderer-safe copy: tokens never leave the main process.
+   publicSettings() {
+     const s = JSON.parse(JSON.stringify(this.settings))
+@@ -142,20 +166,25 @@
+   setProgress(key, value) {
+     this.progress[key] = { ...(this.progress[key] || {}), ...value, updatedAt: Date.now() }
+     this._later('progress', () => this.progress)
++    if (this.meta.tomb.prog[key]) this._tomb('prog', key, false)
+   }
+   setLink(localKey, mediaId) {
+-    if (mediaId == null) delete this.links[localKey]
+-    else this.links[localKey] = mediaId
++    if (mediaId == null) { delete this.links[localKey]; this._tomb('link', localKey) }
++    else { this.links[localKey] = mediaId; this._tomb('link', localKey, false) }
++    this.meta.linkV[localKey] = Date.now()
+     this._later('links', () => this.links)
++    this._later('syncmeta', () => this.meta)
+   }
+   setFavourite(item, cats) {
+-    if (!cats || !cats.length) delete this.favourites.items[item.key]
+-    else this.favourites.items[item.key] = { ...(this.favourites.items[item.key] || {}), ...item, cats, at: Date.now() }
++    if (!cats || !cats.length) { delete this.favourites.items[item.key]; this._tomb('fav', item.key) }
++    else { this.favourites.items[item.key] = { ...(this.favourites.items[item.key] || {}), ...item, cats, at: Date.now() }; this._tomb('fav', item.key, false) }
+     this._later('favourites', () => this.favourites)
+   }
+   setCategories(categories) {
+     const ids = new Set(categories.map((c) => c.id))
+     this.favourites.categories = categories
++    this.meta.catV = Date.now()
++    this._later('syncmeta', () => this.meta)
+     for (const it of Object.values(this.favourites.items)) it.cats = it.cats.filter((c) => ids.has(c))
+     this._later('favourites', () => this.favourites)
+   }
+@@ -163,13 +192,21 @@
+     const prev = this.history[e.key]
+     const changed = !prev || prev.number !== e.number || prev.label !== e.label
+     this.history[e.key] = { ...(prev || {}), ...e, count: (prev?.count || 0) + (changed ? 1 : 0), at: Date.now() }
++    if (this.meta.tomb.hist[e.key]) this._tomb('hist', e.key, false)
+     if (changed) this.activity.push({ t: Date.now(), mode: e.mode, n: 1 })
+     if (this.activity.length > 20000) this.activity = this.activity.slice(-15000)
+     this._later('history', () => this.history)
+     this._later('activity', () => this.activity)
+   }
++  removeHistory(key) {
++    if (key == null) { for (const k of Object.keys(this.history)) this._tomb('hist', k); this.history = {} }
++    else { delete this.history[key]; this._tomb('hist', key) }
++    this._later('history', () => this.history)
++    return true
++  }
+   flush() {
+     for (const [name, getter] of [
++      ['syncmeta', () => this.meta],
+       ['favourites', () => this.favourites],
+       ['history', () => this.history],
+       ['activity', () => this.activity],
+@@ -185,4 +222,4 @@
+   }
+ }
+ 
+-module.exports = { Store, DEFAULTS, merge, TtlCache }
++module.exports = { Store, DEFAULTS, SYNCED_SETTINGS, merge, TtlCache }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/backends/dropbox.js b/desktop/shinkai/main/sync/backends/dropbox.js
+--- a/desktop/shinkai/main/sync/backends/dropbox.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/backends/dropbox.js	2026-12-05 11:15:06.567296357 +0000
+@@ -0,0 +1,76 @@
++'use strict'
++// Dropbox with an "App folder" app. OAuth 2 + PKCE, redirect http://127.0.0.1:53682/callback (register exactly that URI in the
++// app console). Refresh tokens are used, so you only sign in once.
++const { SyncError, authError, request, fail, form } = require('./http')
++const oauth = require('./oauth')
++
++const PORT = 53682
++const OAUTH_REDIRECT = `http://127.0.0.1:${PORT}/callback`
++
++function create({ fetchImpl = fetch, secrets, getAppKey }) {
++  const key = () => { const k = getAppKey(); if (!k) throw new SyncError('Add your Dropbox app key in Cloud sync settings first', 'HTTP'); return k }
++
++  async function token(body) {
++    const res = await request(fetchImpl, 'https://api.dropboxapi.com/oauth2/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form(body) })
++    if (res.status === 400 || res.status === 401) throw authError()
++    if (!res.ok) await fail(res, 'Dropbox sign-in')
++    return res.json()
++  }
++  async function access(force = false) {
++    const s = secrets.get('dropbox')
++    if (!s) throw authError()
++    if (!force && s.access && s.exp > Date.now() + 60000) return s.access
++    const j = await token({ grant_type: 'refresh_token', refresh_token: s.refresh, client_id: key() })
++    secrets.set('dropbox', { ...s, access: j.access_token, exp: Date.now() + j.expires_in * 1000 })
++    return j.access_token
++  }
++  // Runs fn(accessToken); one transparent refresh if Dropbox says the token is stale.
++  async function authed(fn) {
++    let res = await fn(await access())
++    if (res.status === 401) res = await fn(await access(true))
++    return res
++  }
++
++  const session = async (fn) => fn({
++    async list() {
++      const out = []
++      let res = await authed((t) => request(fetchImpl, 'https://api.dropboxapi.com/2/files/list_folder', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: JSON.stringify({ path: '', limit: 2000 }) }))
++      for (;;) {
++        if (!res.ok) await fail(res, 'Listing the sync folder')
++        const j = await res.json()
++        for (const e of j.entries) if (e['.tag'] === 'file') out.push({ id: e.id, name: e.name, checksum: e.content_hash })
++        if (!j.has_more) return out
++        res = await authed((t) => request(fetchImpl, 'https://api.dropboxapi.com/2/files/list_folder/continue', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: JSON.stringify({ cursor: j.cursor }) }))
++      }
++    },
++    async download(f) {
++      const res = await authed((t) => request(fetchImpl, 'https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'dropbox-api-arg': JSON.stringify({ path: '/' + f.name }) } }))
++      if (!res.ok) await fail(res, 'Downloading ' + f.name)
++      return res.text()
++    },
++    async put(name, text) {
++      const res = await authed((t) => request(fetchImpl, 'https://content.dropboxapi.com/2/files/upload', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/octet-stream', 'dropbox-api-arg': JSON.stringify({ path: '/' + name, mode: 'overwrite', mute: true }) }, body: text }))
++      if (!res.ok) await fail(res, 'Uploading ' + name)
++    },
++  })
++
++  return {
++    provider: 'dropbox', session,
++    async startSignIn() {
++      const clientId = key()
++      const { verifier, challenge } = oauth.pkce()
++      const l = await oauth.listen({ port: PORT })
++      const url = 'https://www.dropbox.com/oauth2/authorize?' + form({ client_id: clientId, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', token_access_type: 'offline', redirect_uri: l.redirectUri, state: l.state })
++      const done = l.done.then(async (code) => {
++        const j = await token({ grant_type: 'authorization_code', code, client_id: clientId, code_verifier: verifier, redirect_uri: l.redirectUri })
++        secrets.set('dropbox', { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000 })
++        const me = await authed((t) => request(fetchImpl, 'https://api.dropboxapi.com/2/users/get_current_account', { method: 'POST', headers: { authorization: `Bearer ${t}` } }))
++        return { account: me.ok ? (await me.json()).email : 'Dropbox' }
++      })
++      done.catch(() => {})
++      return { url, done, cancel: l.cancel }
++    },
++  }
++}
++
++module.exports = { create, OAUTH_REDIRECT }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/backends/github.js b/desktop/shinkai/main/sync/backends/github.js
+--- a/desktop/shinkai/main/sync/backends/github.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/backends/github.js	2026-12-05 11:15:06.566317765 +0000
+@@ -0,0 +1,102 @@
++'use strict'
++// GitHub: a private repository <you>/deepsync-sync, files in desktop/. Sign in with GitHub's device flow (needs an OAuth app's
++// public client id, Device Flow enabled, scope `repo`) or with a personal access token. The repo is created for you and the
++// app refuses to use it if it is public.
++const { SyncError, authError, request, fail, form } = require('./http')
++
++const REPO = 'deepsync-sync'
++const DIR = 'desktop'
++const API = 'https://api.github.com'
++
++function create({ fetchImpl = fetch, secrets }) {
++  const H = (token, extra) => ({ authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'Shinkai', ...extra })
++  const token = () => secrets.get('github')?.token || (() => { throw authError() })()
++  const shas = new Map() // name -> blob sha of the version we last saw
++
++  async function provision(t) {
++    const me = await request(fetchImpl, `${API}/user`, { headers: H(t) })
++    if (!me.ok) await fail(me, 'GitHub sign-in')
++    const { login } = await me.json()
++    const repo = await request(fetchImpl, `${API}/repos/${login}/${REPO}`, { headers: H(t) })
++    if (repo.status === 404) {
++      const mk = await request(fetchImpl, `${API}/user/repos`, { method: 'POST', headers: H(t), body: JSON.stringify({ name: REPO, private: true, auto_init: true, description: 'DeepSync sync data (private)' }) })
++      if (!mk.ok) await fail(mk, 'Creating the private sync repository')
++      return login
++    }
++    if (!repo.ok) await fail(repo, 'Opening the sync repository')
++    if ((await repo.json()).private !== true) throw new SyncError(`${login}/${REPO} is public. Make it private, or delete it so a private one can be created.`, 'HTTP')
++    return login
++  }
++
++  const session = async (fn) => {
++    const t = token()
++    const login = await provision(t)
++    const root = `${API}/repos/${login}/${REPO}/contents`
++    return fn({
++      async list() {
++        const res = await request(fetchImpl, `${root}/${DIR}`, { headers: H(t) })
++        if (res.status === 404) return []
++        if (!res.ok) await fail(res, 'Listing the sync folder')
++        const items = await res.json()
++        shas.clear()
++        return (Array.isArray(items) ? items : []).filter((i) => i.type === 'file').map((i) => (shas.set(i.name, i.sha), { id: i.path, name: i.name, checksum: i.sha }))
++      },
++      async download(f) {
++        const res = await request(fetchImpl, `${root}/${DIR}/${encodeURIComponent(f.name)}`, { headers: H(t, { accept: 'application/vnd.github.raw+json' }) })
++        if (!res.ok) await fail(res, 'Downloading ' + f.name)
++        return res.text()
++      },
++      async put(name, text) {
++        const body = (sha) => JSON.stringify({ message: `Sync ${name}`, content: Buffer.from(text, 'utf8').toString('base64'), ...(sha ? { sha } : {}) })
++        const url = `${root}/${DIR}/${encodeURIComponent(name)}`
++        let res = await request(fetchImpl, url, { method: 'PUT', headers: H(t), body: body(shas.get(name)) })
++        if (res.status === 409 || res.status === 422) { // the file changed or appeared since we listed it: learn its sha and retry once
++          const cur = await request(fetchImpl, url, { headers: H(t) })
++          const sha = cur.ok ? (await cur.json()).sha : undefined
++          res = await request(fetchImpl, url, { method: 'PUT', headers: H(t), body: body(sha) })
++        }
++        if (!res.ok) await fail(res, 'Uploading ' + name)
++        shas.set(name, (await res.json()).content?.sha)
++      },
++    })
++  }
++
++  return {
++    provider: 'github', session,
++    // Personal access token (classic: `repo`; fine-grained: Contents + Administration read/write on all repositories).
++    async signInWithToken(tok) {
++      const res = await request(fetchImpl, `${API}/user`, { headers: H(tok) })
++      if (!res.ok) await fail(res, 'GitHub sign-in')
++      const { login } = await res.json()
++      await provision(tok)
++      secrets.set('github', { token: tok, login })
++      return { account: login }
++    },
++    // Device flow: returns the code to show; `done` resolves with the account once the user approved it in the browser.
++    async startDeviceFlow(clientId) {
++      if (!clientId) throw new SyncError('Add a GitHub OAuth client id first (or use a personal access token)', 'HTTP')
++      const res = await request(fetchImpl, 'https://github.com/login/device/code', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: form({ client_id: clientId, scope: 'repo' }) })
++      if (!res.ok) await fail(res, 'Starting GitHub sign-in')
++      const d = await res.json()
++      if (d.error) throw new SyncError(d.error_description || d.error, 'HTTP')
++      let stopped = false
++      const done = (async () => {
++        let wait = (d.interval || 5) * 1000
++        const until = Date.now() + (d.expires_in || 900) * 1000
++        while (!stopped && Date.now() < until) {
++          await new Promise((r) => setTimeout(r, wait))
++          const r = await request(fetchImpl, 'https://github.com/login/oauth/access_token', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: form({ client_id: clientId, device_code: d.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }) })
++          const j = await r.json().catch(() => ({}))
++          if (j.access_token) return this.signInWithToken(j.access_token)
++          if (j.error === 'slow_down') wait += 5000
++          else if (j.error && j.error !== 'authorization_pending') throw new SyncError(j.error_description || j.error, 'HTTP')
++        }
++        throw new SyncError(stopped ? 'Cancelled' : 'The code expired; start again', 'HTTP')
++      })()
++      done.catch(() => {})
++      return { userCode: d.user_code, verificationUri: d.verification_uri, done, cancel: () => { stopped = true } }
++    },
++  }
++}
++
++module.exports = { create }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/backends/http.js b/desktop/shinkai/main/sync/backends/http.js
+--- a/desktop/shinkai/main/sync/backends/http.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/backends/http.js	2026-12-05 11:15:06.563395091 +0000
+@@ -0,0 +1,30 @@
++'use strict'
++// Shared HTTP helpers for the sync backends.
++class SyncError extends Error {
++  constructor(message, code, status) { super(message); this.code = code; this.status = status }
++}
++// code: AUTH (sign in again), RATE (try later), NET (offline), HTTP (anything else)
++const authError = (m = 'Sign in again to keep syncing') => new SyncError(m, 'AUTH', 401)
++
++async function request(fetchImpl, url, opts = {}, { retries = 2 } = {}) {
++  let res
++  for (let attempt = 0; ; attempt++) {
++    try { res = await fetchImpl(url, opts) } catch (e) { throw new SyncError('Network error: ' + (e.cause?.code || e.message), 'NET') }
++    if ((res.status === 429 || (res.status === 403 && res.headers.get('retry-after'))) && attempt < retries) {
++      const wait = Math.min(60, Number(res.headers.get('retry-after')) || 2 ** attempt * 2)
++      await new Promise((r) => setTimeout(r, wait * 1000))
++      continue
++    }
++    return res
++  }
++}
++async function fail(res, what) {
++  let body = ''
++  try { body = (await res.text()).slice(0, 300) } catch {}
++  if (res.status === 401) throw authError()
++  if (res.status === 429) throw new SyncError(`${what}: rate limited, try again in a minute`, 'RATE', 429)
++  throw new SyncError(`${what} failed (${res.status}) ${body}`.trim(), 'HTTP', res.status)
++}
++const form = (o) => new URLSearchParams(o).toString()
++
++module.exports = { SyncError, authError, request, fail, form }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/backends/oauth.js b/desktop/shinkai/main/sync/backends/oauth.js
+--- a/desktop/shinkai/main/sync/backends/oauth.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/backends/oauth.js	2026-12-05 11:15:06.564349746 +0000
+@@ -0,0 +1,34 @@
++'use strict'
++// OAuth 2.0 authorisation-code flow with PKCE for desktop apps: a one-shot HTTP server on 127.0.0.1 receives the redirect.
++// No client secret is needed or stored.
++const http = require('http')
++const crypto = require('crypto')
++
++const b64url = (b) => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
++const pkce = () => { const verifier = b64url(crypto.randomBytes(48)); return { verifier, challenge: b64url(crypto.createHash('sha256').update(verifier).digest()) } }
++
++const PAGE = (ok) => `<!doctype html><meta charset=utf-8><title>Shinkai</title><body style="font:16px system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h2>${ok ? 'Signed in' : 'Sign-in failed'}</h2><p>${ok ? 'You can close this tab and go back to the app.' : 'Go back to the app and try again.'}</p></div>`
++
++// Starts listening and returns { redirectUri, state, done } where `done` resolves with the authorisation code.
++function listen({ port = 0, path = '/callback', host = '127.0.0.1', redirectHost = host, timeoutMs = 5 * 60 * 1000 } = {}) {
++  const state = b64url(crypto.randomBytes(16))
++  return new Promise((resolve, reject) => {
++    let finish, fail
++    const done = new Promise((res, rej) => { finish = res; fail = rej })
++    done.catch(() => {})
++    const server = http.createServer((req, res) => {
++      const u = new URL(req.url, 'http://x')
++      if (u.pathname !== path) { res.writeHead(404).end(); return }
++      const ok = u.searchParams.get('state') === state && u.searchParams.get('code')
++      res.writeHead(ok ? 200 : 400, { 'content-type': 'text/html; charset=utf-8' }).end(PAGE(!!ok))
++      clearTimeout(timer); server.close()
++      ok ? finish(u.searchParams.get('code')) : fail(new Error(u.searchParams.get('error_description') || u.searchParams.get('error') || 'Sign-in was cancelled or the state did not match'))
++    })
++    const timer = setTimeout(() => { server.close(); fail(new Error('Sign-in timed out')) }, timeoutMs)
++    timer.unref?.()
++    server.once('error', (e) => reject(new Error(e.code === 'EADDRINUSE' ? `Port ${port} is already in use; close whatever uses it and try again` : e.message)))
++    server.listen(port, host, () => resolve({ redirectUri: `http://${redirectHost}:${server.address().port}${path}`, state, done, cancel: () => { clearTimeout(timer); server.close(); fail(new Error('Cancelled')) } }))
++  })
++}
++
++module.exports = { pkce, listen }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/backends/onedrive.js b/desktop/shinkai/main/sync/backends/onedrive.js
+--- a/desktop/shinkai/main/sync/backends/onedrive.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/backends/onedrive.js	2026-12-05 11:15:32.052231295 +0000
+@@ -0,0 +1,95 @@
++'use strict'
++// OneDrive (personal Microsoft accounts) through the app folder (Apps/<your app>). OAuth 2 + PKCE with a loopback redirect
++// (register `http://localhost` as a "Mobile and desktop" redirect URI; Microsoft accepts any port). Delegated permissions:
++// Files.ReadWrite.AppFolder, User.Read, offline_access. Microsoft rotates the refresh token on every refresh; the new one is always stored.
++const { SyncError, authError, request, fail, form } = require('./http')
++const oauth = require('./oauth')
++
++const AUTH = 'https://login.microsoftonline.com/consumers/oauth2/v2.0'
++const GRAPH = 'https://graph.microsoft.com/v1.0/me/drive/special/approot'
++const SCOPE = 'Files.ReadWrite.AppFolder User.Read offline_access'
++const SMALL = 4 * 1024 * 1024
++const CHUNK = 320 * 1024 * 10 // must be a multiple of 320 KiB
++
++function create({ fetchImpl = fetch, secrets, getClientId }) {
++  const cid = () => { const k = getClientId(); if (!k) throw new SyncError('Add your Microsoft application (client) id in Cloud sync settings first', 'HTTP'); return k }
++
++  async function token(body) {
++    const res = await request(fetchImpl, AUTH + '/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form(body) })
++    if (res.status === 400 || res.status === 401) throw authError()
++    if (!res.ok) await fail(res, 'Microsoft sign-in')
++    return res.json()
++  }
++  async function access(force = false) {
++    const s = secrets.get('onedrive')
++    if (!s) throw authError()
++    if (!force && s.access && s.exp > Date.now() + 60000) return s.access
++    const j = await token({ grant_type: 'refresh_token', refresh_token: s.refresh, client_id: cid(), scope: SCOPE })
++    secrets.set('onedrive', { ...s, access: j.access_token, refresh: j.refresh_token || s.refresh, exp: Date.now() + j.expires_in * 1000 })
++    return j.access_token
++  }
++  async function authed(fn) {
++    let res = await fn(await access())
++    if (res.status === 401) res = await fn(await access(true))
++    return res
++  }
++  const item = (name) => `${GRAPH}:/${encodeURIComponent(name)}:`
++
++  const session = async (fn) => fn({
++    async list() {
++      const out = []
++      let url = `${GRAPH}/children?$select=id,name,eTag,cTag,file&$top=200`
++      while (url) {
++        const res = await authed((t) => request(fetchImpl, url, { headers: { authorization: `Bearer ${t}` } }))
++        if (res.status === 404) return [] // the app folder is created on the first upload
++        if (!res.ok) await fail(res, 'Listing the sync folder')
++        const j = await res.json()
++        for (const e of j.value) if (e.file) out.push({ id: e.id, name: e.name, checksum: e.cTag || e.eTag })
++        url = j['@odata.nextLink']
++      }
++      return out
++    },
++    async download(f) {
++      const res = await authed((t) => request(fetchImpl, item(f.name) + '/content', { headers: { authorization: `Bearer ${t}` } }))
++      if (!res.ok) await fail(res, 'Downloading ' + f.name)
++      return res.text()
++    },
++    async put(name, text) {
++      const bytes = Buffer.from(text, 'utf8')
++      if (bytes.length <= SMALL) {
++        const res = await authed((t) => request(fetchImpl, item(name) + '/content', { method: 'PUT', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: bytes }))
++        if (!res.ok) await fail(res, 'Uploading ' + name)
++        return
++      }
++      const mk = await authed((t) => request(fetchImpl, item(name) + '/createUploadSession', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'replace' } }) }))
++      if (!mk.ok) await fail(mk, 'Starting the upload of ' + name)
++      const { uploadUrl } = await mk.json()
++      for (let at = 0; at < bytes.length; at += CHUNK) { // the upload URL is pre-authorised: no bearer header
++        const part = bytes.subarray(at, Math.min(at + CHUNK, bytes.length))
++        const res = await request(fetchImpl, uploadUrl, { method: 'PUT', headers: { 'content-length': String(part.length), 'content-range': `bytes ${at}-${at + part.length - 1}/${bytes.length}` }, body: part })
++        if (!res.ok && res.status !== 202) await fail(res, 'Uploading ' + name)
++      }
++    },
++  })
++
++  return {
++    provider: 'onedrive', session,
++    async startSignIn() {
++      const clientId = cid()
++      const { verifier, challenge } = oauth.pkce()
++      const l = await oauth.listen({ host: 'localhost' })
++      const url = AUTH + '/authorize?' + form({ client_id: clientId, response_type: 'code', redirect_uri: l.redirectUri, response_mode: 'query', scope: SCOPE, state: l.state, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account' })
++      const done = l.done.then(async (code) => {
++        const j = await token({ grant_type: 'authorization_code', code, client_id: clientId, code_verifier: verifier, redirect_uri: l.redirectUri, scope: SCOPE })
++        secrets.set('onedrive', { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000 })
++        const me = await authed((t) => request(fetchImpl, 'https://graph.microsoft.com/v1.0/me?$select=userPrincipalName,displayName', { headers: { authorization: `Bearer ${t}` } }))
++        const m = me.ok ? await me.json() : {}
++        return { account: m.userPrincipalName || m.displayName || 'OneDrive' }
++      })
++      done.catch(() => {})
++      return { url, done, cancel: l.cancel }
++    },
++  }
++}
++
++module.exports = { create }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/backends/webdav.js b/desktop/shinkai/main/sync/backends/webdav.js
+--- a/desktop/shinkai/main/sync/backends/webdav.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/backends/webdav.js	2026-12-05 11:15:06.565287020 +0000
+@@ -0,0 +1,69 @@
++'use strict'
++// WebDAV (Nextcloud, ownCloud, a NAS...). Files live in <address>/DeepSync/. Plain http is only allowed for hosts on your own network.
++const { SyncError, authError, request, fail } = require('./http')
++
++const FOLDER = 'DeepSync'
++const isLocalHost = (h) => /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)/i.test(h) || !h.includes('.') || /\.(local|lan|home|internal)$/i.test(h)
++
++function create({ fetchImpl = fetch, getConfig, secrets }) {
++  const cfg = () => {
++    const c = getConfig() || {}
++    const password = secrets.get('webdav') || ''
++    if (!c.url || !c.user) throw authError('Enter the WebDAV address and user name')
++    const u = new URL(c.url)
++    if (u.protocol === 'http:' && !isLocalHost(u.hostname)) throw new SyncError('Plain http is only allowed for hosts on your own network; use https', 'HTTP')
++    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new SyncError('The address must start with https://', 'HTTP')
++    const base = c.url.replace(/\/+$/, '') + '/' + FOLDER
++    return { base, headers: { authorization: 'Basic ' + Buffer.from(`${c.user}:${password}`).toString('base64') } }
++  }
++  const enc = (name) => encodeURIComponent(name)
++
++  async function ensureFolder({ base, headers }) {
++    const res = await request(fetchImpl, base + '/', { method: 'PROPFIND', headers: { ...headers, depth: '0' } })
++    if (res.status === 404) {
++      const mk = await request(fetchImpl, base + '/', { method: 'MKCOL', headers })
++      if (!mk.ok && mk.status !== 405) await fail(mk, 'Creating the DeepSync folder')
++    } else if (res.status === 401 || res.status === 403) throw authError('The server refused this user name or password')
++    else if (!res.ok && res.status !== 207) await fail(res, 'Opening the DeepSync folder')
++  }
++
++  const session = async (fn) => {
++    const c = cfg()
++    await ensureFolder(c)
++    return fn({
++      async list() {
++        const res = await request(fetchImpl, c.base + '/', { method: 'PROPFIND', headers: { ...c.headers, depth: '1', 'content-type': 'application/xml' }, body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getlastmodified/><d:resourcetype/></d:prop></d:propfind>' })
++        if (!res.ok && res.status !== 207) await fail(res, 'Listing the sync folder')
++        return parseMultiStatus(await res.text())
++      },
++      async download(f) {
++        const res = await request(fetchImpl, `${c.base}/${enc(f.name)}`, { headers: c.headers })
++        if (!res.ok) await fail(res, 'Downloading ' + f.name)
++        return res.text()
++      },
++      async put(name, text) {
++        const res = await request(fetchImpl, `${c.base}/${enc(name)}`, { method: 'PUT', headers: { ...c.headers, 'content-type': 'application/json' }, body: text })
++        if (!res.ok) await fail(res, 'Uploading ' + name)
++      },
++    })
++  }
++  return { provider: 'webdav', session, check: () => session(async (s) => (await s.list(), true)), isLocalHost }
++}
++
++// Namespace prefixes differ between servers (d:, D:, none), so match them loosely.
++function parseMultiStatus(xml) {
++  const out = []
++  const blocks = xml.split(/<(?:[\w-]+:)?response[\s>]/i).slice(1)
++  for (const b of blocks) {
++    const href = /<(?:[\w-]+:)?href[^>]*>([^<]+)</i.exec(b)?.[1]
++    if (!href || /<(?:[\w-]+:)?collection\s*\/?>/i.test(b)) continue
++    let name
++    try { name = decodeURIComponent(href.replace(/&amp;/g, '&').split('/').filter(Boolean).pop() || '') } catch { continue }
++    const etag = /<(?:[\w-]+:)?getetag[^>]*>([^<]*)</i.exec(b)?.[1] || ''
++    const mod = /<(?:[\w-]+:)?getlastmodified[^>]*>([^<]*)</i.exec(b)?.[1] || ''
++    if (name) out.push({ id: name, name, checksum: (etag || mod).replace(/&quot;/g, '"') || null })
++  }
++  return out
++}
++
++module.exports = { create, parseMultiStatus, isLocalHost }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/canonical.js b/desktop/shinkai/main/sync/canonical.js
+--- a/desktop/shinkai/main/sync/canonical.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/canonical.js	2026-12-05 11:14:14.906723982 +0000
+@@ -0,0 +1,21 @@
++'use strict'
++// Deterministic, git-friendly JSON, the same idea as Yugen's CanonicalJson: keys sorted at every level, each record of a
++// top-level list on its own line and the records sorted. Equal data always gives identical bytes, and one changed record
++// touches one line, so GitHub can delta-compress the history of a replica.
++const stable = (v) => {
++  if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']'
++  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}'
++  return JSON.stringify(v === undefined ? null : v)
++}
++
++function encode(root) {
++  const keys = Object.keys(root).sort()
++  const parts = keys.map((k) => {
++    const v = root[k]
++    if (Array.isArray(v) && v.length) return JSON.stringify(k) + ':[\n' + v.map(stable).sort().join(',\n') + '\n]'
++    return JSON.stringify(k) + ':' + stable(v)
++  })
++  return '{\n' + parts.join(',\n') + '\n}\n'
++}
++
++module.exports = { encode, stable }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/engine.js b/desktop/shinkai/main/sync/engine.js
+--- a/desktop/shinkai/main/sync/engine.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/engine.js	2026-12-05 11:14:14.910250996 +0000
+@@ -0,0 +1,35 @@
++'use strict'
++// One sync run: download the other devices' replicas, merge them into the store, then publish this device's replica.
++// Each device writes only its own `replica_<device>.json`, so devices can never overwrite each other.
++const crypto = require('crypto')
++const { encode } = require('./canonical')
++const { buildReplica, parseReplica, applyRemotes } = require('./replica')
++
++const REPLICA = /^replica_[A-Za-z0-9_-]+\.json$/
++
++async function runSync({ store, backend }) {
++  const m = store.meta
++  return backend.session(async (s) => {
++    const files = await s.list()
++    const mine = `replica_${m.device}.json`
++    const others = files.filter((f) => REPLICA.test(f.name) && f.name !== mine)
++    const joining = !m.joined
++    const remotes = [], seen = {}, skipped = []
++    for (const f of others) {
++      if (!joining && f.checksum && m.cursors[f.name] === f.checksum) continue // unchanged since the last merge
++      try { remotes.push(parseReplica(await s.download(f))); seen[f.name] = f.checksum } catch (e) { skipped.push(`${f.name}: ${e.message}`) }
++    }
++    const pulled = applyRemotes(store, remotes, joining)
++    Object.assign(m.cursors, seen)
++    const text = encode(buildReplica(store))
++    const hash = crypto.createHash('sha1').update(text).digest('hex')
++    const exists = files.some((f) => f.name === mine)
++    let pushed = false
++    if (!exists || hash !== m.uploaded) { await s.put(mine, text); m.uploaded = hash; pushed = true }
++    m.joined = true
++    store._later('syncmeta', () => store.meta)
++    return { pulled, pushed, devices: others.length, skipped, at: Date.now() }
++  })
++}
++
++module.exports = { runSync }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/index.js b/desktop/shinkai/main/sync/index.js
+--- a/desktop/shinkai/main/sync/index.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/index.js	2026-12-05 11:15:32.053423709 +0000
+@@ -0,0 +1,129 @@
++'use strict'
++// Cloud sync service: one active provider at a time (GitHub, Dropbox, OneDrive or WebDAV), same rules as Yugen's sync.
++// Switching = sign out (forgets cursors and join state) -> sign in elsewhere -> the first sync merges everything.
++const { Secrets } = require('./secrets')
++const { runSync } = require('./engine')
++const { SyncError } = require('./backends/http')
++const webdav = require('./backends/webdav')
++const github = require('./backends/github')
++const dropbox = require('./backends/dropbox')
++const onedrive = require('./backends/onedrive')
++
++const PROVIDERS = ['github', 'dropbox', 'onedrive', 'webdav']
++
++function create({ store, fetchImpl = globalThis.fetch, openExternal, safeStorage, env = process.env, autoStart = true }) {
++  const secrets = new Secrets(store.dir, safeStorage)
++  const cfg = () => store.settings.sync
++  const ids = () => ({
++    github: cfg().github.clientId || env.DEEPSYNC_GITHUB_CLIENT_ID || '',
++    dropbox: cfg().dropbox.appKey || env.DEEPSYNC_DROPBOX_APP_KEY || '',
++    onedrive: cfg().onedrive.clientId || env.DEEPSYNC_ONEDRIVE_CLIENT_ID || '',
++  })
++  const backends = {
++    webdav: webdav.create({ fetchImpl, getConfig: () => cfg().webdav, secrets }),
++    github: github.create({ fetchImpl, secrets }),
++    dropbox: dropbox.create({ fetchImpl, secrets, getAppKey: () => ids().dropbox }),
++    onedrive: onedrive.create({ fetchImpl, secrets, getClientId: () => ids().onedrive }),
++  }
++  const state = { syncing: false, pending: null, error: '', needsSignIn: false }
++  let timer = null, first = null, cancelPending = null
++
++  const provider = () => (PROVIDERS.includes(cfg().provider) ? cfg().provider : '')
++  const flush = () => store._later('syncmeta', () => store.meta)
++
++  function finalize(p, account) {
++    const previous = provider()
++    if (previous && previous !== p) wipe(previous)
++    store.patchSettings({ sync: { provider: p } }, { remote: true })
++    store.meta.account = account || ''
++    store.meta.joined = false; store.meta.cursors = {}; store.meta.uploaded = ''
++    state.pending = null; state.error = ''; state.needsSignIn = false
++    flush(); store._later('settings', () => store.settings)
++    schedule()
++    syncNow().catch(() => {})
++  }
++  function wipe(p) {
++    secrets.del(p)
++    if (p === 'webdav') store.patchSettings({ sync: { webdav: { url: '', user: '' } } }, { remote: true })
++  }
++
++  async function syncNow() {
++    const p = provider()
++    if (!p) throw new SyncError('Choose where to sync first', 'HTTP')
++    if (state.syncing) return first
++    state.syncing = true; state.error = ''
++    first = (async () => {
++      try {
++        const r = await runSync({ store, backend: backends[p] })
++        store.meta.lastSync = { at: r.at, pulled: r.pulled, pushed: r.pushed, devices: r.devices, skipped: r.skipped }
++        state.needsSignIn = false
++        if (r.pulled) store.flush(); else flush()
++        return r
++      } catch (e) {
++        state.error = e.message
++        state.needsSignIn = e.code === 'AUTH'
++        throw e
++      } finally { state.syncing = false }
++    })()
++    return first
++  }
++
++  function schedule() {
++    clearInterval(timer); timer = null
++    if (!provider() || !cfg().auto || process.env.NODE_ENV === 'test') return
++    timer = setInterval(() => { if (!state.needsSignIn) syncNow().catch(() => {}) }, Math.max(5, Number(cfg().intervalMin) || 15) * 60000)
++    timer.unref?.()
++  }
++
++  async function begin(p, flow) {
++    cancelPending?.()
++    cancelPending = flow.cancel
++    state.pending = { provider: p, url: flow.url || flow.verificationUri, userCode: flow.userCode }
++    state.error = ''
++    try { await openExternal?.(state.pending.url) } catch {}
++    flow.done.then((r) => { cancelPending = null; finalize(p, r.account) }, (e) => { cancelPending = null; state.pending = null; state.error = e.message })
++    return { pending: state.pending }
++  }
++
++  const h = {
++    'sync:status': async () => ({
++      provider: provider(), account: store.meta.account || '', signedIn: !!provider() && !state.needsSignIn, needsSignIn: state.needsSignIn,
++      syncing: state.syncing, pending: state.pending, error: state.error, last: store.meta.lastSync || null,
++      device: store.meta.device, configured: { github: true, dropbox: !!ids().dropbox, onedrive: !!ids().onedrive, webdav: true },
++      githubDeviceFlow: !!ids().github,
++    }),
++    'sync:signIn': async ({ provider: p, url, user, password, token }) => {
++      if (!PROVIDERS.includes(p)) throw new Error('Unknown provider')
++      if (p === 'webdav') {
++        store.patchSettings({ sync: { webdav: { url: String(url || '').trim(), user: String(user || '').trim() } } }, { remote: true })
++        secrets.set('webdav', String(password || ''))
++        await backends.webdav.check()
++        finalize('webdav', `${String(user).trim()}@${new URL(url).hostname}`)
++        return { ok: true }
++      }
++      if (p === 'github') {
++        if (token) { const r = await backends.github.signInWithToken(String(token).trim()); finalize('github', r.account); return { ok: true } }
++        const flow = await backends.github.startDeviceFlow(ids().github)
++        return begin('github', { ...flow, url: flow.verificationUri, done: flow.done })
++      }
++      return begin(p, await backends[p].startSignIn())
++    },
++    'sync:cancel': async () => { cancelPending?.(); cancelPending = null; state.pending = null; return true },
++    'sync:signOut': async () => {
++      const p = provider()
++      if (p) wipe(p)
++      store.patchSettings({ sync: { provider: '' } }, { remote: true })
++      Object.assign(store.meta, { joined: false, cursors: {}, uploaded: '', account: '', lastSync: null })
++      state.needsSignIn = false; state.error = ''; state.pending = null
++      schedule(); flush(); store._later('settings', () => store.settings)
++      return true
++    },
++    'sync:now': async () => syncNow(),
++    'sync:reschedule': async () => (schedule(), true),
++  }
++
++  if (autoStart && provider()) { schedule(); const t = setTimeout(() => syncNow().catch(() => {}), 8000); t.unref?.() }
++  return { handlers: h, syncNow, shutdown: () => { clearInterval(timer); cancelPending?.() }, backends, secrets }
++}
++
++module.exports = { create, PROVIDERS }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/merger.js b/desktop/shinkai/main/sync/merger.js
+--- a/desktop/shinkai/main/sync/merger.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/merger.js	2026-12-05 11:14:14.908353881 +0000
+@@ -0,0 +1,39 @@
++'use strict'
++// Order-independent merge of one section (the same rules as Yugen's ReplicaMerger). Per key the highest version `v` wins;
++// ties resolve the same way on every device (a deletion first, then the larger content), so devices converge.
++// A device joining the cloud for the first time adopts the remote side of version-0 ties (state that predates change
++// tracking) instead of pushing its own defaults.
++const { stable } = require('./canonical')
++
++// local / remote records: [{ key, v, data }]; tombstones: [{ key, v }]. Returns what has to be written locally.
++function merge(local, localTombs, remotes, isJoining = false) {
++  const localByKey = new Map()
++  for (const t of localTombs) localByKey.set(t.key, { ...t, dead: true })
++  for (const r of local) localByKey.set(r.key, r)
++  const best = new Map(localByKey)
++  const beats = (c, cur, adoptUnknown) => {
++    if (c.v !== cur.v) return c.v > cur.v
++    if (stable(c) === stable(cur)) return false
++    if (adoptUnknown && c.v === 0) return true
++    if (!!c.dead !== !!cur.dead) return !!c.dead
++    return stable(c) > stable(cur)
++  }
++  const offer = (c) => {
++    const cur = best.get(c.key)
++    if (!cur || beats(c, cur, isJoining && cur === localByKey.get(c.key))) best.set(c.key, c)
++  }
++  for (const { records, tombstones } of remotes) {
++    for (const t of tombstones) offer({ ...t, dead: true })
++    for (const r of records) offer(r)
++  }
++  const upserts = [], deletes = []
++  for (const [key, w] of best) {
++    const cur = localByKey.get(key)
++    if (w === cur || (cur && stable(w) === stable(cur))) continue
++    if (w.dead) { if (cur && !cur.dead) deletes.push({ key, v: w.v }); else if (!cur) deletes.push({ key, v: w.v, onlyMark: true }) }
++    else upserts.push(w)
++  }
++  return { upserts, deletes }
++}
++
++module.exports = { merge }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/replica.js b/desktop/shinkai/main/sync/replica.js
+--- a/desktop/shinkai/main/sync/replica.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/replica.js	2026-12-05 11:14:14.909311748 +0000
+@@ -0,0 +1,93 @@
++'use strict'
++// Turns the Shinkai/Yomi store into a replica (what one device publishes) and applies merged remote changes back.
++// Desktop replicas use their own schema (`app: deepsync-desktop`): a desktop title is identified by its AniList id or local
++// key, an Android title by source + url, so the two never read each other's files (see docs/SYNC.md).
++const { SYNCED_SETTINGS } = require('../store')
++const { merge } = require('./merger')
++
++const SCHEMA = 1
++const APP = 'deepsync-desktop'
++const SECTIONS = ['favourites', 'categories', 'history', 'progress', 'links', 'settings', 'activity']
++const TOMB = { favourites: 'fav', history: 'hist', links: 'link', progress: 'prog' }
++
++const strip = (obj, drop) => { const o = JSON.parse(JSON.stringify(obj)); for (const k of drop) delete o[k]; return o }
++const syncedSetting = (settings, k) => { const d = SYNCED_SETTINGS[k]; return Array.isArray(d) ? strip(settings[k] || {}, d) : settings[k] }
++
++function sections(store) {
++  const m = store.meta
++  const out = {
++    favourites: Object.entries(store.favourites.items).map(([key, data]) => ({ key, v: data.at || 0, data })),
++    categories: [{ key: 'all', v: m.catV || 0, data: store.favourites.categories }],
++    history: Object.entries(store.history).map(([key, data]) => ({ key, v: data.at || 0, data })),
++    progress: Object.entries(store.progress).map(([key, data]) => ({ key, v: data.updatedAt || 0, data })),
++    links: Object.entries(store.links).map(([key, data]) => ({ key, v: m.linkV[key] || 0, data })),
++    settings: Object.keys(SYNCED_SETTINGS).filter((k) => store.settings[k] !== undefined).map((k) => ({ key: k, v: m.setV[k] || 0, data: syncedSetting(store.settings, k) })),
++    activity: store.activity.map((a) => ({ key: `${a.t}:${a.mode}`, v: a.t, data: a })),
++  }
++  const tombs = {}
++  for (const [sec, t] of Object.entries(TOMB)) tombs[sec] = Object.entries(m.tomb[t] || {}).map(([key, v]) => ({ key, v }))
++  return { records: out, tombs }
++}
++
++function buildReplica(store) {
++  const { records, tombs } = sections(store)
++  return {
++    schema: SCHEMA, app: APP, device: store.meta.device,
++    ...records,
++    tombstones: Object.entries(tombs).flatMap(([table, list]) => list.map((t) => ({ table, key: t.key, v: t.v }))),
++  }
++}
++
++function parseReplica(text) {
++  const r = JSON.parse(text)
++  if (r?.app !== APP) throw new Error('Not a Shinkai/Yomi replica')
++  if (r.schema > SCHEMA) throw new Error('A newer app version wrote this replica; update this app')
++  return r
++}
++
++// Merges the other devices' replicas into the store. Returns how many records changed locally.
++function applyRemotes(store, remoteReplicas, isJoining) {
++  const local = sections(store)
++  let changed = 0
++  const m = store.meta
++  for (const sec of SECTIONS) {
++    const remotes = remoteReplicas.map((r) => ({
++      records: (r[sec] || []).filter((x) => x && x.key != null),
++      tombstones: (r.tombstones || []).filter((t) => t.table === sec).map(({ key, v }) => ({ key, v })),
++    }))
++    const { upserts, deletes } = merge(local.records[sec], local.tombs[sec] || [], remotes, isJoining)
++    for (const u of upserts) { write(store, sec, u); changed++ }
++    for (const d of deletes) { remove(store, sec, d); if (!d.onlyMark) changed++ }
++  }
++  if (changed) {
++    store._later('favourites', () => store.favourites); store._later('history', () => store.history); store._later('progress', () => store.progress)
++    store._later('links', () => store.links); store._later('activity', () => store.activity); store._later('syncmeta', () => store.meta)
++    store._later('settings', () => store.settings)
++  }
++  return changed
++}
++
++function write(store, sec, { key, v, data }) {
++  const m = store.meta
++  const t = TOMB[sec]
++  if (t) delete m.tomb[t][key]
++  if (sec === 'favourites') store.favourites.items[key] = { ...data, at: v }
++  else if (sec === 'history') store.history[key] = { ...data, at: v }
++  else if (sec === 'progress') store.progress[key] = { ...data, updatedAt: v }
++  else if (sec === 'links') { store.links[key] = data; m.linkV[key] = v }
++  else if (sec === 'categories') { store.favourites.categories = data; m.catV = v }
++  else if (sec === 'settings') { if (SYNCED_SETTINGS[key]) { store.patchSettings({ [key]: data }, { remote: true }); m.setV[key] = v } }
++  else if (sec === 'activity') { if (!store.activity.some((a) => a.t === data.t && a.mode === data.mode)) { store.activity.push(data); store.activity.sort((a, b) => a.t - b.t) } }
++}
++
++function remove(store, sec, { key, v }) {
++  const t = TOMB[sec]
++  if (!t) return
++  store.meta.tomb[t][key] = v
++  if (sec === 'favourites') delete store.favourites.items[key]
++  else if (sec === 'history') delete store.history[key]
++  else if (sec === 'progress') delete store.progress[key]
++  else if (sec === 'links') { delete store.links[key]; delete store.meta.linkV[key] }
++}
++
++module.exports = { buildReplica, parseReplica, applyRemotes, SECTIONS, APP, SCHEMA }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/main/sync/secrets.js b/desktop/shinkai/main/sync/secrets.js
+--- a/desktop/shinkai/main/sync/secrets.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/main/sync/secrets.js	2026-12-05 11:14:14.911140846 +0000
+@@ -0,0 +1,34 @@
++'use strict'
++// Sync tokens and the WebDAV password. Encrypted with the OS keyring through Electron's safeStorage when it is available;
++// otherwise kept in a file only the user can read (mode 0600), which is as far as a desktop app without a keyring can go.
++const fs = require('fs')
++const path = require('path')
++
++class Secrets {
++  constructor(dir, safeStorage) {
++    this.file = path.join(dir, 'sync-secrets.json')
++    this.safe = safeStorage && safeStorage.isEncryptionAvailable?.() ? safeStorage : null
++    try { this.data = JSON.parse(fs.readFileSync(this.file, 'utf8')) } catch { this.data = {} }
++  }
++  get(name) {
++    const v = this.data[name]
++    if (!v) return null
++    try {
++      if (v.startsWith('enc:')) return this.safe ? JSON.parse(this.safe.decryptString(Buffer.from(v.slice(4), 'base64'))) : null
++      return JSON.parse(v.slice(4))
++    } catch { return null }
++  }
++  set(name, value) {
++    const json = JSON.stringify(value)
++    this.data[name] = this.safe ? 'enc:' + this.safe.encryptString(json).toString('base64') : 'raw:' + json
++    this._save()
++  }
++  del(name) { delete this.data[name]; this._save() }
++  _save() {
++    const tmp = this.file + '.tmp'
++    fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 })
++    fs.renameSync(tmp, this.file)
++  }
++}
++
++module.exports = { Secrets }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/renderer/js/app.js b/desktop/shinkai/renderer/js/app.js
+--- a/desktop/shinkai/renderer/js/app.js	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/shinkai/renderer/js/app.js	2026-12-05 11:19:12.870461142 +0000
+@@ -15,6 +15,7 @@
+ import { settings } from './views/settings.js'
+ import { extensions } from './views/extensions.js'
+ import { source } from './views/source.js'
++import { showOnboarding } from './onboarding.js'
+ 
+ route('/', home)
+ route('/schedule', schedule)
+@@ -86,4 +87,4 @@
+ window.addEventListener('ds:boot', async () => { await boot(); render() })
+ window.addEventListener('ds:user', () => badge())
+ 
+-boot().then(() => (location.hash ? render() : go('/'))).finally(() => dismissSplash())
++boot().then(() => (location.hash ? render() : go('/'))).finally(() => { dismissSplash(); if (!S.settings.onboarded && !S.settings.demo) setTimeout(showOnboarding, 400) })
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/renderer/js/onboarding.js b/desktop/shinkai/renderer/js/onboarding.js
+--- a/desktop/shinkai/renderer/js/onboarding.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/renderer/js/onboarding.js	2026-12-05 11:21:44.740461780 +0000
+@@ -0,0 +1,52 @@
++// First-run welcome flow: welcome → look → what you use → restore (cloud sync / Android backup) → done. Everything can be skipped.
++import { h, icon, S, api, saveSettings, toast, overlay, setMode } from './core.js'
++import { applyTheme } from './theme.js'
++import { THEMES } from './theme-data.js'
++import { providerList } from './sync-ui.js'
++
++const toB64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s) }
++
++export function showOnboarding() {
++  let step = 0, close
++  const finish = async () => { await saveSettings({ onboarded: true }); close?.(); window.dispatchEvent(new Event('ds:refresh')) }
++  const card = h('div', { class: 'sheet', style: { width: 'min(620px, 94vw)', maxHeight: '90vh', borderRadius: 28, padding: 0, overflow: 'hidden' } })
++  const scrim = h('div', { class: 'scrim center', style: { zIndex: 400 } }, card)
++  scrim.dataset.noEsc = '1'
++  const dots = () => h('div', { style: { display: 'flex', gap: 6, justifyContent: 'center', padding: '14px 0 4px' } }, STEPS.map((_, i) => h('i', { style: { width: i === step ? 22 : 8, height: 8, borderRadius: 8, background: i === step ? 'rgb(var(--accent))' : 'var(--line)', transition: 'width .2s' } })))
++  const nav = (next = true, nextLabel = 'Continue') => h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 10, padding: '14px 24px 22px' } },
++    step === 0 ? h('button', { class: 'btn ghost', onclick: finish }, 'Skip setup') : h('button', { class: 'btn ghost', onclick: () => (step--, draw()) }, 'Back'),
++    next && h('button', { class: 'btn primary', onclick: () => (step === STEPS.length - 1 ? finish() : (step++, draw())) }, nextLabel))
++  const page = (title, sub, ...body) => h('div', { style: { padding: '28px 28px 0', overflow: 'auto', maxHeight: '64vh' } }, h('h2', { style: { fontSize: 26, marginBottom: 6 } }, title), sub && h('p', { class: 'note', style: { marginBottom: 16 } }, sub), ...body)
++
++  const STEPS = [
++    () => [page('Welcome to ' + (document.title.split(' ')[0] || 'the app'), 'Anime, manga and light novels in one place, with tracker and cloud sync. A minute of setup, and you can skip any part of it.',
++      h('div', { style: { display: 'flex', justifyContent: 'center', padding: '10px 0 6px' } }, h('img', { src: 'assets/icon.png', width: 96, height: 96, style: { borderRadius: 24 }, alt: '' }))), nav(true, 'Get started')],
++    () => {
++      const grid = h('div', { class: 'theme-grid' })
++      const drawThemes = () => { const dk = document.documentElement.dataset.mode === 'dark'; grid.replaceChildren(...THEMES.map(([id, name, pd, pl, cd, cl]) => h('button', { class: 'tcard' + (S.settings.theme === id ? ' on' : ''), title: name, onclick: async () => { await saveSettings({ theme: id }); applyTheme(S.settings); drawThemes() } }, h('span', { class: 'tpv', style: { background: dk ? cd : cl } }, h('i', { style: { background: dk ? pd : pl } }), h('em', { style: { background: dk ? pd : pl } })), h('b', null, name)))) }
++      drawThemes()
++      const modes = h('div', { style: { display: 'flex', gap: 8, margin: '4px 0 18px' } }, ['dark', 'light', 'system'].map((m) => h('button', { class: 'btn' + ((S.settings.colorMode || 'dark') === m ? ' primary' : ''), onclick: async () => { await saveSettings({ colorMode: m }); applyTheme(S.settings); draw() } }, m[0].toUpperCase() + m.slice(1))))
++      return [page('Pick a look', 'The same colour themes as the Android app. You can change this any time in Settings → Appearance.', modes, grid), nav()]
++    },
++    () => {
++      const pick = (m, label, ic) => h('button', { class: 'btn' + (S.mode === m ? ' primary' : ''), style: { height: 64, flex: 1, flexDirection: 'column', gap: 4 }, onclick: async () => { await setMode(m); draw() } }, icon(ic, 22), label)
++      return [page('What do you read and watch?', 'Sets the mode Home opens in. Anime, manga and novels each have their own mode; switch any time with the round button in the corner.',
++        h('div', { style: { display: 'flex', gap: 10 } }, pick('anime', 'Anime', 'play'), pick('manga', 'Manga', 'book'), pick('novel', 'Novels', 'list'))), nav()]
++    },
++    () => {
++      const file = h('input', { type: 'file', accept: '.zip', class: 'hidden', onchange: async (e) => { try { const f = e.target.files[0]; if (!f) return; const r = await api('backup:importAndroid', { b64: toB64(await f.arrayBuffer()) }); toast(`Imported ${r.favourites ?? 0} favourites, ${r.history ?? 0} history entries` + (r.unmatched?.length ? ` (${r.unmatched.length} skipped: not linked to AniList)` : '')); window.dispatchEvent(new Event('ds:refresh')) } catch (err) { toast(err.message, true) } e.target.value = '' } })
++      const json = h('input', { type: 'file', accept: '.json', class: 'hidden', onchange: async (e) => { try { await api('backup:import', { data: JSON.parse(await e.target.files[0].text()) }); toast('Backup imported'); window.dispatchEvent(new Event('ds:refresh')) } catch (err) { toast(err.message, true) } e.target.value = '' } })
++      return [page('Bring your library with you', 'Restore from another computer through cloud sync, or from a backup file. Skip it if this is a fresh start.',
++        h('div', { class: 'h3', style: { marginTop: 0 } }, 'Cloud storage sync'),
++        providerList({ onConnected: () => { toast('Syncing your library…'); setTimeout(() => window.dispatchEvent(new Event('ds:refresh')), 2500) } }),
++        h('div', { class: 'h3' }, 'Local archive restore'),
++        h('div', { class: 's-row' }, h('div', null, h('b', null, 'Android backup'), h('div', { class: 'd' }, 'A .bk.zip from Yugen, Kototoro or Usagi. Titles tracked with AniList come across.')), h('button', { class: 'btn', onclick: () => file.click() }, 'Choose file')),
++        h('div', { class: 's-row' }, h('div', null, h('b', null, 'Shinkai / Yomi backup'), h('div', { class: 'd' }, 'A .json exported from Data & backup.')), h('button', { class: 'btn', onclick: () => json.click() }, 'Choose file')), file, json), nav(true, 'Continue')]
++    },
++    () => [page('You’re set', 'Add anime and manga sources under Extensions, and sign in to AniList under Settings → Trackers to keep progress in step. Cloud sync lives in Settings → Cloud sync.'), nav(true, 'Open the app')],
++  ]
++  function draw() { card.replaceChildren(dots(), ...STEPS[step]()) }
++  draw()
++  close = overlay(scrim)
++  return close
++}
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/renderer/js/sync-ui.js b/desktop/shinkai/renderer/js/sync-ui.js
+--- a/desktop/shinkai/renderer/js/sync-ui.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/renderer/js/sync-ui.js	2026-12-05 11:19:12.856132199 +0000
+@@ -0,0 +1,110 @@
++// Cloud sync UI, shared by Settings → Cloud sync and the first-run welcome flow.
++import { h, icon, S, api, saveSettings, switchEl, toast } from './core.js'
++
++export const SYNC_PROVIDERS = [
++  { id: 'github', name: 'GitHub', desc: 'A private repository, created for you. Easiest to set up.', tag: '' },
++  { id: 'dropbox', name: 'Dropbox', desc: 'Stored in the app’s own folder.', tag: '' },
++  { id: 'onedrive', name: 'OneDrive', desc: 'Personal Microsoft accounts.', tag: '' },
++  { id: 'webdav', name: 'WebDAV', desc: 'Nextcloud, ownCloud, a NAS.', tag: 'Self-hosted' },
++]
++const ago = (t) => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago` }
++const open = (url) => window.open(url)
++
++// Registration hints per provider: the public id each needs, where it is entered, and what to register.
++const SETUP = {
++  github: { key: 'clientId', label: 'GitHub OAuth client ID (optional)', note: 'Leave empty to sign in with a personal access token. A client ID (OAuth App with Device Flow enabled, scope repo) gives one-click sign-in.' },
++  dropbox: { key: 'appKey', label: 'Dropbox app key', note: 'Create an app with “App folder” access, permissions files.content.read/write and account_info.read, and register the redirect URI http://127.0.0.1:53682/callback.' },
++  onedrive: { key: 'clientId', label: 'Microsoft application (client) ID', note: 'Register an Entra app for personal accounts as a public client, redirect URI http://localhost (Mobile and desktop), permissions Files.ReadWrite.AppFolder, User.Read, offline_access.' },
++}
++
++// Rows with a Connect button each. `onConnected` runs once a provider finished signing in.
++export function providerList({ onConnected } = {}) {
++  const box = h('div', { class: 'sync-list', style: { display: 'grid', gap: 10 } })
++  let openId = null, timer = null
++  const stop = () => { clearInterval(timer); timer = null }
++  const watch = () => {
++    stop()
++    timer = setInterval(async () => {
++      if (!box.isConnected) return stop()
++      const st = await api('sync:status').catch(() => null)
++      if (!st) return
++      if (st.signedIn && st.provider) { stop(); toast('Connected to ' + st.provider); onConnected?.(st) }
++      else if (!st.pending) { stop(); if (st.error) toast(st.error, true); draw(st) }
++    }, 1500)
++  }
++  const form = (p, st) => {
++    const sc = SETUP[p.id], cfg = S.settings.sync?.[p.id] || {}
++    const field = (ph, v = '', type = 'text') => h('input', { class: 'input', placeholder: ph, value: v, type })
++    const wrap = h('div', { class: 'card', style: { display: 'grid', gap: 10, marginTop: 8 } })
++    const go = (fn) => async (e) => { const b = e.currentTarget; b.disabled = true; try { await fn() } catch (err) { toast(err.message, true) } finally { b.disabled = false } }
++    if (st.pending?.provider === p.id) {
++      wrap.append(
++        st.pending.userCode ? h('div', null, h('div', { class: 'note' }, 'Enter this code on GitHub:'), h('div', { style: { fontSize: 28, letterSpacing: 4, fontWeight: 700, margin: '6px 0' } }, st.pending.userCode)) : h('p', { class: 'note' }, 'Finish signing in in your browser. This window updates by itself.'),
++        h('div', { style: { display: 'flex', gap: 8 } }, h('button', { class: 'btn', onclick: () => open(st.pending.url) }, icon('external', 16), 'Open sign-in page'), h('button', { class: 'btn', onclick: async () => { await api('sync:cancel'); openId = null; draw() } }, 'Cancel')))
++      return wrap
++    }
++    if (p.id === 'webdav') {
++      const url = field('https://cloud.example.com/remote.php/dav/files/you', cfg.url), user = field('User name', cfg.user), pw = field('Password (Nextcloud: an app password)', '', 'password')
++      wrap.append(url, user, pw, h('p', { class: 'note' }, 'Files go in a DeepSync folder. Plain http is only accepted for hosts on your own network.'),
++        h('div', null, h('button', { class: 'btn primary', onclick: go(async () => { await api('sync:signIn', { provider: 'webdav', url: url.value, user: user.value, password: pw.value }); toast('Connected'); onConnected?.(await api('sync:status')) }) }, 'Connect')))
++      return wrap
++    }
++    const idField = sc && field(sc.label, cfg[sc.key] || '')
++    if (idField) wrap.append(idField, h('p', { class: 'note' }, sc.note))
++    const saveId = async () => { if (idField && idField.value.trim() !== (cfg[sc.key] || '')) await saveSettings({ sync: { [p.id]: { [sc.key]: idField.value.trim() } } }) }
++    if (p.id === 'github') {
++      const tok = field('Personal access token (repo scope)', '', 'password')
++      wrap.append(h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } }, h('button', { class: 'btn primary', onclick: go(async () => { await saveId(); const r = await api('sync:signIn', { provider: 'github' }); draw(await api('sync:status')); watch(); return r }) }, 'Sign in with GitHub')),
++        tok, h('div', null, h('button', { class: 'btn', onclick: go(async () => { await api('sync:signIn', { provider: 'github', token: tok.value }); toast('Connected'); onConnected?.(await api('sync:status')) }) }, 'Use token')),
++        h('p', { class: 'note' }, 'Create a token at github.com/settings/tokens (classic, scope repo). Sync only touches the private repo deepsync-sync.'))
++    } else wrap.append(h('div', null, h('button', { class: 'btn primary', onclick: go(async () => { await saveId(); await api('sync:signIn', { provider: p.id }); draw(await api('sync:status')); watch() }) }, 'Sign in in browser')))
++    return wrap
++  }
++  async function draw(st) {
++    st ||= await api('sync:status')
++    if (st.pending) openId = st.pending.provider
++    box.replaceChildren(...SYNC_PROVIDERS.map((p) => h('div', null,
++      h('div', { class: 's-row', style: { cursor: 'pointer' }, onclick: () => { openId = openId === p.id ? null : p.id; draw(st) } },
++        h('div', null, h('b', null, p.name, p.tag && h('span', { class: 'chip', style: { marginLeft: 8 } }, p.tag)), h('div', { class: 'd' }, p.desc)),
++        h('span', { class: 'btn sm' }, openId === p.id ? 'Close' : 'Connect')),
++      openId === p.id && form(p, st))))
++    if (st.pending) watch()
++  }
++  draw()
++  return box
++}
++
++export function syncPane() {
++  const box = h('div')
++  let timer = null
++  const draw = async () => {
++    const st = await api('sync:status')
++    const cfg = S.settings.sync || {}
++    box.replaceChildren()
++    if (!st.provider) {
++      box.append(h('p', { class: 'note', style: { marginBottom: 14 } }, 'Keep favourites, history, progress and settings the same on every computer. One service at a time. Your tracker accounts, library folders and Java/mpv paths stay on each device.'),
++        providerList({ onConnected: () => draw() }),
++        h('p', { class: 'note', style: { marginTop: 14 } }, 'Desktop devices sync with each other. The Android app keeps its own sync format; bring an Android library over with Data & backup → Import Android backup.'))
++      return
++    }
++    const name = SYNC_PROVIDERS.find((p) => p.id === st.provider)?.name || st.provider
++    const last = st.last
++    box.append(
++      h('div', { class: 'card', style: { display: 'flex', gap: 14, alignItems: 'center', justifyContent: 'space-between' } },
++        h('div', null, h('h3', { style: { fontSize: 18 } }, name), h('div', { class: 'note' }, st.account || 'Connected'),
++          h('div', { class: 'note', style: { marginTop: 6 } }, st.syncing ? 'Syncing…' : last ? `Last sync ${ago(last.at)}: ${last.pulled} change${last.pulled === 1 ? '' : 's'} received${last.pushed ? ', your changes sent' : ''}.` : 'Not synced yet.')),
++        h('div', { style: { display: 'flex', gap: 8 } },
++          h('button', { class: 'btn primary', disabled: st.syncing, onclick: async (e) => { e.currentTarget.disabled = true; try { const r = await api('sync:now'); toast(r.pulled ? `Synced, ${r.pulled} change${r.pulled === 1 ? '' : 's'} received` : 'Up to date'); if (r.pulled) window.dispatchEvent(new Event('ds:refresh')) } catch (err) { toast(err.message, true) } draw() } }, icon('sync', 16), 'Sync now'),
++          h('button', { class: 'btn danger', onclick: async () => { await api('sync:signOut'); draw() } }, 'Sign out'))),
++      st.error && h('div', { class: 'card', style: { marginTop: 10, borderColor: 'rgb(var(--danger))' } }, h('b', null, st.needsSignIn ? 'Sign in again to keep syncing' : 'Last sync failed'), h('div', { class: 'note' }, st.error),
++        st.needsSignIn && h('button', { class: 'btn', style: { marginTop: 8 }, onclick: async () => { await api('sync:signOut'); draw() } }, 'Choose provider again')),
++      h('div', { style: { height: 10 } }),
++      h('div', { class: 's-row' }, h('div', null, h('b', null, 'Sync automatically'), h('div', { class: 'd' }, 'In the background while the app is open')), switchEl(cfg.auto !== false, async (v) => { await saveSettings({ sync: { auto: v } }); await api('sync:reschedule') })),
++      h('div', { class: 's-row' }, h('div', null, h('b', null, 'Every'), h('div', { class: 'd' }, 'Minutes between background syncs')),
++        (() => { const s = h('select', { class: 'input', style: { width: 'auto', minWidth: 120 } }, [5, 15, 30, 60].map((m) => h('option', { value: m, selected: m === (cfg.intervalMin || 15) }, `${m} min`))); s.onchange = async () => { await saveSettings({ sync: { intervalMin: Number(s.value) } }); await api('sync:reschedule') }; return s })()),
++      h('p', { class: 'note', style: { marginTop: 10 } }, 'Each device writes only its own file and merges the others, newest change per item wins, deletions are remembered. Tokens are kept in the system keyring when there is one.'))
++    if (st.syncing) { clearTimeout(timer); timer = setTimeout(() => box.isConnected && draw(), 1500) }
++  }
++  draw()
++  return box
++}
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/renderer/js/views/settings.js b/desktop/shinkai/renderer/js/views/settings.js
+--- a/desktop/shinkai/renderer/js/views/settings.js	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/shinkai/renderer/js/views/settings.js	2026-12-05 11:19:12.870101083 +0000
+@@ -8,12 +8,13 @@
+ import { THEMES } from '../theme-data.js'
+ import { CAROUSELS } from './home.js'
+ import { mangaPrefs, novelPrefs, setGlobalManga, setGlobalNovel, NOVEL_THEMES } from '../reader-settings.js'
++import { syncPane } from '../sync-ui.js'
+ import { groupPreset, setGroupPreset, clearAllGroupPrefs, skipDuplicates, setSkipDuplicates } from '../prefs.js'
+ 
+ const PANES = [
+   ['appearance', 'Appearance', 'Theme, color mode, banner style', 'gear'], ['home', 'Home layout', 'Choose which rows appear', 'grid'], ['trackers', 'Trackers', 'AniList and other services', 'sync'],
+   ['chapters', 'Chapters', 'Official / unofficial scanlations', 'list'], ['reader', 'Readers', 'Manga and novel reader defaults', 'book'], ['library', 'Library', 'Anime, manga and novel folders', 'folder'], ['player', 'Player', 'Built-in player or mpv', 'play'], ['content', 'Content & privacy', 'Adult filter, incognito, demo mode', 'eyeoff'],
+-  ['data', 'Data & backup', 'Export, import, cache', 'download'], ['about', 'About', 'Version, licence, credits', 'info'],
++  ['sync', 'Cloud sync', 'GitHub, Dropbox, OneDrive, WebDAV', 'sync'], ['data', 'Data & backup', 'Export, import, cache', 'download'], ['about', 'About', 'Version, licence, credits', 'info'],
+ ]
+ const row = (title, desc, control) => h('div', { class: 's-row' }, h('div', null, h('b', null, title), desc && h('div', { class: 'd' }, desc)), control)
+ const sel = (value, opts, onChange) => {
+@@ -194,6 +195,7 @@
+       row('Incognito mode', 'Don’t save progress locally or sync it to trackers', switchEl(S.settings.incognito, async (v) => { await saveSettings({ incognito: v }); window.dispatchEvent(new Event('ds:route')) })),
+       row('Demo mode', 'Use built-in sample data instead of AniList (handy for trying the app offline)', switchEl(S.settings.demo, async (v) => { await saveSettings({ demo: v }); toast(v ? 'Demo mode on' : 'Demo mode off'); window.dispatchEvent(new Event('ds:boot')) }))]
+   },
++  sync() { return [syncPane()] },
+   data() {
+     const file = h('input', { type: 'file', accept: '.json', class: 'hidden', onchange: async (e) => { try { await api('backup:import', { data: JSON.parse(await e.target.files[0].text()) }); toast('Backup imported'); window.dispatchEvent(new Event('ds:boot')) } catch (er) { toast('Invalid backup file: ' + er.message, true) } } })
+     const toB64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s) }
+diff -ruN -x node_modules -x package-lock.json a/desktop/shinkai/test/sync.test.js b/desktop/shinkai/test/sync.test.js
+--- a/desktop/shinkai/test/sync.test.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/shinkai/test/sync.test.js	2026-12-05 11:19:34.776812437 +0000
+@@ -0,0 +1,236 @@
++'use strict'
++const test = require('node:test')
++const assert = require('node:assert/strict')
++const fs = require('fs')
++const os = require('os')
++const path = require('path')
++const http = require('http')
++const { Store } = require('../main/store')
++const { merge } = require('../main/sync/merger')
++const { encode } = require('../main/sync/canonical')
++const { runSync } = require('../main/sync/engine')
++const { Secrets } = require('../main/sync/secrets')
++const webdav = require('../main/sync/backends/webdav')
++const github = require('../main/sync/backends/github')
++const oauth = require('../main/sync/backends/oauth')
++
++const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'shinkai-sync-'))
++const device = () => new Store(tmp())
++// A shared "cloud" folder in memory.
++function memoryBackend(files = new Map()) {
++  return {
++    files,
++    session: async (fn) => fn({
++      list: async () => [...files].map(([name, text]) => ({ id: name, name, checksum: require('crypto').createHash('sha1').update(text).digest('hex') })),
++      download: async (f) => files.get(f.name),
++      put: async (name, text) => void files.set(name, text),
++    }),
++  }
++}
++const rec = (key, v, data = {}) => ({ key, v, data })
++
++test('merger: highest version wins, deletions are tombstones', () => {
++  const r = merge([rec('a', 1, 'old'), rec('b', 5, 'keep')], [], [{ records: [rec('a', 2, 'new'), rec('b', 3, 'older')], tombstones: [] }])
++  assert.deepEqual(r.upserts.map((x) => x.key), ['a'])
++  const d = merge([rec('a', 1)], [], [{ records: [], tombstones: [{ key: 'a', v: 9 }] }])
++  assert.deepEqual(d.deletes.map((x) => x.key), ['a'])
++  const kept = merge([rec('a', 10)], [], [{ records: [], tombstones: [{ key: 'a', v: 9 }] }])
++  assert.equal(kept.deletes.length, 0, 'a newer local record survives an older deletion')
++})
++
++test('merger: ties converge, a joining device adopts remote version-0 state', () => {
++  const x = [rec('k', 4, 'aaa')], y = [rec('k', 4, 'bbb')]
++  const onX = merge(x, [], [{ records: y, tombstones: [] }]), onY = merge(y, [], [{ records: x, tombstones: [] }])
++  assert.equal((onX.upserts[0] || x[0]).data, (onY.upserts[0] || y[0]).data, 'both devices pick the same winner')
++  assert.equal(merge([rec('s', 0, 'zdefault')], [], [{ records: [rec('s', 0, 'remote')], tombstones: [] }], false).upserts.length, 0)
++  assert.equal(merge([rec('s', 0, 'zdefault')], [], [{ records: [rec('s', 0, 'remote')], tombstones: [] }], true).upserts[0].data, 'remote')
++})
++
++test('canonical JSON: same data, same bytes; one record per line', () => {
++  const a = encode({ b: [{ k: 2, a: 1 }, { k: 1 }], a: 'x' }), b = encode({ a: 'x', b: [{ k: 1 }, { a: 1, k: 2 }] })
++  assert.equal(a, b)
++  assert.equal(a.split('\n').filter((l) => l.startsWith('{"')).length, 2)
++})
++
++test('two devices converge: favourites, history, progress, links, settings, deletions', async () => {
++  const cloud = memoryBackend()
++  const A = device(), B = device()
++  A.setFavourite({ key: 'anilist:anime:1', title: 'One' }, ['default'])
++  A.setFavourite({ key: 'anilist:anime:2', title: 'Two' }, ['default'])
++  A.addHistory({ key: 'anilist:anime:1', mode: 'anime', number: 3, label: 'Episode 3' })
++  A.setProgress('anilist:anime:1', { episode: 3 })
++  A.setLink('local:/x', 77)
++  A.patchSettings({ theme: 'sakura', player: { mpvPath: '/home/a/mpv', skipSeconds: 90 } })
++  await runSync({ store: A, backend: cloud })
++  const r = await runSync({ store: B, backend: cloud })
++  assert.ok(r.pulled > 0)
++  assert.deepEqual(Object.keys(B.favourites.items).sort(), ['anilist:anime:1', 'anilist:anime:2'])
++  assert.equal(B.history['anilist:anime:1'].number, 3)
++  assert.equal(B.progress['anilist:anime:1'].episode, 3)
++  assert.equal(B.links['local:/x'], 77)
++  assert.equal(B.settings.theme, 'sakura')
++  assert.equal(B.settings.player.skipSeconds, 90)
++  assert.notEqual(B.settings.player.mpvPath, '/home/a/mpv', 'machine-specific paths never travel')
++  // delete on B, it reaches A
++  B.setFavourite({ key: 'anilist:anime:2' }, [])
++  B.removeHistory('anilist:anime:1')
++  await runSync({ store: B, backend: cloud })
++  await runSync({ store: A, backend: cloud })
++  assert.deepEqual(Object.keys(A.favourites.items), ['anilist:anime:1'])
++  assert.equal(A.history['anilist:anime:1'], undefined)
++  // and it stays deleted when A syncs again (no resurrection)
++  await runSync({ store: A, backend: cloud }); await runSync({ store: B, backend: cloud })
++  assert.deepEqual(Object.keys(B.favourites.items), ['anilist:anime:1'])
++})
++
++test('a favourite re-added after a deletion comes back everywhere', async () => {
++  const cloud = memoryBackend(), A = device(), B = device()
++  A.setFavourite({ key: 'k1', title: 'T' }, ['default'])
++  await runSync({ store: A, backend: cloud }); await runSync({ store: B, backend: cloud })
++  B.setFavourite({ key: 'k1' }, []); await runSync({ store: B, backend: cloud }); await runSync({ store: A, backend: cloud })
++  assert.equal(A.favourites.items.k1, undefined)
++  await new Promise((r) => setTimeout(r, 5))
++  A.setFavourite({ key: 'k1', title: 'T' }, ['default']); await runSync({ store: A, backend: cloud }); await runSync({ store: B, backend: cloud })
++  assert.ok(B.favourites.items.k1)
++})
++
++test('newest progress wins and an unchanged cloud is not re-downloaded or re-uploaded', async () => {
++  const cloud = memoryBackend(), A = device(), B = device()
++  A.setProgress('k', { episode: 2 }); await runSync({ store: A, backend: cloud }); await runSync({ store: B, backend: cloud })
++  await new Promise((r) => setTimeout(r, 5))
++  B.setProgress('k', { episode: 5 }); await runSync({ store: B, backend: cloud }); await runSync({ store: A, backend: cloud })
++  assert.equal(A.progress.k.episode, 5)
++  let puts = 0
++  const spy = { session: (fn) => cloud.session((s) => fn({ ...s, put: async (...a) => (puts++, s.put(...a)) })) }
++  const r = await runSync({ store: A, backend: spy })
++  assert.equal(r.pushed, false); assert.equal(puts, 0)
++})
++
++test('a replica from something else is skipped, not fatal', async () => {
++  const cloud = memoryBackend(new Map([['replica_zzz.json', '{"schema":3,"device":"android"}\n']]))
++  const A = device(); A.setFavourite({ key: 'k' }, ['default'])
++  const r = await runSync({ store: A, backend: cloud })
++  assert.equal(r.skipped.length, 1); assert.ok(cloud.files.has(`replica_${A.meta.device}.json`))
++})
++
++async function davServer() {
++  const files = new Map(); const state = { folder: false }
++  const server = http.createServer((req, res) => {
++    const body = []; req.on('data', (c) => body.push(c)); req.on('end', () => {
++      if (req.headers.authorization !== 'Basic ' + Buffer.from('me:pw').toString('base64')) return res.writeHead(401).end()
++      const name = decodeURIComponent(req.url.split('/').filter(Boolean).pop() || '')
++      if (req.method === 'PROPFIND' && req.url.endsWith('/DeepSync/')) {
++        if (!state.folder) return res.writeHead(404).end()
++        const list = [...files].map(([n, t]) => `<d:response><d:href>/dav/DeepSync/${encodeURIComponent(n)}</d:href><d:propstat><d:prop><d:getetag>"${require('crypto').createHash('md5').update(t).digest('hex')}"</d:getetag><d:resourcetype/></d:prop></d:propstat></d:response>`).join('')
++        return res.writeHead(207, { 'content-type': 'application/xml' }).end(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/DeepSync/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>${list}</d:multistatus>`)
++      }
++      if (req.method === 'MKCOL') { state.folder = true; return res.writeHead(201).end() }
++      if (req.method === 'PUT') { files.set(name, Buffer.concat(body).toString()); return res.writeHead(201).end() }
++      if (req.method === 'GET') return files.has(name) ? res.writeHead(200).end(files.get(name)) : res.writeHead(404).end()
++      res.writeHead(405).end()
++    })
++  })
++  await new Promise((r) => server.listen(0, '127.0.0.1', r))
++  return { server, files, state, url: `http://127.0.0.1:${server.address().port}/dav` }
++}
++
++test('WebDAV backend against a real HTTP server (folder creation, PROPFIND, PUT, GET)', async () => {
++  const dav = await davServer()
++  try {
++    const secrets = new Secrets(tmp()); secrets.set('webdav', 'pw')
++    const cfg = { url: dav.url, user: 'me' }
++    const backend = webdav.create({ getConfig: () => cfg, secrets })
++    const A = device(), B = device()
++    A.setFavourite({ key: 'w1', title: 'W' }, ['default'])
++    await runSync({ store: A, backend }); assert.ok(dav.state.folder)
++    await runSync({ store: B, backend })
++    assert.ok(B.favourites.items.w1)
++    secrets.set('webdav', 'wrong')
++    await assert.rejects(() => runSync({ store: A, backend }), (e) => e.code === 'AUTH')
++  } finally { dav.server.close() }
++})
++
++test('API: sign in with WebDAV, sync, status, sign out, and a second device restores everything', async () => {
++  const { createApi } = require('../main/api')
++  const dav = await davServer()
++  const mk = () => { const store = device(); return { store, api: createApi({ store, zipUrl: () => '', autoSync: false, fetchImpl: async () => ({ ok: false, status: 500 }) }) } }
++  try {
++    const a = mk(), b = mk()
++    a.store.setFavourite({ key: 'anilist:manga:9', title: 'Nine' }, ['default'])
++    assert.equal((await a.api.call('sync:status')).value.provider, '')
++    const bad = await a.api.call('sync:signIn', { provider: 'webdav', url: dav.url, user: 'me', password: 'nope' })
++    assert.equal(bad.ok, false)
++    const ok = await a.api.call('sync:signIn', { provider: 'webdav', url: dav.url, user: 'me', password: 'pw' })
++    assert.equal(ok.ok, true, JSON.stringify(ok))
++    await a.api.handlers['sync:now']()
++    const st = (await a.api.call('sync:status')).value
++    assert.equal(st.provider, 'webdav'); assert.ok(st.last.pushed); assert.equal(st.signedIn, true)
++    assert.equal(JSON.stringify(a.store.settings).includes('"pw"'), false, 'the password never lands in settings')
++    assert.equal((await a.api.call('settings:get')).value.sync.webdav.user, 'me')
++    await b.api.call('sync:signIn', { provider: 'webdav', url: dav.url, user: 'me', password: 'pw' })
++    await b.api.handlers['sync:now']()
++    assert.ok(b.store.favourites.items['anilist:manga:9'])
++    await a.api.call('sync:signOut')
++    const out = (await a.api.call('sync:status')).value
++    assert.equal(out.provider, ''); assert.equal(a.api.cloud.secrets.get('webdav'), null)
++  } finally { dav.server.close() }
++})
++
++test('WebDAV refuses plain http to internet hosts', async () => {
++  const secrets = new Secrets(tmp())
++  const b = webdav.create({ getConfig: () => ({ url: 'http://example.com/dav', user: 'u' }), secrets })
++  await assert.rejects(() => b.check(), /Plain http/)
++  assert.ok(webdav.isLocalHost('192.168.1.5') && webdav.isLocalHost('nas.local') && webdav.isLocalHost('nas') && !webdav.isLocalHost('example.com'))
++})
++
++test('GitHub backend: creates a private repo, refuses a public one, handles sha conflicts', async () => {
++  const calls = []; let repoPublic = false, repoExists = false; const store = new Map(); let sha = 0
++  const json = (status, body) => ({ ok: status < 400, status, headers: new Map(), json: async () => body, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) })
++  const fetchImpl = async (url, o = {}) => {
++    const u = new URL(url); calls.push(`${o.method || 'GET'} ${u.pathname}`)
++    if (u.pathname === '/user' && !o.method) return json(200, { login: 'viktor' })
++    if (u.pathname === '/repos/viktor/deepsync-sync') return repoExists ? json(200, { private: !repoPublic }) : json(404, {})
++    if (u.pathname === '/user/repos') { repoExists = true; return json(201, {}) }
++    const m = /\/contents\/desktop(?:\/(.+))?$/.exec(u.pathname)
++    if (m && !m[1]) return store.size ? json(200, [...store].map(([name, v]) => ({ type: 'file', name, path: 'desktop/' + name, sha: v.sha }))) : json(404, {})
++    if (m && o.method === 'PUT') {
++      const name = decodeURIComponent(m[1]), body = JSON.parse(o.body), cur = store.get(name)
++      if (cur && body.sha !== cur.sha) return json(409, {})
++      const v = { sha: 's' + ++sha, text: Buffer.from(body.content, 'base64').toString() }; store.set(name, v)
++      return json(200, { content: { sha: v.sha } })
++    }
++    if (m) { const v = store.get(decodeURIComponent(m[1])); return v ? { ...json(200, { sha: v.sha }), text: async () => v.text } : json(404, {}) }
++    return json(500, {})
++  }
++  const secrets = new Secrets(tmp()); const gh = github.create({ fetchImpl, secrets })
++  await gh.signInWithToken('ghp_x')
++  assert.ok(repoExists, 'private repo created')
++  const A = device(), B = device()
++  A.setFavourite({ key: 'g1' }, ['default'])
++  await runSync({ store: A, backend: gh }); await runSync({ store: B, backend: gh })
++  assert.ok(B.favourites.items.g1)
++  B.setFavourite({ key: 'g2' }, ['default'])
++  await runSync({ store: B, backend: gh }); await runSync({ store: B, backend: gh }) // second put must send the sha it learned
++  await runSync({ store: A, backend: gh })
++  assert.ok(A.favourites.items.g2)
++  repoPublic = true
++  await assert.rejects(() => runSync({ store: A, backend: gh }), /public/)
++})
++
++test('OAuth loopback: rejects a wrong state, accepts the right one', async () => {
++  const l = await oauth.listen({})
++  const bad = await fetch(l.redirectUri + '?code=x&state=nope'); assert.equal(bad.status, 400)
++  await assert.rejects(l.done)
++  const l2 = await oauth.listen({})
++  const ok = await fetch(`${l2.redirectUri}?code=abc&state=${l2.state}`); assert.equal(ok.status, 200)
++  assert.equal(await l2.done, 'abc')
++  const { verifier, challenge } = oauth.pkce()
++  assert.equal(challenge, require('crypto').createHash('sha256').update(verifier).digest('base64url'))
++})
++
++test('secrets are stored with owner-only permissions and survive a restart', () => {
++  const d = tmp(); const s = new Secrets(d); s.set('dropbox', { refresh: 'r' })
++  assert.deepEqual(new Secrets(d).get('dropbox'), { refresh: 'r' })
++  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(d, 'sync-secrets.json')).mode & 0o077, 0)
++  s.del('dropbox'); assert.equal(new Secrets(d).get('dropbox'), null)
++})
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/README.md b/desktop/yomi/README.md
+--- a/desktop/yomi/README.md	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/yomi/README.md	2026-12-05 11:22:58.727697320 +0000
+@@ -155,7 +155,7 @@
+ ## Not in the desktop version (yet)
+ 
+ - LNReader plugins and novel extension sources (Aniyomi/Mihon extensions are supported, see below).
+-- MyAnimeList, MangaBaka, Kitsu, Shikimori, Discord presence, Google Drive sync, downloads.
++- MyAnimeList, MangaBaka, Kitsu, Shikimori, Discord presence, Google Drive sync (GitHub, Dropbox, OneDrive and WebDAV sync exist, see below), downloads.
+ - Novel progress is stored locally only (EPUB sections don't map to AniList chapters).
+ 
+ ## Status
+@@ -174,3 +174,7 @@
+ - **Preferences button** (above it): Incognito, Library filters (genre include / exclude), Metadata source, Home layout.
+ - The mode is **global**: Home, Discover, Search, My lists, Suggestions and Local library all follow it, and changing it on any of them (or opening a link for another mode) changes it everywhere.
+ - **Metadata** (preferences → Metadata source, or Settings → Appearance): choose AniList, MyAnimeList or MangaBaka (MangaBaka has no anime) to drive Home, Discover and Search; "Covers & info from tracker" decides whether a title opened from a source shows the tracker's page (matched by name, kind and BL / manhwa / manhua) or the source's; "Source catalogue" makes Home list what your installed sources offer. MyAnimeList and MangaBaka are fetched in the main process (`main/metadata.js`).
++
++## Cloud sync and first-run setup
++
++Settings > **Cloud sync** keeps favourites, history, progress, library links, stats and appearance settings the same on every desktop you use, through **GitHub, Dropbox, OneDrive or WebDAV** (one at a time, like Yugen). The first launch also shows a short welcome flow (look, mode, restore from cloud or a backup file) that can be skipped. Details, setup of each provider and the merge rules: [docs/SYNC.md](../../docs/SYNC.md#desktop-shinkai-and-yomi). Tests: `npm test` (`test/sync.test.js` runs the real WebDAV and GitHub code against local mock servers).
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/api.js b/desktop/yomi/main/api.js
+--- a/desktop/yomi/main/api.js	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/yomi/main/api.js	2026-12-05 11:21:57.514836703 +0000
+@@ -12,12 +12,14 @@
+ const mangadex = require('./sources/mangadex')
+ const extensionsManager = require('./extensions/manager')
+ const sysvolume = require('./sysvolume')
++const cloudSync = require('./sync')
+ 
+-function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl }) {
++function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl, openExternal, safeStorage, autoSync = true, syncFetch }) {
+   const al = createClient({ getToken: () => store.settings.trackers.anilist.token, cache: store.cache, fetchImpl })
+   const metadata = metadataLib.createMetadata({ fetchImpl, cache: store.cache, getHideAdult: () => store.settings.hideAdult, getClientId: () => store.settings.trackers.mal?.clientId })
+   const sources = { mangadex: mangadex.create({ fetchImpl, getHideAdult: () => store.settings.hideAdult }) }
+   const ext = extensionsManager.create({ dir: store.dir, store, fetchImpl, proxyUrl })
++  const cloud = cloudSync.create({ store, fetchImpl: syncFetch, openExternal, safeStorage, autoStart: autoSync })
+   const opened = new Set() // files the user explicitly picked; media protocol may serve them
+   let lastScan = null
+   const demoLists = {} // in-memory demo tracker lists so the tracking UI can be exercised offline
+@@ -302,8 +304,8 @@
+       store.addHistory(entry)
+       return true
+     },
+-    'history:remove': async ({ key }) => (delete store.history[key], store._later('history', () => store.history), true),
+-    'history:clear': async () => ((store.history = {}), store._later('history', () => store.history), true),
++    'history:remove': async ({ key }) => store.removeHistory(key),
++    'history:clear': async () => store.removeHistory(null),
+     'stats:get': async () => {
+       const day = (t) => new Date(t).toISOString().slice(0, 10)
+       const byDay = {}, byMode = { anime: 0, manga: 0, novel: 0 }
+@@ -314,6 +316,7 @@
+       const titles = Object.values(store.history)
+       return { byDay, byMode, total: store.activity.length, streak, titles: titles.length, favourites: Object.keys(store.favourites.items).length, top: titles.sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 5) }
+     },
++    ...cloud.handlers,
+     'backup:export': async () => ({ settings: store.publicSettings(), progress: store.progress, links: store.links, favourites: store.favourites, history: store.history, activity: store.activity, exportedAt: new Date().toISOString() }),
+     'backup:importAndroid': async ({ b64 }) => {
+       const { convertBuffer } = require('./android-backup')
+@@ -414,7 +417,7 @@
+     }
+   }
+ 
+-  return { call, isAllowed, allow: (p) => opened.add(p), handlers: h, ext, shutdown: () => ext.stopAll() }
++  return { call, isAllowed, allow: (p) => opened.add(p), handlers: h, ext, shutdown: () => (cloud.shutdown(), ext.stopAll()), cloud }
+ }
+ 
+ module.exports = { createApi }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/main.js b/desktop/yomi/main/main.js
+--- a/desktop/yomi/main/main.js	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/yomi/main/main.js	2026-12-05 11:22:03.074904301 +0000
+@@ -1,5 +1,5 @@
+ 'use strict'
+-const { app, BrowserWindow, ipcMain, protocol, dialog, shell, Menu } = require('electron')
++const { app, BrowserWindow, ipcMain, protocol, dialog, shell, Menu, safeStorage } = require('electron')
+ const path = require('path')
+ const fs = require('fs')
+ const { Readable } = require('stream')
+@@ -92,7 +92,7 @@
+ if (gotLock) app.whenReady().then(() => {
+   store = new Store(app.getPath('userData'))
+   api = createApi({
+-    store, zipUrl, proxyUrl: proxyUrlFor('deepsync://proxy/'), streamUrl: streamUrlFor('deepsync://stream/'),
++    store, safeStorage, openExternal: (u) => (/^https?:\/\//.test(u) ? shell.openExternal(u) : undefined), zipUrl, proxyUrl: proxyUrlFor('deepsync://proxy/'), streamUrl: streamUrlFor('deepsync://stream/'),
+     dialogs: {
+       folder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory'] })).filePaths[0],
+       file: async (kind) => {
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/store.js b/desktop/yomi/main/store.js
+--- a/desktop/yomi/main/store.js	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/yomi/main/store.js	2026-12-05 11:21:57.506420257 +0000
+@@ -2,6 +2,15 @@
+ // Small JSON-file store: settings, reading/watching progress, local-library links and an API cache.
+ const fs = require('fs')
+ const path = require('path')
++const crypto = require('crypto')
++
++// Settings that follow you between devices (cloud sync). Anything machine-specific (library folders, Java / mpv paths,
++// tracker tokens, window chrome) stays out. Nested objects list the keys that must NOT travel.
++const SYNCED_SETTINGS = {
++  theme: 1, colorMode: 1, amoled: 1, startupAnimation: 1, bannerStyle: 1, autoRotate: 1, titleLanguage: 1, hideAdult: 1, metadata: 1,
++  fromTracker: 1, catalogue: 1, catalogueSource: 1, homeFilters: 1, floatingButtons: 1, mode: 1, hiddenCarousels: 1,
++  player: ['mpvPath', 'volumeScope'], extensions: ['javaPath', 'bridgeJar', 'acceptedRisk'],
++}
+ 
+ const DEFAULTS = {
+   theme: 'sky', // one of the Android app's colour schemes (renderer/css/theme.css)
+@@ -32,6 +41,8 @@
+     mangabaka: { token: '' },
+   },
+   sources: { mangadex: true },
++  onboarded: false, // first-run welcome flow has been completed or skipped
++  sync: { provider: '', webdav: { url: '', user: '' }, github: { clientId: '' }, dropbox: { appKey: '' }, onedrive: { clientId: '' }, covers: true, auto: true, intervalMin: 15 }, // secrets live in sync-secrets.json, never here
+   extensions: { repos: [], javaPath: '', bridgeJar: '', acceptedRisk: false, autoLangs: ['en', 'all'] },
+   // Windows-only options (Settings > Windows). material: auto | mica | acrylic | tabbed | none
+   windows: { material: 'auto', systemAccent: false, closeToTray: false, minimizeToTray: false, startWithWindows: false, notifications: true, taskbarProgress: true, checkUpdates: true },
+@@ -92,6 +103,10 @@
+     this.favourites = this._read('favourites', { categories: [{ id: 'default', name: 'Favourites' }], items: {} })
+     this.history = this._read('history', {}) // key -> latest entry for that title
+     this.activity = this._read('activity', []) // [{ t, mode, n }] one row per chapter / episode finished (for Stats)
++    // Cloud-sync bookkeeping: this device's id, per-record versions where the data has none of its own, and deletion tombstones.
++    this.meta = { device: '', linkV: {}, catV: 0, setV: {}, tomb: { fav: {}, hist: {}, link: {}, prog: {} }, cursors: {}, uploaded: '', joined: false, ...this._read('syncmeta', {}) }
++    this.meta.tomb = { fav: {}, hist: {}, link: {}, prog: {}, ...this.meta.tomb }
++    if (!this.meta.device) { this.meta.device = crypto.randomBytes(5).toString('hex'); this._later('syncmeta', () => this.meta) }
+     this.cache = new TtlCache()
+     this.cache.load(this._read('cache', []))
+     this._cacheTimer = setInterval(() => this._flushCache(), 30000)
+@@ -127,11 +142,20 @@
+     }
+   }
+ 
+-  patchSettings(patch) {
++  patchSettings(patch, { remote = false } = {}) {
+     this.settings = merge(this.settings, patch)
+     this._later('settings', () => this.settings)
++    if (!remote) {
++      for (const k of Object.keys(patch || {})) if (SYNCED_SETTINGS[k]) this.meta.setV[k] = Date.now()
++      this._later('syncmeta', () => this.meta)
++    }
+     return this.settings
+   }
++  _tomb(table, key, on = true) {
++    if (on) this.meta.tomb[table][key] = Date.now()
++    else delete this.meta.tomb[table][key]
++    this._later('syncmeta', () => this.meta)
++  }
+   // Renderer-safe copy: tokens never leave the main process.
+   publicSettings() {
+     const s = JSON.parse(JSON.stringify(this.settings))
+@@ -144,20 +168,25 @@
+   setProgress(key, value) {
+     this.progress[key] = { ...(this.progress[key] || {}), ...value, updatedAt: Date.now() }
+     this._later('progress', () => this.progress)
++    if (this.meta.tomb.prog[key]) this._tomb('prog', key, false)
+   }
+   setLink(localKey, mediaId) {
+-    if (mediaId == null) delete this.links[localKey]
+-    else this.links[localKey] = mediaId
++    if (mediaId == null) { delete this.links[localKey]; this._tomb('link', localKey) }
++    else { this.links[localKey] = mediaId; this._tomb('link', localKey, false) }
++    this.meta.linkV[localKey] = Date.now()
+     this._later('links', () => this.links)
++    this._later('syncmeta', () => this.meta)
+   }
+   setFavourite(item, cats) {
+-    if (!cats || !cats.length) delete this.favourites.items[item.key]
+-    else this.favourites.items[item.key] = { ...(this.favourites.items[item.key] || {}), ...item, cats, at: Date.now() }
++    if (!cats || !cats.length) { delete this.favourites.items[item.key]; this._tomb('fav', item.key) }
++    else { this.favourites.items[item.key] = { ...(this.favourites.items[item.key] || {}), ...item, cats, at: Date.now() }; this._tomb('fav', item.key, false) }
+     this._later('favourites', () => this.favourites)
+   }
+   setCategories(categories) {
+     const ids = new Set(categories.map((c) => c.id))
+     this.favourites.categories = categories
++    this.meta.catV = Date.now()
++    this._later('syncmeta', () => this.meta)
+     for (const it of Object.values(this.favourites.items)) it.cats = it.cats.filter((c) => ids.has(c))
+     this._later('favourites', () => this.favourites)
+   }
+@@ -165,13 +194,21 @@
+     const prev = this.history[e.key]
+     const changed = !prev || prev.number !== e.number || prev.label !== e.label
+     this.history[e.key] = { ...(prev || {}), ...e, count: (prev?.count || 0) + (changed ? 1 : 0), at: Date.now() }
++    if (this.meta.tomb.hist[e.key]) this._tomb('hist', e.key, false)
+     if (changed) this.activity.push({ t: Date.now(), mode: e.mode, n: 1 })
+     if (this.activity.length > 20000) this.activity = this.activity.slice(-15000)
+     this._later('history', () => this.history)
+     this._later('activity', () => this.activity)
+   }
++  removeHistory(key) {
++    if (key == null) { for (const k of Object.keys(this.history)) this._tomb('hist', k); this.history = {} }
++    else { delete this.history[key]; this._tomb('hist', key) }
++    this._later('history', () => this.history)
++    return true
++  }
+   flush() {
+     for (const [name, getter] of [
++      ['syncmeta', () => this.meta],
+       ['favourites', () => this.favourites],
+       ['history', () => this.history],
+       ['activity', () => this.activity],
+@@ -187,4 +224,4 @@
+   }
+ }
+ 
+-module.exports = { Store, DEFAULTS, merge, TtlCache }
++module.exports = { Store, DEFAULTS, SYNCED_SETTINGS, merge, TtlCache }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/backends/dropbox.js b/desktop/yomi/main/sync/backends/dropbox.js
+--- a/desktop/yomi/main/sync/backends/dropbox.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/backends/dropbox.js	2026-12-05 11:21:44.742883423 +0000
+@@ -0,0 +1,76 @@
++'use strict'
++// Dropbox with an "App folder" app. OAuth 2 + PKCE, redirect http://127.0.0.1:53682/callback (register exactly that URI in the
++// app console). Refresh tokens are used, so you only sign in once.
++const { SyncError, authError, request, fail, form } = require('./http')
++const oauth = require('./oauth')
++
++const PORT = 53682
++const OAUTH_REDIRECT = `http://127.0.0.1:${PORT}/callback`
++
++function create({ fetchImpl = fetch, secrets, getAppKey }) {
++  const key = () => { const k = getAppKey(); if (!k) throw new SyncError('Add your Dropbox app key in Cloud sync settings first', 'HTTP'); return k }
++
++  async function token(body) {
++    const res = await request(fetchImpl, 'https://api.dropboxapi.com/oauth2/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form(body) })
++    if (res.status === 400 || res.status === 401) throw authError()
++    if (!res.ok) await fail(res, 'Dropbox sign-in')
++    return res.json()
++  }
++  async function access(force = false) {
++    const s = secrets.get('dropbox')
++    if (!s) throw authError()
++    if (!force && s.access && s.exp > Date.now() + 60000) return s.access
++    const j = await token({ grant_type: 'refresh_token', refresh_token: s.refresh, client_id: key() })
++    secrets.set('dropbox', { ...s, access: j.access_token, exp: Date.now() + j.expires_in * 1000 })
++    return j.access_token
++  }
++  // Runs fn(accessToken); one transparent refresh if Dropbox says the token is stale.
++  async function authed(fn) {
++    let res = await fn(await access())
++    if (res.status === 401) res = await fn(await access(true))
++    return res
++  }
++
++  const session = async (fn) => fn({
++    async list() {
++      const out = []
++      let res = await authed((t) => request(fetchImpl, 'https://api.dropboxapi.com/2/files/list_folder', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: JSON.stringify({ path: '', limit: 2000 }) }))
++      for (;;) {
++        if (!res.ok) await fail(res, 'Listing the sync folder')
++        const j = await res.json()
++        for (const e of j.entries) if (e['.tag'] === 'file') out.push({ id: e.id, name: e.name, checksum: e.content_hash })
++        if (!j.has_more) return out
++        res = await authed((t) => request(fetchImpl, 'https://api.dropboxapi.com/2/files/list_folder/continue', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: JSON.stringify({ cursor: j.cursor }) }))
++      }
++    },
++    async download(f) {
++      const res = await authed((t) => request(fetchImpl, 'https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'dropbox-api-arg': JSON.stringify({ path: '/' + f.name }) } }))
++      if (!res.ok) await fail(res, 'Downloading ' + f.name)
++      return res.text()
++    },
++    async put(name, text) {
++      const res = await authed((t) => request(fetchImpl, 'https://content.dropboxapi.com/2/files/upload', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/octet-stream', 'dropbox-api-arg': JSON.stringify({ path: '/' + name, mode: 'overwrite', mute: true }) }, body: text }))
++      if (!res.ok) await fail(res, 'Uploading ' + name)
++    },
++  })
++
++  return {
++    provider: 'dropbox', session,
++    async startSignIn() {
++      const clientId = key()
++      const { verifier, challenge } = oauth.pkce()
++      const l = await oauth.listen({ port: PORT })
++      const url = 'https://www.dropbox.com/oauth2/authorize?' + form({ client_id: clientId, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', token_access_type: 'offline', redirect_uri: l.redirectUri, state: l.state })
++      const done = l.done.then(async (code) => {
++        const j = await token({ grant_type: 'authorization_code', code, client_id: clientId, code_verifier: verifier, redirect_uri: l.redirectUri })
++        secrets.set('dropbox', { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000 })
++        const me = await authed((t) => request(fetchImpl, 'https://api.dropboxapi.com/2/users/get_current_account', { method: 'POST', headers: { authorization: `Bearer ${t}` } }))
++        return { account: me.ok ? (await me.json()).email : 'Dropbox' }
++      })
++      done.catch(() => {})
++      return { url, done, cancel: l.cancel }
++    },
++  }
++}
++
++module.exports = { create, OAUTH_REDIRECT }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/backends/github.js b/desktop/yomi/main/sync/backends/github.js
+--- a/desktop/yomi/main/sync/backends/github.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/backends/github.js	2026-12-05 11:21:44.742875098 +0000
+@@ -0,0 +1,102 @@
++'use strict'
++// GitHub: a private repository <you>/deepsync-sync, files in desktop/. Sign in with GitHub's device flow (needs an OAuth app's
++// public client id, Device Flow enabled, scope `repo`) or with a personal access token. The repo is created for you and the
++// app refuses to use it if it is public.
++const { SyncError, authError, request, fail, form } = require('./http')
++
++const REPO = 'deepsync-sync'
++const DIR = 'desktop'
++const API = 'https://api.github.com'
++
++function create({ fetchImpl = fetch, secrets }) {
++  const H = (token, extra) => ({ authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'Shinkai', ...extra })
++  const token = () => secrets.get('github')?.token || (() => { throw authError() })()
++  const shas = new Map() // name -> blob sha of the version we last saw
++
++  async function provision(t) {
++    const me = await request(fetchImpl, `${API}/user`, { headers: H(t) })
++    if (!me.ok) await fail(me, 'GitHub sign-in')
++    const { login } = await me.json()
++    const repo = await request(fetchImpl, `${API}/repos/${login}/${REPO}`, { headers: H(t) })
++    if (repo.status === 404) {
++      const mk = await request(fetchImpl, `${API}/user/repos`, { method: 'POST', headers: H(t), body: JSON.stringify({ name: REPO, private: true, auto_init: true, description: 'DeepSync sync data (private)' }) })
++      if (!mk.ok) await fail(mk, 'Creating the private sync repository')
++      return login
++    }
++    if (!repo.ok) await fail(repo, 'Opening the sync repository')
++    if ((await repo.json()).private !== true) throw new SyncError(`${login}/${REPO} is public. Make it private, or delete it so a private one can be created.`, 'HTTP')
++    return login
++  }
++
++  const session = async (fn) => {
++    const t = token()
++    const login = await provision(t)
++    const root = `${API}/repos/${login}/${REPO}/contents`
++    return fn({
++      async list() {
++        const res = await request(fetchImpl, `${root}/${DIR}`, { headers: H(t) })
++        if (res.status === 404) return []
++        if (!res.ok) await fail(res, 'Listing the sync folder')
++        const items = await res.json()
++        shas.clear()
++        return (Array.isArray(items) ? items : []).filter((i) => i.type === 'file').map((i) => (shas.set(i.name, i.sha), { id: i.path, name: i.name, checksum: i.sha }))
++      },
++      async download(f) {
++        const res = await request(fetchImpl, `${root}/${DIR}/${encodeURIComponent(f.name)}`, { headers: H(t, { accept: 'application/vnd.github.raw+json' }) })
++        if (!res.ok) await fail(res, 'Downloading ' + f.name)
++        return res.text()
++      },
++      async put(name, text) {
++        const body = (sha) => JSON.stringify({ message: `Sync ${name}`, content: Buffer.from(text, 'utf8').toString('base64'), ...(sha ? { sha } : {}) })
++        const url = `${root}/${DIR}/${encodeURIComponent(name)}`
++        let res = await request(fetchImpl, url, { method: 'PUT', headers: H(t), body: body(shas.get(name)) })
++        if (res.status === 409 || res.status === 422) { // the file changed or appeared since we listed it: learn its sha and retry once
++          const cur = await request(fetchImpl, url, { headers: H(t) })
++          const sha = cur.ok ? (await cur.json()).sha : undefined
++          res = await request(fetchImpl, url, { method: 'PUT', headers: H(t), body: body(sha) })
++        }
++        if (!res.ok) await fail(res, 'Uploading ' + name)
++        shas.set(name, (await res.json()).content?.sha)
++      },
++    })
++  }
++
++  return {
++    provider: 'github', session,
++    // Personal access token (classic: `repo`; fine-grained: Contents + Administration read/write on all repositories).
++    async signInWithToken(tok) {
++      const res = await request(fetchImpl, `${API}/user`, { headers: H(tok) })
++      if (!res.ok) await fail(res, 'GitHub sign-in')
++      const { login } = await res.json()
++      await provision(tok)
++      secrets.set('github', { token: tok, login })
++      return { account: login }
++    },
++    // Device flow: returns the code to show; `done` resolves with the account once the user approved it in the browser.
++    async startDeviceFlow(clientId) {
++      if (!clientId) throw new SyncError('Add a GitHub OAuth client id first (or use a personal access token)', 'HTTP')
++      const res = await request(fetchImpl, 'https://github.com/login/device/code', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: form({ client_id: clientId, scope: 'repo' }) })
++      if (!res.ok) await fail(res, 'Starting GitHub sign-in')
++      const d = await res.json()
++      if (d.error) throw new SyncError(d.error_description || d.error, 'HTTP')
++      let stopped = false
++      const done = (async () => {
++        let wait = (d.interval || 5) * 1000
++        const until = Date.now() + (d.expires_in || 900) * 1000
++        while (!stopped && Date.now() < until) {
++          await new Promise((r) => setTimeout(r, wait))
++          const r = await request(fetchImpl, 'https://github.com/login/oauth/access_token', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: form({ client_id: clientId, device_code: d.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }) })
++          const j = await r.json().catch(() => ({}))
++          if (j.access_token) return this.signInWithToken(j.access_token)
++          if (j.error === 'slow_down') wait += 5000
++          else if (j.error && j.error !== 'authorization_pending') throw new SyncError(j.error_description || j.error, 'HTTP')
++        }
++        throw new SyncError(stopped ? 'Cancelled' : 'The code expired; start again', 'HTTP')
++      })()
++      done.catch(() => {})
++      return { userCode: d.user_code, verificationUri: d.verification_uri, done, cancel: () => { stopped = true } }
++    },
++  }
++}
++
++module.exports = { create }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/backends/http.js b/desktop/yomi/main/sync/backends/http.js
+--- a/desktop/yomi/main/sync/backends/http.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/backends/http.js	2026-12-05 11:21:44.742845641 +0000
+@@ -0,0 +1,30 @@
++'use strict'
++// Shared HTTP helpers for the sync backends.
++class SyncError extends Error {
++  constructor(message, code, status) { super(message); this.code = code; this.status = status }
++}
++// code: AUTH (sign in again), RATE (try later), NET (offline), HTTP (anything else)
++const authError = (m = 'Sign in again to keep syncing') => new SyncError(m, 'AUTH', 401)
++
++async function request(fetchImpl, url, opts = {}, { retries = 2 } = {}) {
++  let res
++  for (let attempt = 0; ; attempt++) {
++    try { res = await fetchImpl(url, opts) } catch (e) { throw new SyncError('Network error: ' + (e.cause?.code || e.message), 'NET') }
++    if ((res.status === 429 || (res.status === 403 && res.headers.get('retry-after'))) && attempt < retries) {
++      const wait = Math.min(60, Number(res.headers.get('retry-after')) || 2 ** attempt * 2)
++      await new Promise((r) => setTimeout(r, wait * 1000))
++      continue
++    }
++    return res
++  }
++}
++async function fail(res, what) {
++  let body = ''
++  try { body = (await res.text()).slice(0, 300) } catch {}
++  if (res.status === 401) throw authError()
++  if (res.status === 429) throw new SyncError(`${what}: rate limited, try again in a minute`, 'RATE', 429)
++  throw new SyncError(`${what} failed (${res.status}) ${body}`.trim(), 'HTTP', res.status)
++}
++const form = (o) => new URLSearchParams(o).toString()
++
++module.exports = { SyncError, authError, request, fail, form }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/backends/oauth.js b/desktop/yomi/main/sync/backends/oauth.js
+--- a/desktop/yomi/main/sync/backends/oauth.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/backends/oauth.js	2026-12-05 11:21:44.742855878 +0000
+@@ -0,0 +1,34 @@
++'use strict'
++// OAuth 2.0 authorisation-code flow with PKCE for desktop apps: a one-shot HTTP server on 127.0.0.1 receives the redirect.
++// No client secret is needed or stored.
++const http = require('http')
++const crypto = require('crypto')
++
++const b64url = (b) => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
++const pkce = () => { const verifier = b64url(crypto.randomBytes(48)); return { verifier, challenge: b64url(crypto.createHash('sha256').update(verifier).digest()) } }
++
++const PAGE = (ok) => `<!doctype html><meta charset=utf-8><title>Shinkai</title><body style="font:16px system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h2>${ok ? 'Signed in' : 'Sign-in failed'}</h2><p>${ok ? 'You can close this tab and go back to the app.' : 'Go back to the app and try again.'}</p></div>`
++
++// Starts listening and returns { redirectUri, state, done } where `done` resolves with the authorisation code.
++function listen({ port = 0, path = '/callback', host = '127.0.0.1', redirectHost = host, timeoutMs = 5 * 60 * 1000 } = {}) {
++  const state = b64url(crypto.randomBytes(16))
++  return new Promise((resolve, reject) => {
++    let finish, fail
++    const done = new Promise((res, rej) => { finish = res; fail = rej })
++    done.catch(() => {})
++    const server = http.createServer((req, res) => {
++      const u = new URL(req.url, 'http://x')
++      if (u.pathname !== path) { res.writeHead(404).end(); return }
++      const ok = u.searchParams.get('state') === state && u.searchParams.get('code')
++      res.writeHead(ok ? 200 : 400, { 'content-type': 'text/html; charset=utf-8' }).end(PAGE(!!ok))
++      clearTimeout(timer); server.close()
++      ok ? finish(u.searchParams.get('code')) : fail(new Error(u.searchParams.get('error_description') || u.searchParams.get('error') || 'Sign-in was cancelled or the state did not match'))
++    })
++    const timer = setTimeout(() => { server.close(); fail(new Error('Sign-in timed out')) }, timeoutMs)
++    timer.unref?.()
++    server.once('error', (e) => reject(new Error(e.code === 'EADDRINUSE' ? `Port ${port} is already in use; close whatever uses it and try again` : e.message)))
++    server.listen(port, host, () => resolve({ redirectUri: `http://${redirectHost}:${server.address().port}${path}`, state, done, cancel: () => { clearTimeout(timer); server.close(); fail(new Error('Cancelled')) } }))
++  })
++}
++
++module.exports = { pkce, listen }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/backends/onedrive.js b/desktop/yomi/main/sync/backends/onedrive.js
+--- a/desktop/yomi/main/sync/backends/onedrive.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/backends/onedrive.js	2026-12-05 11:21:44.742890521 +0000
+@@ -0,0 +1,95 @@
++'use strict'
++// OneDrive (personal Microsoft accounts) through the app folder (Apps/<your app>). OAuth 2 + PKCE with a loopback redirect
++// (register `http://localhost` as a "Mobile and desktop" redirect URI; Microsoft accepts any port). Delegated permissions:
++// Files.ReadWrite.AppFolder, User.Read, offline_access. Microsoft rotates the refresh token on every refresh; the new one is always stored.
++const { SyncError, authError, request, fail, form } = require('./http')
++const oauth = require('./oauth')
++
++const AUTH = 'https://login.microsoftonline.com/consumers/oauth2/v2.0'
++const GRAPH = 'https://graph.microsoft.com/v1.0/me/drive/special/approot'
++const SCOPE = 'Files.ReadWrite.AppFolder User.Read offline_access'
++const SMALL = 4 * 1024 * 1024
++const CHUNK = 320 * 1024 * 10 // must be a multiple of 320 KiB
++
++function create({ fetchImpl = fetch, secrets, getClientId }) {
++  const cid = () => { const k = getClientId(); if (!k) throw new SyncError('Add your Microsoft application (client) id in Cloud sync settings first', 'HTTP'); return k }
++
++  async function token(body) {
++    const res = await request(fetchImpl, AUTH + '/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form(body) })
++    if (res.status === 400 || res.status === 401) throw authError()
++    if (!res.ok) await fail(res, 'Microsoft sign-in')
++    return res.json()
++  }
++  async function access(force = false) {
++    const s = secrets.get('onedrive')
++    if (!s) throw authError()
++    if (!force && s.access && s.exp > Date.now() + 60000) return s.access
++    const j = await token({ grant_type: 'refresh_token', refresh_token: s.refresh, client_id: cid(), scope: SCOPE })
++    secrets.set('onedrive', { ...s, access: j.access_token, refresh: j.refresh_token || s.refresh, exp: Date.now() + j.expires_in * 1000 })
++    return j.access_token
++  }
++  async function authed(fn) {
++    let res = await fn(await access())
++    if (res.status === 401) res = await fn(await access(true))
++    return res
++  }
++  const item = (name) => `${GRAPH}:/${encodeURIComponent(name)}:`
++
++  const session = async (fn) => fn({
++    async list() {
++      const out = []
++      let url = `${GRAPH}/children?$select=id,name,eTag,cTag,file&$top=200`
++      while (url) {
++        const res = await authed((t) => request(fetchImpl, url, { headers: { authorization: `Bearer ${t}` } }))
++        if (res.status === 404) return [] // the app folder is created on the first upload
++        if (!res.ok) await fail(res, 'Listing the sync folder')
++        const j = await res.json()
++        for (const e of j.value) if (e.file) out.push({ id: e.id, name: e.name, checksum: e.cTag || e.eTag })
++        url = j['@odata.nextLink']
++      }
++      return out
++    },
++    async download(f) {
++      const res = await authed((t) => request(fetchImpl, item(f.name) + '/content', { headers: { authorization: `Bearer ${t}` } }))
++      if (!res.ok) await fail(res, 'Downloading ' + f.name)
++      return res.text()
++    },
++    async put(name, text) {
++      const bytes = Buffer.from(text, 'utf8')
++      if (bytes.length <= SMALL) {
++        const res = await authed((t) => request(fetchImpl, item(name) + '/content', { method: 'PUT', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: bytes }))
++        if (!res.ok) await fail(res, 'Uploading ' + name)
++        return
++      }
++      const mk = await authed((t) => request(fetchImpl, item(name) + '/createUploadSession', { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'replace' } }) }))
++      if (!mk.ok) await fail(mk, 'Starting the upload of ' + name)
++      const { uploadUrl } = await mk.json()
++      for (let at = 0; at < bytes.length; at += CHUNK) { // the upload URL is pre-authorised: no bearer header
++        const part = bytes.subarray(at, Math.min(at + CHUNK, bytes.length))
++        const res = await request(fetchImpl, uploadUrl, { method: 'PUT', headers: { 'content-length': String(part.length), 'content-range': `bytes ${at}-${at + part.length - 1}/${bytes.length}` }, body: part })
++        if (!res.ok && res.status !== 202) await fail(res, 'Uploading ' + name)
++      }
++    },
++  })
++
++  return {
++    provider: 'onedrive', session,
++    async startSignIn() {
++      const clientId = cid()
++      const { verifier, challenge } = oauth.pkce()
++      const l = await oauth.listen({ host: 'localhost' })
++      const url = AUTH + '/authorize?' + form({ client_id: clientId, response_type: 'code', redirect_uri: l.redirectUri, response_mode: 'query', scope: SCOPE, state: l.state, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account' })
++      const done = l.done.then(async (code) => {
++        const j = await token({ grant_type: 'authorization_code', code, client_id: clientId, code_verifier: verifier, redirect_uri: l.redirectUri, scope: SCOPE })
++        secrets.set('onedrive', { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000 })
++        const me = await authed((t) => request(fetchImpl, 'https://graph.microsoft.com/v1.0/me?$select=userPrincipalName,displayName', { headers: { authorization: `Bearer ${t}` } }))
++        const m = me.ok ? await me.json() : {}
++        return { account: m.userPrincipalName || m.displayName || 'OneDrive' }
++      })
++      done.catch(() => {})
++      return { url, done, cancel: l.cancel }
++    },
++  }
++}
++
++module.exports = { create }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/backends/webdav.js b/desktop/yomi/main/sync/backends/webdav.js
+--- a/desktop/yomi/main/sync/backends/webdav.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/backends/webdav.js	2026-12-05 11:21:44.742866959 +0000
+@@ -0,0 +1,69 @@
++'use strict'
++// WebDAV (Nextcloud, ownCloud, a NAS...). Files live in <address>/DeepSync/. Plain http is only allowed for hosts on your own network.
++const { SyncError, authError, request, fail } = require('./http')
++
++const FOLDER = 'DeepSync'
++const isLocalHost = (h) => /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)/i.test(h) || !h.includes('.') || /\.(local|lan|home|internal)$/i.test(h)
++
++function create({ fetchImpl = fetch, getConfig, secrets }) {
++  const cfg = () => {
++    const c = getConfig() || {}
++    const password = secrets.get('webdav') || ''
++    if (!c.url || !c.user) throw authError('Enter the WebDAV address and user name')
++    const u = new URL(c.url)
++    if (u.protocol === 'http:' && !isLocalHost(u.hostname)) throw new SyncError('Plain http is only allowed for hosts on your own network; use https', 'HTTP')
++    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new SyncError('The address must start with https://', 'HTTP')
++    const base = c.url.replace(/\/+$/, '') + '/' + FOLDER
++    return { base, headers: { authorization: 'Basic ' + Buffer.from(`${c.user}:${password}`).toString('base64') } }
++  }
++  const enc = (name) => encodeURIComponent(name)
++
++  async function ensureFolder({ base, headers }) {
++    const res = await request(fetchImpl, base + '/', { method: 'PROPFIND', headers: { ...headers, depth: '0' } })
++    if (res.status === 404) {
++      const mk = await request(fetchImpl, base + '/', { method: 'MKCOL', headers })
++      if (!mk.ok && mk.status !== 405) await fail(mk, 'Creating the DeepSync folder')
++    } else if (res.status === 401 || res.status === 403) throw authError('The server refused this user name or password')
++    else if (!res.ok && res.status !== 207) await fail(res, 'Opening the DeepSync folder')
++  }
++
++  const session = async (fn) => {
++    const c = cfg()
++    await ensureFolder(c)
++    return fn({
++      async list() {
++        const res = await request(fetchImpl, c.base + '/', { method: 'PROPFIND', headers: { ...c.headers, depth: '1', 'content-type': 'application/xml' }, body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getlastmodified/><d:resourcetype/></d:prop></d:propfind>' })
++        if (!res.ok && res.status !== 207) await fail(res, 'Listing the sync folder')
++        return parseMultiStatus(await res.text())
++      },
++      async download(f) {
++        const res = await request(fetchImpl, `${c.base}/${enc(f.name)}`, { headers: c.headers })
++        if (!res.ok) await fail(res, 'Downloading ' + f.name)
++        return res.text()
++      },
++      async put(name, text) {
++        const res = await request(fetchImpl, `${c.base}/${enc(name)}`, { method: 'PUT', headers: { ...c.headers, 'content-type': 'application/json' }, body: text })
++        if (!res.ok) await fail(res, 'Uploading ' + name)
++      },
++    })
++  }
++  return { provider: 'webdav', session, check: () => session(async (s) => (await s.list(), true)), isLocalHost }
++}
++
++// Namespace prefixes differ between servers (d:, D:, none), so match them loosely.
++function parseMultiStatus(xml) {
++  const out = []
++  const blocks = xml.split(/<(?:[\w-]+:)?response[\s>]/i).slice(1)
++  for (const b of blocks) {
++    const href = /<(?:[\w-]+:)?href[^>]*>([^<]+)</i.exec(b)?.[1]
++    if (!href || /<(?:[\w-]+:)?collection\s*\/?>/i.test(b)) continue
++    let name
++    try { name = decodeURIComponent(href.replace(/&amp;/g, '&').split('/').filter(Boolean).pop() || '') } catch { continue }
++    const etag = /<(?:[\w-]+:)?getetag[^>]*>([^<]*)</i.exec(b)?.[1] || ''
++    const mod = /<(?:[\w-]+:)?getlastmodified[^>]*>([^<]*)</i.exec(b)?.[1] || ''
++    if (name) out.push({ id: name, name, checksum: (etag || mod).replace(/&quot;/g, '"') || null })
++  }
++  return out
++}
++
++module.exports = { create, parseMultiStatus, isLocalHost }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/canonical.js b/desktop/yomi/main/sync/canonical.js
+--- a/desktop/yomi/main/sync/canonical.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/canonical.js	2026-12-05 11:21:44.742898698 +0000
+@@ -0,0 +1,21 @@
++'use strict'
++// Deterministic, git-friendly JSON, the same idea as Yugen's CanonicalJson: keys sorted at every level, each record of a
++// top-level list on its own line and the records sorted. Equal data always gives identical bytes, and one changed record
++// touches one line, so GitHub can delta-compress the history of a replica.
++const stable = (v) => {
++  if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']'
++  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}'
++  return JSON.stringify(v === undefined ? null : v)
++}
++
++function encode(root) {
++  const keys = Object.keys(root).sort()
++  const parts = keys.map((k) => {
++    const v = root[k]
++    if (Array.isArray(v) && v.length) return JSON.stringify(k) + ':[\n' + v.map(stable).sort().join(',\n') + '\n]'
++    return JSON.stringify(k) + ':' + stable(v)
++  })
++  return '{\n' + parts.join(',\n') + '\n}\n'
++}
++
++module.exports = { encode, stable }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/engine.js b/desktop/yomi/main/sync/engine.js
+--- a/desktop/yomi/main/sync/engine.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/engine.js	2026-12-05 11:21:44.742919647 +0000
+@@ -0,0 +1,35 @@
++'use strict'
++// One sync run: download the other devices' replicas, merge them into the store, then publish this device's replica.
++// Each device writes only its own `replica_<device>.json`, so devices can never overwrite each other.
++const crypto = require('crypto')
++const { encode } = require('./canonical')
++const { buildReplica, parseReplica, applyRemotes } = require('./replica')
++
++const REPLICA = /^replica_[A-Za-z0-9_-]+\.json$/
++
++async function runSync({ store, backend }) {
++  const m = store.meta
++  return backend.session(async (s) => {
++    const files = await s.list()
++    const mine = `replica_${m.device}.json`
++    const others = files.filter((f) => REPLICA.test(f.name) && f.name !== mine)
++    const joining = !m.joined
++    const remotes = [], seen = {}, skipped = []
++    for (const f of others) {
++      if (!joining && f.checksum && m.cursors[f.name] === f.checksum) continue // unchanged since the last merge
++      try { remotes.push(parseReplica(await s.download(f))); seen[f.name] = f.checksum } catch (e) { skipped.push(`${f.name}: ${e.message}`) }
++    }
++    const pulled = applyRemotes(store, remotes, joining)
++    Object.assign(m.cursors, seen)
++    const text = encode(buildReplica(store))
++    const hash = crypto.createHash('sha1').update(text).digest('hex')
++    const exists = files.some((f) => f.name === mine)
++    let pushed = false
++    if (!exists || hash !== m.uploaded) { await s.put(mine, text); m.uploaded = hash; pushed = true }
++    m.joined = true
++    store._later('syncmeta', () => store.meta)
++    return { pulled, pushed, devices: others.length, skipped, at: Date.now() }
++  })
++}
++
++module.exports = { runSync }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/index.js b/desktop/yomi/main/sync/index.js
+--- a/desktop/yomi/main/sync/index.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/index.js	2026-12-05 11:21:44.742933312 +0000
+@@ -0,0 +1,129 @@
++'use strict'
++// Cloud sync service: one active provider at a time (GitHub, Dropbox, OneDrive or WebDAV), same rules as Yugen's sync.
++// Switching = sign out (forgets cursors and join state) -> sign in elsewhere -> the first sync merges everything.
++const { Secrets } = require('./secrets')
++const { runSync } = require('./engine')
++const { SyncError } = require('./backends/http')
++const webdav = require('./backends/webdav')
++const github = require('./backends/github')
++const dropbox = require('./backends/dropbox')
++const onedrive = require('./backends/onedrive')
++
++const PROVIDERS = ['github', 'dropbox', 'onedrive', 'webdav']
++
++function create({ store, fetchImpl = globalThis.fetch, openExternal, safeStorage, env = process.env, autoStart = true }) {
++  const secrets = new Secrets(store.dir, safeStorage)
++  const cfg = () => store.settings.sync
++  const ids = () => ({
++    github: cfg().github.clientId || env.DEEPSYNC_GITHUB_CLIENT_ID || '',
++    dropbox: cfg().dropbox.appKey || env.DEEPSYNC_DROPBOX_APP_KEY || '',
++    onedrive: cfg().onedrive.clientId || env.DEEPSYNC_ONEDRIVE_CLIENT_ID || '',
++  })
++  const backends = {
++    webdav: webdav.create({ fetchImpl, getConfig: () => cfg().webdav, secrets }),
++    github: github.create({ fetchImpl, secrets }),
++    dropbox: dropbox.create({ fetchImpl, secrets, getAppKey: () => ids().dropbox }),
++    onedrive: onedrive.create({ fetchImpl, secrets, getClientId: () => ids().onedrive }),
++  }
++  const state = { syncing: false, pending: null, error: '', needsSignIn: false }
++  let timer = null, first = null, cancelPending = null
++
++  const provider = () => (PROVIDERS.includes(cfg().provider) ? cfg().provider : '')
++  const flush = () => store._later('syncmeta', () => store.meta)
++
++  function finalize(p, account) {
++    const previous = provider()
++    if (previous && previous !== p) wipe(previous)
++    store.patchSettings({ sync: { provider: p } }, { remote: true })
++    store.meta.account = account || ''
++    store.meta.joined = false; store.meta.cursors = {}; store.meta.uploaded = ''
++    state.pending = null; state.error = ''; state.needsSignIn = false
++    flush(); store._later('settings', () => store.settings)
++    schedule()
++    syncNow().catch(() => {})
++  }
++  function wipe(p) {
++    secrets.del(p)
++    if (p === 'webdav') store.patchSettings({ sync: { webdav: { url: '', user: '' } } }, { remote: true })
++  }
++
++  async function syncNow() {
++    const p = provider()
++    if (!p) throw new SyncError('Choose where to sync first', 'HTTP')
++    if (state.syncing) return first
++    state.syncing = true; state.error = ''
++    first = (async () => {
++      try {
++        const r = await runSync({ store, backend: backends[p] })
++        store.meta.lastSync = { at: r.at, pulled: r.pulled, pushed: r.pushed, devices: r.devices, skipped: r.skipped }
++        state.needsSignIn = false
++        if (r.pulled) store.flush(); else flush()
++        return r
++      } catch (e) {
++        state.error = e.message
++        state.needsSignIn = e.code === 'AUTH'
++        throw e
++      } finally { state.syncing = false }
++    })()
++    return first
++  }
++
++  function schedule() {
++    clearInterval(timer); timer = null
++    if (!provider() || !cfg().auto || process.env.NODE_ENV === 'test') return
++    timer = setInterval(() => { if (!state.needsSignIn) syncNow().catch(() => {}) }, Math.max(5, Number(cfg().intervalMin) || 15) * 60000)
++    timer.unref?.()
++  }
++
++  async function begin(p, flow) {
++    cancelPending?.()
++    cancelPending = flow.cancel
++    state.pending = { provider: p, url: flow.url || flow.verificationUri, userCode: flow.userCode }
++    state.error = ''
++    try { await openExternal?.(state.pending.url) } catch {}
++    flow.done.then((r) => { cancelPending = null; finalize(p, r.account) }, (e) => { cancelPending = null; state.pending = null; state.error = e.message })
++    return { pending: state.pending }
++  }
++
++  const h = {
++    'sync:status': async () => ({
++      provider: provider(), account: store.meta.account || '', signedIn: !!provider() && !state.needsSignIn, needsSignIn: state.needsSignIn,
++      syncing: state.syncing, pending: state.pending, error: state.error, last: store.meta.lastSync || null,
++      device: store.meta.device, configured: { github: true, dropbox: !!ids().dropbox, onedrive: !!ids().onedrive, webdav: true },
++      githubDeviceFlow: !!ids().github,
++    }),
++    'sync:signIn': async ({ provider: p, url, user, password, token }) => {
++      if (!PROVIDERS.includes(p)) throw new Error('Unknown provider')
++      if (p === 'webdav') {
++        store.patchSettings({ sync: { webdav: { url: String(url || '').trim(), user: String(user || '').trim() } } }, { remote: true })
++        secrets.set('webdav', String(password || ''))
++        await backends.webdav.check()
++        finalize('webdav', `${String(user).trim()}@${new URL(url).hostname}`)
++        return { ok: true }
++      }
++      if (p === 'github') {
++        if (token) { const r = await backends.github.signInWithToken(String(token).trim()); finalize('github', r.account); return { ok: true } }
++        const flow = await backends.github.startDeviceFlow(ids().github)
++        return begin('github', { ...flow, url: flow.verificationUri, done: flow.done })
++      }
++      return begin(p, await backends[p].startSignIn())
++    },
++    'sync:cancel': async () => { cancelPending?.(); cancelPending = null; state.pending = null; return true },
++    'sync:signOut': async () => {
++      const p = provider()
++      if (p) wipe(p)
++      store.patchSettings({ sync: { provider: '' } }, { remote: true })
++      Object.assign(store.meta, { joined: false, cursors: {}, uploaded: '', account: '', lastSync: null })
++      state.needsSignIn = false; state.error = ''; state.pending = null
++      schedule(); flush(); store._later('settings', () => store.settings)
++      return true
++    },
++    'sync:now': async () => syncNow(),
++    'sync:reschedule': async () => (schedule(), true),
++  }
++
++  if (autoStart && provider()) { schedule(); const t = setTimeout(() => syncNow().catch(() => {}), 8000); t.unref?.() }
++  return { handlers: h, syncNow, shutdown: () => { clearInterval(timer); cancelPending?.() }, backends, secrets }
++}
++
++module.exports = { create, PROVIDERS }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/merger.js b/desktop/yomi/main/sync/merger.js
+--- a/desktop/yomi/main/sync/merger.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/merger.js	2026-12-05 11:21:44.742904454 +0000
+@@ -0,0 +1,39 @@
++'use strict'
++// Order-independent merge of one section (the same rules as Yugen's ReplicaMerger). Per key the highest version `v` wins;
++// ties resolve the same way on every device (a deletion first, then the larger content), so devices converge.
++// A device joining the cloud for the first time adopts the remote side of version-0 ties (state that predates change
++// tracking) instead of pushing its own defaults.
++const { stable } = require('./canonical')
++
++// local / remote records: [{ key, v, data }]; tombstones: [{ key, v }]. Returns what has to be written locally.
++function merge(local, localTombs, remotes, isJoining = false) {
++  const localByKey = new Map()
++  for (const t of localTombs) localByKey.set(t.key, { ...t, dead: true })
++  for (const r of local) localByKey.set(r.key, r)
++  const best = new Map(localByKey)
++  const beats = (c, cur, adoptUnknown) => {
++    if (c.v !== cur.v) return c.v > cur.v
++    if (stable(c) === stable(cur)) return false
++    if (adoptUnknown && c.v === 0) return true
++    if (!!c.dead !== !!cur.dead) return !!c.dead
++    return stable(c) > stable(cur)
++  }
++  const offer = (c) => {
++    const cur = best.get(c.key)
++    if (!cur || beats(c, cur, isJoining && cur === localByKey.get(c.key))) best.set(c.key, c)
++  }
++  for (const { records, tombstones } of remotes) {
++    for (const t of tombstones) offer({ ...t, dead: true })
++    for (const r of records) offer(r)
++  }
++  const upserts = [], deletes = []
++  for (const [key, w] of best) {
++    const cur = localByKey.get(key)
++    if (w === cur || (cur && stable(w) === stable(cur))) continue
++    if (w.dead) { if (cur && !cur.dead) deletes.push({ key, v: w.v }); else if (!cur) deletes.push({ key, v: w.v, onlyMark: true }) }
++    else upserts.push(w)
++  }
++  return { upserts, deletes }
++}
++
++module.exports = { merge }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/replica.js b/desktop/yomi/main/sync/replica.js
+--- a/desktop/yomi/main/sync/replica.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/replica.js	2026-12-05 11:21:44.742910736 +0000
+@@ -0,0 +1,93 @@
++'use strict'
++// Turns the Shinkai/Yomi store into a replica (what one device publishes) and applies merged remote changes back.
++// Desktop replicas use their own schema (`app: deepsync-desktop`): a desktop title is identified by its AniList id or local
++// key, an Android title by source + url, so the two never read each other's files (see docs/SYNC.md).
++const { SYNCED_SETTINGS } = require('../store')
++const { merge } = require('./merger')
++
++const SCHEMA = 1
++const APP = 'deepsync-desktop'
++const SECTIONS = ['favourites', 'categories', 'history', 'progress', 'links', 'settings', 'activity']
++const TOMB = { favourites: 'fav', history: 'hist', links: 'link', progress: 'prog' }
++
++const strip = (obj, drop) => { const o = JSON.parse(JSON.stringify(obj)); for (const k of drop) delete o[k]; return o }
++const syncedSetting = (settings, k) => { const d = SYNCED_SETTINGS[k]; return Array.isArray(d) ? strip(settings[k] || {}, d) : settings[k] }
++
++function sections(store) {
++  const m = store.meta
++  const out = {
++    favourites: Object.entries(store.favourites.items).map(([key, data]) => ({ key, v: data.at || 0, data })),
++    categories: [{ key: 'all', v: m.catV || 0, data: store.favourites.categories }],
++    history: Object.entries(store.history).map(([key, data]) => ({ key, v: data.at || 0, data })),
++    progress: Object.entries(store.progress).map(([key, data]) => ({ key, v: data.updatedAt || 0, data })),
++    links: Object.entries(store.links).map(([key, data]) => ({ key, v: m.linkV[key] || 0, data })),
++    settings: Object.keys(SYNCED_SETTINGS).filter((k) => store.settings[k] !== undefined).map((k) => ({ key: k, v: m.setV[k] || 0, data: syncedSetting(store.settings, k) })),
++    activity: store.activity.map((a) => ({ key: `${a.t}:${a.mode}`, v: a.t, data: a })),
++  }
++  const tombs = {}
++  for (const [sec, t] of Object.entries(TOMB)) tombs[sec] = Object.entries(m.tomb[t] || {}).map(([key, v]) => ({ key, v }))
++  return { records: out, tombs }
++}
++
++function buildReplica(store) {
++  const { records, tombs } = sections(store)
++  return {
++    schema: SCHEMA, app: APP, device: store.meta.device,
++    ...records,
++    tombstones: Object.entries(tombs).flatMap(([table, list]) => list.map((t) => ({ table, key: t.key, v: t.v }))),
++  }
++}
++
++function parseReplica(text) {
++  const r = JSON.parse(text)
++  if (r?.app !== APP) throw new Error('Not a Shinkai/Yomi replica')
++  if (r.schema > SCHEMA) throw new Error('A newer app version wrote this replica; update this app')
++  return r
++}
++
++// Merges the other devices' replicas into the store. Returns how many records changed locally.
++function applyRemotes(store, remoteReplicas, isJoining) {
++  const local = sections(store)
++  let changed = 0
++  const m = store.meta
++  for (const sec of SECTIONS) {
++    const remotes = remoteReplicas.map((r) => ({
++      records: (r[sec] || []).filter((x) => x && x.key != null),
++      tombstones: (r.tombstones || []).filter((t) => t.table === sec).map(({ key, v }) => ({ key, v })),
++    }))
++    const { upserts, deletes } = merge(local.records[sec], local.tombs[sec] || [], remotes, isJoining)
++    for (const u of upserts) { write(store, sec, u); changed++ }
++    for (const d of deletes) { remove(store, sec, d); if (!d.onlyMark) changed++ }
++  }
++  if (changed) {
++    store._later('favourites', () => store.favourites); store._later('history', () => store.history); store._later('progress', () => store.progress)
++    store._later('links', () => store.links); store._later('activity', () => store.activity); store._later('syncmeta', () => store.meta)
++    store._later('settings', () => store.settings)
++  }
++  return changed
++}
++
++function write(store, sec, { key, v, data }) {
++  const m = store.meta
++  const t = TOMB[sec]
++  if (t) delete m.tomb[t][key]
++  if (sec === 'favourites') store.favourites.items[key] = { ...data, at: v }
++  else if (sec === 'history') store.history[key] = { ...data, at: v }
++  else if (sec === 'progress') store.progress[key] = { ...data, updatedAt: v }
++  else if (sec === 'links') { store.links[key] = data; m.linkV[key] = v }
++  else if (sec === 'categories') { store.favourites.categories = data; m.catV = v }
++  else if (sec === 'settings') { if (SYNCED_SETTINGS[key]) { store.patchSettings({ [key]: data }, { remote: true }); m.setV[key] = v } }
++  else if (sec === 'activity') { if (!store.activity.some((a) => a.t === data.t && a.mode === data.mode)) { store.activity.push(data); store.activity.sort((a, b) => a.t - b.t) } }
++}
++
++function remove(store, sec, { key, v }) {
++  const t = TOMB[sec]
++  if (!t) return
++  store.meta.tomb[t][key] = v
++  if (sec === 'favourites') delete store.favourites.items[key]
++  else if (sec === 'history') delete store.history[key]
++  else if (sec === 'progress') delete store.progress[key]
++  else if (sec === 'links') { delete store.links[key]; delete store.meta.linkV[key] }
++}
++
++module.exports = { buildReplica, parseReplica, applyRemotes, SECTIONS, APP, SCHEMA }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/main/sync/secrets.js b/desktop/yomi/main/sync/secrets.js
+--- a/desktop/yomi/main/sync/secrets.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/main/sync/secrets.js	2026-12-05 11:21:44.742926140 +0000
+@@ -0,0 +1,34 @@
++'use strict'
++// Sync tokens and the WebDAV password. Encrypted with the OS keyring through Electron's safeStorage when it is available;
++// otherwise kept in a file only the user can read (mode 0600), which is as far as a desktop app without a keyring can go.
++const fs = require('fs')
++const path = require('path')
++
++class Secrets {
++  constructor(dir, safeStorage) {
++    this.file = path.join(dir, 'sync-secrets.json')
++    this.safe = safeStorage && safeStorage.isEncryptionAvailable?.() ? safeStorage : null
++    try { this.data = JSON.parse(fs.readFileSync(this.file, 'utf8')) } catch { this.data = {} }
++  }
++  get(name) {
++    const v = this.data[name]
++    if (!v) return null
++    try {
++      if (v.startsWith('enc:')) return this.safe ? JSON.parse(this.safe.decryptString(Buffer.from(v.slice(4), 'base64'))) : null
++      return JSON.parse(v.slice(4))
++    } catch { return null }
++  }
++  set(name, value) {
++    const json = JSON.stringify(value)
++    this.data[name] = this.safe ? 'enc:' + this.safe.encryptString(json).toString('base64') : 'raw:' + json
++    this._save()
++  }
++  del(name) { delete this.data[name]; this._save() }
++  _save() {
++    const tmp = this.file + '.tmp'
++    fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 })
++    fs.renameSync(tmp, this.file)
++  }
++}
++
++module.exports = { Secrets }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/renderer/js/app.js b/desktop/yomi/renderer/js/app.js
+--- a/desktop/yomi/renderer/js/app.js	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/yomi/renderer/js/app.js	2026-12-05 11:22:03.074633070 +0000
+@@ -16,6 +16,7 @@
+ import { settings } from './views/settings.js'
+ import { extensions } from './views/extensions.js'
+ import { source } from './views/source.js'
++import { showOnboarding } from './onboarding.js'
+ 
+ route('/', home)
+ route('/schedule', schedule)
+@@ -126,4 +127,4 @@
+ boot().then(() => {
+   location.hash ? render() : go('/')
+   if (WIN) winHandlers()
+-}).finally(() => dismissSplash())
++}).finally(() => { dismissSplash(); if (!S.settings.onboarded && !S.settings.demo) setTimeout(showOnboarding, 400) })
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/renderer/js/onboarding.js b/desktop/yomi/renderer/js/onboarding.js
+--- a/desktop/yomi/renderer/js/onboarding.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/renderer/js/onboarding.js	2026-12-05 11:21:44.743924874 +0000
+@@ -0,0 +1,52 @@
++// First-run welcome flow: welcome → look → what you use → restore (cloud sync / Android backup) → done. Everything can be skipped.
++import { h, icon, S, api, saveSettings, toast, overlay, setMode } from './core.js'
++import { applyTheme } from './theme.js'
++import { THEMES } from './theme-data.js'
++import { providerList } from './sync-ui.js'
++
++const toB64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s) }
++
++export function showOnboarding() {
++  let step = 0, close
++  const finish = async () => { await saveSettings({ onboarded: true }); close?.(); window.dispatchEvent(new Event('ds:refresh')) }
++  const card = h('div', { class: 'sheet', style: { width: 'min(620px, 94vw)', maxHeight: '90vh', borderRadius: 28, padding: 0, overflow: 'hidden' } })
++  const scrim = h('div', { class: 'scrim center', style: { zIndex: 400 } }, card)
++  scrim.dataset.noEsc = '1'
++  const dots = () => h('div', { style: { display: 'flex', gap: 6, justifyContent: 'center', padding: '14px 0 4px' } }, STEPS.map((_, i) => h('i', { style: { width: i === step ? 22 : 8, height: 8, borderRadius: 8, background: i === step ? 'rgb(var(--accent))' : 'var(--line)', transition: 'width .2s' } })))
++  const nav = (next = true, nextLabel = 'Continue') => h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 10, padding: '14px 24px 22px' } },
++    step === 0 ? h('button', { class: 'btn ghost', onclick: finish }, 'Skip setup') : h('button', { class: 'btn ghost', onclick: () => (step--, draw()) }, 'Back'),
++    next && h('button', { class: 'btn primary', onclick: () => (step === STEPS.length - 1 ? finish() : (step++, draw())) }, nextLabel))
++  const page = (title, sub, ...body) => h('div', { style: { padding: '28px 28px 0', overflow: 'auto', maxHeight: '64vh' } }, h('h2', { style: { fontSize: 26, marginBottom: 6 } }, title), sub && h('p', { class: 'note', style: { marginBottom: 16 } }, sub), ...body)
++
++  const STEPS = [
++    () => [page('Welcome to ' + (document.title.split(' ')[0] || 'the app'), 'Anime, manga and light novels in one place, with tracker and cloud sync. A minute of setup, and you can skip any part of it.',
++      h('div', { style: { display: 'flex', justifyContent: 'center', padding: '10px 0 6px' } }, h('img', { src: 'assets/icon.png', width: 96, height: 96, style: { borderRadius: 24 }, alt: '' }))), nav(true, 'Get started')],
++    () => {
++      const grid = h('div', { class: 'theme-grid' })
++      const drawThemes = () => { const dk = document.documentElement.dataset.mode === 'dark'; grid.replaceChildren(...THEMES.map(([id, name, pd, pl, cd, cl]) => h('button', { class: 'tcard' + (S.settings.theme === id ? ' on' : ''), title: name, onclick: async () => { await saveSettings({ theme: id }); applyTheme(S.settings); drawThemes() } }, h('span', { class: 'tpv', style: { background: dk ? cd : cl } }, h('i', { style: { background: dk ? pd : pl } }), h('em', { style: { background: dk ? pd : pl } })), h('b', null, name)))) }
++      drawThemes()
++      const modes = h('div', { style: { display: 'flex', gap: 8, margin: '4px 0 18px' } }, ['dark', 'light', 'system'].map((m) => h('button', { class: 'btn' + ((S.settings.colorMode || 'dark') === m ? ' primary' : ''), onclick: async () => { await saveSettings({ colorMode: m }); applyTheme(S.settings); draw() } }, m[0].toUpperCase() + m.slice(1))))
++      return [page('Pick a look', 'The same colour themes as the Android app. You can change this any time in Settings → Appearance.', modes, grid), nav()]
++    },
++    () => {
++      const pick = (m, label, ic) => h('button', { class: 'btn' + (S.mode === m ? ' primary' : ''), style: { height: 64, flex: 1, flexDirection: 'column', gap: 4 }, onclick: async () => { await setMode(m); draw() } }, icon(ic, 22), label)
++      return [page('What do you read and watch?', 'Sets the mode Home opens in. Anime, manga and novels each have their own mode; switch any time with the round button in the corner.',
++        h('div', { style: { display: 'flex', gap: 10 } }, pick('anime', 'Anime', 'play'), pick('manga', 'Manga', 'book'), pick('novel', 'Novels', 'list'))), nav()]
++    },
++    () => {
++      const file = h('input', { type: 'file', accept: '.zip', class: 'hidden', onchange: async (e) => { try { const f = e.target.files[0]; if (!f) return; const r = await api('backup:importAndroid', { b64: toB64(await f.arrayBuffer()) }); toast(`Imported ${r.favourites ?? 0} favourites, ${r.history ?? 0} history entries` + (r.unmatched?.length ? ` (${r.unmatched.length} skipped: not linked to AniList)` : '')); window.dispatchEvent(new Event('ds:refresh')) } catch (err) { toast(err.message, true) } e.target.value = '' } })
++      const json = h('input', { type: 'file', accept: '.json', class: 'hidden', onchange: async (e) => { try { await api('backup:import', { data: JSON.parse(await e.target.files[0].text()) }); toast('Backup imported'); window.dispatchEvent(new Event('ds:refresh')) } catch (err) { toast(err.message, true) } e.target.value = '' } })
++      return [page('Bring your library with you', 'Restore from another computer through cloud sync, or from a backup file. Skip it if this is a fresh start.',
++        h('div', { class: 'h3', style: { marginTop: 0 } }, 'Cloud storage sync'),
++        providerList({ onConnected: () => { toast('Syncing your library…'); setTimeout(() => window.dispatchEvent(new Event('ds:refresh')), 2500) } }),
++        h('div', { class: 'h3' }, 'Local archive restore'),
++        h('div', { class: 's-row' }, h('div', null, h('b', null, 'Android backup'), h('div', { class: 'd' }, 'A .bk.zip from Yugen, Kototoro or Usagi. Titles tracked with AniList come across.')), h('button', { class: 'btn', onclick: () => file.click() }, 'Choose file')),
++        h('div', { class: 's-row' }, h('div', null, h('b', null, 'Shinkai / Yomi backup'), h('div', { class: 'd' }, 'A .json exported from Data & backup.')), h('button', { class: 'btn', onclick: () => json.click() }, 'Choose file')), file, json), nav(true, 'Continue')]
++    },
++    () => [page('You’re set', 'Add anime and manga sources under Extensions, and sign in to AniList under Settings → Trackers to keep progress in step. Cloud sync lives in Settings → Cloud sync.'), nav(true, 'Open the app')],
++  ]
++  function draw() { card.replaceChildren(dots(), ...STEPS[step]()) }
++  draw()
++  close = overlay(scrim)
++  return close
++}
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/renderer/js/sync-ui.js b/desktop/yomi/renderer/js/sync-ui.js
+--- a/desktop/yomi/renderer/js/sync-ui.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/renderer/js/sync-ui.js	2026-12-05 11:21:44.743900534 +0000
+@@ -0,0 +1,110 @@
++// Cloud sync UI, shared by Settings → Cloud sync and the first-run welcome flow.
++import { h, icon, S, api, saveSettings, switchEl, toast } from './core.js'
++
++export const SYNC_PROVIDERS = [
++  { id: 'github', name: 'GitHub', desc: 'A private repository, created for you. Easiest to set up.', tag: '' },
++  { id: 'dropbox', name: 'Dropbox', desc: 'Stored in the app’s own folder.', tag: '' },
++  { id: 'onedrive', name: 'OneDrive', desc: 'Personal Microsoft accounts.', tag: '' },
++  { id: 'webdav', name: 'WebDAV', desc: 'Nextcloud, ownCloud, a NAS.', tag: 'Self-hosted' },
++]
++const ago = (t) => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago` }
++const open = (url) => window.open(url)
++
++// Registration hints per provider: the public id each needs, where it is entered, and what to register.
++const SETUP = {
++  github: { key: 'clientId', label: 'GitHub OAuth client ID (optional)', note: 'Leave empty to sign in with a personal access token. A client ID (OAuth App with Device Flow enabled, scope repo) gives one-click sign-in.' },
++  dropbox: { key: 'appKey', label: 'Dropbox app key', note: 'Create an app with “App folder” access, permissions files.content.read/write and account_info.read, and register the redirect URI http://127.0.0.1:53682/callback.' },
++  onedrive: { key: 'clientId', label: 'Microsoft application (client) ID', note: 'Register an Entra app for personal accounts as a public client, redirect URI http://localhost (Mobile and desktop), permissions Files.ReadWrite.AppFolder, User.Read, offline_access.' },
++}
++
++// Rows with a Connect button each. `onConnected` runs once a provider finished signing in.
++export function providerList({ onConnected } = {}) {
++  const box = h('div', { class: 'sync-list', style: { display: 'grid', gap: 10 } })
++  let openId = null, timer = null
++  const stop = () => { clearInterval(timer); timer = null }
++  const watch = () => {
++    stop()
++    timer = setInterval(async () => {
++      if (!box.isConnected) return stop()
++      const st = await api('sync:status').catch(() => null)
++      if (!st) return
++      if (st.signedIn && st.provider) { stop(); toast('Connected to ' + st.provider); onConnected?.(st) }
++      else if (!st.pending) { stop(); if (st.error) toast(st.error, true); draw(st) }
++    }, 1500)
++  }
++  const form = (p, st) => {
++    const sc = SETUP[p.id], cfg = S.settings.sync?.[p.id] || {}
++    const field = (ph, v = '', type = 'text') => h('input', { class: 'input', placeholder: ph, value: v, type })
++    const wrap = h('div', { class: 'card', style: { display: 'grid', gap: 10, marginTop: 8 } })
++    const go = (fn) => async (e) => { const b = e.currentTarget; b.disabled = true; try { await fn() } catch (err) { toast(err.message, true) } finally { b.disabled = false } }
++    if (st.pending?.provider === p.id) {
++      wrap.append(
++        st.pending.userCode ? h('div', null, h('div', { class: 'note' }, 'Enter this code on GitHub:'), h('div', { style: { fontSize: 28, letterSpacing: 4, fontWeight: 700, margin: '6px 0' } }, st.pending.userCode)) : h('p', { class: 'note' }, 'Finish signing in in your browser. This window updates by itself.'),
++        h('div', { style: { display: 'flex', gap: 8 } }, h('button', { class: 'btn', onclick: () => open(st.pending.url) }, icon('external', 16), 'Open sign-in page'), h('button', { class: 'btn', onclick: async () => { await api('sync:cancel'); openId = null; draw() } }, 'Cancel')))
++      return wrap
++    }
++    if (p.id === 'webdav') {
++      const url = field('https://cloud.example.com/remote.php/dav/files/you', cfg.url), user = field('User name', cfg.user), pw = field('Password (Nextcloud: an app password)', '', 'password')
++      wrap.append(url, user, pw, h('p', { class: 'note' }, 'Files go in a DeepSync folder. Plain http is only accepted for hosts on your own network.'),
++        h('div', null, h('button', { class: 'btn primary', onclick: go(async () => { await api('sync:signIn', { provider: 'webdav', url: url.value, user: user.value, password: pw.value }); toast('Connected'); onConnected?.(await api('sync:status')) }) }, 'Connect')))
++      return wrap
++    }
++    const idField = sc && field(sc.label, cfg[sc.key] || '')
++    if (idField) wrap.append(idField, h('p', { class: 'note' }, sc.note))
++    const saveId = async () => { if (idField && idField.value.trim() !== (cfg[sc.key] || '')) await saveSettings({ sync: { [p.id]: { [sc.key]: idField.value.trim() } } }) }
++    if (p.id === 'github') {
++      const tok = field('Personal access token (repo scope)', '', 'password')
++      wrap.append(h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } }, h('button', { class: 'btn primary', onclick: go(async () => { await saveId(); const r = await api('sync:signIn', { provider: 'github' }); draw(await api('sync:status')); watch(); return r }) }, 'Sign in with GitHub')),
++        tok, h('div', null, h('button', { class: 'btn', onclick: go(async () => { await api('sync:signIn', { provider: 'github', token: tok.value }); toast('Connected'); onConnected?.(await api('sync:status')) }) }, 'Use token')),
++        h('p', { class: 'note' }, 'Create a token at github.com/settings/tokens (classic, scope repo). Sync only touches the private repo deepsync-sync.'))
++    } else wrap.append(h('div', null, h('button', { class: 'btn primary', onclick: go(async () => { await saveId(); await api('sync:signIn', { provider: p.id }); draw(await api('sync:status')); watch() }) }, 'Sign in in browser')))
++    return wrap
++  }
++  async function draw(st) {
++    st ||= await api('sync:status')
++    if (st.pending) openId = st.pending.provider
++    box.replaceChildren(...SYNC_PROVIDERS.map((p) => h('div', null,
++      h('div', { class: 's-row', style: { cursor: 'pointer' }, onclick: () => { openId = openId === p.id ? null : p.id; draw(st) } },
++        h('div', null, h('b', null, p.name, p.tag && h('span', { class: 'chip', style: { marginLeft: 8 } }, p.tag)), h('div', { class: 'd' }, p.desc)),
++        h('span', { class: 'btn sm' }, openId === p.id ? 'Close' : 'Connect')),
++      openId === p.id && form(p, st))))
++    if (st.pending) watch()
++  }
++  draw()
++  return box
++}
++
++export function syncPane() {
++  const box = h('div')
++  let timer = null
++  const draw = async () => {
++    const st = await api('sync:status')
++    const cfg = S.settings.sync || {}
++    box.replaceChildren()
++    if (!st.provider) {
++      box.append(h('p', { class: 'note', style: { marginBottom: 14 } }, 'Keep favourites, history, progress and settings the same on every computer. One service at a time. Your tracker accounts, library folders and Java/mpv paths stay on each device.'),
++        providerList({ onConnected: () => draw() }),
++        h('p', { class: 'note', style: { marginTop: 14 } }, 'Desktop devices sync with each other. The Android app keeps its own sync format; bring an Android library over with Data & backup → Import Android backup.'))
++      return
++    }
++    const name = SYNC_PROVIDERS.find((p) => p.id === st.provider)?.name || st.provider
++    const last = st.last
++    box.append(
++      h('div', { class: 'card', style: { display: 'flex', gap: 14, alignItems: 'center', justifyContent: 'space-between' } },
++        h('div', null, h('h3', { style: { fontSize: 18 } }, name), h('div', { class: 'note' }, st.account || 'Connected'),
++          h('div', { class: 'note', style: { marginTop: 6 } }, st.syncing ? 'Syncing…' : last ? `Last sync ${ago(last.at)}: ${last.pulled} change${last.pulled === 1 ? '' : 's'} received${last.pushed ? ', your changes sent' : ''}.` : 'Not synced yet.')),
++        h('div', { style: { display: 'flex', gap: 8 } },
++          h('button', { class: 'btn primary', disabled: st.syncing, onclick: async (e) => { e.currentTarget.disabled = true; try { const r = await api('sync:now'); toast(r.pulled ? `Synced, ${r.pulled} change${r.pulled === 1 ? '' : 's'} received` : 'Up to date'); if (r.pulled) window.dispatchEvent(new Event('ds:refresh')) } catch (err) { toast(err.message, true) } draw() } }, icon('sync', 16), 'Sync now'),
++          h('button', { class: 'btn danger', onclick: async () => { await api('sync:signOut'); draw() } }, 'Sign out'))),
++      st.error && h('div', { class: 'card', style: { marginTop: 10, borderColor: 'rgb(var(--danger))' } }, h('b', null, st.needsSignIn ? 'Sign in again to keep syncing' : 'Last sync failed'), h('div', { class: 'note' }, st.error),
++        st.needsSignIn && h('button', { class: 'btn', style: { marginTop: 8 }, onclick: async () => { await api('sync:signOut'); draw() } }, 'Choose provider again')),
++      h('div', { style: { height: 10 } }),
++      h('div', { class: 's-row' }, h('div', null, h('b', null, 'Sync automatically'), h('div', { class: 'd' }, 'In the background while the app is open')), switchEl(cfg.auto !== false, async (v) => { await saveSettings({ sync: { auto: v } }); await api('sync:reschedule') })),
++      h('div', { class: 's-row' }, h('div', null, h('b', null, 'Every'), h('div', { class: 'd' }, 'Minutes between background syncs')),
++        (() => { const s = h('select', { class: 'input', style: { width: 'auto', minWidth: 120 } }, [5, 15, 30, 60].map((m) => h('option', { value: m, selected: m === (cfg.intervalMin || 15) }, `${m} min`))); s.onchange = async () => { await saveSettings({ sync: { intervalMin: Number(s.value) } }); await api('sync:reschedule') }; return s })()),
++      h('p', { class: 'note', style: { marginTop: 10 } }, 'Each device writes only its own file and merges the others, newest change per item wins, deletions are remembered. Tokens are kept in the system keyring when there is one.'))
++    if (st.syncing) { clearTimeout(timer); timer = setTimeout(() => box.isConnected && draw(), 1500) }
++  }
++  draw()
++  return box
++}
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/renderer/js/views/settings.js b/desktop/yomi/renderer/js/views/settings.js
+--- a/desktop/yomi/renderer/js/views/settings.js	2026-12-03 10:32:19.000000000 +0000
++++ b/desktop/yomi/renderer/js/views/settings.js	2026-12-05 11:21:57.515150955 +0000
+@@ -8,13 +8,14 @@
+ import { setStartupAnimation } from '../splash.js'
+ import { CAROUSELS } from './home.js'
+ import { mangaPrefs, novelPrefs, setGlobalManga, setGlobalNovel, NOVEL_THEMES } from '../reader-settings.js'
++import { syncPane } from '../sync-ui.js'
+ import { groupPreset, setGroupPreset, clearAllGroupPrefs, skipDuplicates, setSkipDuplicates } from '../prefs.js'
+ 
+ const WIN = window.deepsync.platform === 'win32'
+ const PANES = [
+   ['appearance', 'Appearance', 'Theme, color mode, banner style', 'gear'], ...(WIN ? [['windows', 'Windows', 'Mica, tray, taskbar, startup, updates', 'gear']] : []), ['home', 'Home layout', 'Choose which rows appear', 'grid'], ['trackers', 'Trackers', 'AniList and other services', 'sync'],
+   ['chapters', 'Chapters', 'Official / unofficial scanlations', 'list'], ['reader', 'Readers', 'Manga and novel reader defaults', 'book'], ['library', 'Library', 'Anime, manga and novel folders', 'folder'], ['player', 'Player', 'Built-in player or mpv', 'play'], ['content', 'Content & privacy', 'Adult filter, incognito, demo mode', 'eyeoff'],
+-  ['data', 'Data & backup', 'Export, import, cache', 'download'], ['about', 'About', 'Version, licence, credits', 'info'],
++  ['sync', 'Cloud sync', 'GitHub, Dropbox, OneDrive, WebDAV', 'sync'], ['data', 'Data & backup', 'Export, import, cache', 'download'], ['about', 'About', 'Version, licence, credits', 'info'],
+ ]
+ const row = (title, desc, control) => h('div', { class: 's-row' }, h('div', null, h('b', null, title), desc && h('div', { class: 'd' }, desc)), control)
+ const sel = (value, opts, onChange) => {
+@@ -228,6 +229,7 @@
+       row('Incognito mode', 'Don’t save progress locally or sync it to trackers', switchEl(S.settings.incognito, async (v) => { await saveSettings({ incognito: v }); window.dispatchEvent(new Event('ds:route')) })),
+       row('Demo mode', 'Use built-in sample data instead of AniList (handy for trying the app offline)', switchEl(S.settings.demo, async (v) => { await saveSettings({ demo: v }); toast(v ? 'Demo mode on' : 'Demo mode off'); window.dispatchEvent(new Event('ds:boot')) }))]
+   },
++  sync() { return [syncPane()] },
+   data() {
+     const file = h('input', { type: 'file', accept: '.json', class: 'hidden', onchange: async (e) => { try { await api('backup:import', { data: JSON.parse(await e.target.files[0].text()) }); toast('Backup imported'); window.dispatchEvent(new Event('ds:boot')) } catch (er) { toast('Invalid backup file: ' + er.message, true) } } })
+     const toB64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s) }
+diff -ruN -x node_modules -x package-lock.json a/desktop/yomi/test/sync.test.js b/desktop/yomi/test/sync.test.js
+--- a/desktop/yomi/test/sync.test.js	1970-01-01 00:00:00.000000000 +0000
++++ b/desktop/yomi/test/sync.test.js	2026-12-05 11:21:44.745191514 +0000
+@@ -0,0 +1,236 @@
++'use strict'
++const test = require('node:test')
++const assert = require('node:assert/strict')
++const fs = require('fs')
++const os = require('os')
++const path = require('path')
++const http = require('http')
++const { Store } = require('../main/store')
++const { merge } = require('../main/sync/merger')
++const { encode } = require('../main/sync/canonical')
++const { runSync } = require('../main/sync/engine')
++const { Secrets } = require('../main/sync/secrets')
++const webdav = require('../main/sync/backends/webdav')
++const github = require('../main/sync/backends/github')
++const oauth = require('../main/sync/backends/oauth')
++
++const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'shinkai-sync-'))
++const device = () => new Store(tmp())
++// A shared "cloud" folder in memory.
++function memoryBackend(files = new Map()) {
++  return {
++    files,
++    session: async (fn) => fn({
++      list: async () => [...files].map(([name, text]) => ({ id: name, name, checksum: require('crypto').createHash('sha1').update(text).digest('hex') })),
++      download: async (f) => files.get(f.name),
++      put: async (name, text) => void files.set(name, text),
++    }),
++  }
++}
++const rec = (key, v, data = {}) => ({ key, v, data })
++
++test('merger: highest version wins, deletions are tombstones', () => {
++  const r = merge([rec('a', 1, 'old'), rec('b', 5, 'keep')], [], [{ records: [rec('a', 2, 'new'), rec('b', 3, 'older')], tombstones: [] }])
++  assert.deepEqual(r.upserts.map((x) => x.key), ['a'])
++  const d = merge([rec('a', 1)], [], [{ records: [], tombstones: [{ key: 'a', v: 9 }] }])
++  assert.deepEqual(d.deletes.map((x) => x.key), ['a'])
++  const kept = merge([rec('a', 10)], [], [{ records: [], tombstones: [{ key: 'a', v: 9 }] }])
++  assert.equal(kept.deletes.length, 0, 'a newer local record survives an older deletion')
++})
++
++test('merger: ties converge, a joining device adopts remote version-0 state', () => {
++  const x = [rec('k', 4, 'aaa')], y = [rec('k', 4, 'bbb')]
++  const onX = merge(x, [], [{ records: y, tombstones: [] }]), onY = merge(y, [], [{ records: x, tombstones: [] }])
++  assert.equal((onX.upserts[0] || x[0]).data, (onY.upserts[0] || y[0]).data, 'both devices pick the same winner')
++  assert.equal(merge([rec('s', 0, 'zdefault')], [], [{ records: [rec('s', 0, 'remote')], tombstones: [] }], false).upserts.length, 0)
++  assert.equal(merge([rec('s', 0, 'zdefault')], [], [{ records: [rec('s', 0, 'remote')], tombstones: [] }], true).upserts[0].data, 'remote')
++})
++
++test('canonical JSON: same data, same bytes; one record per line', () => {
++  const a = encode({ b: [{ k: 2, a: 1 }, { k: 1 }], a: 'x' }), b = encode({ a: 'x', b: [{ k: 1 }, { a: 1, k: 2 }] })
++  assert.equal(a, b)
++  assert.equal(a.split('\n').filter((l) => l.startsWith('{"')).length, 2)
++})
++
++test('two devices converge: favourites, history, progress, links, settings, deletions', async () => {
++  const cloud = memoryBackend()
++  const A = device(), B = device()
++  A.setFavourite({ key: 'anilist:anime:1', title: 'One' }, ['default'])
++  A.setFavourite({ key: 'anilist:anime:2', title: 'Two' }, ['default'])
++  A.addHistory({ key: 'anilist:anime:1', mode: 'anime', number: 3, label: 'Episode 3' })
++  A.setProgress('anilist:anime:1', { episode: 3 })
++  A.setLink('local:/x', 77)
++  A.patchSettings({ theme: 'sakura', player: { mpvPath: '/home/a/mpv', skipSeconds: 90 } })
++  await runSync({ store: A, backend: cloud })
++  const r = await runSync({ store: B, backend: cloud })
++  assert.ok(r.pulled > 0)
++  assert.deepEqual(Object.keys(B.favourites.items).sort(), ['anilist:anime:1', 'anilist:anime:2'])
++  assert.equal(B.history['anilist:anime:1'].number, 3)
++  assert.equal(B.progress['anilist:anime:1'].episode, 3)
++  assert.equal(B.links['local:/x'], 77)
++  assert.equal(B.settings.theme, 'sakura')
++  assert.equal(B.settings.player.skipSeconds, 90)
++  assert.notEqual(B.settings.player.mpvPath, '/home/a/mpv', 'machine-specific paths never travel')
++  // delete on B, it reaches A
++  B.setFavourite({ key: 'anilist:anime:2' }, [])
++  B.removeHistory('anilist:anime:1')
++  await runSync({ store: B, backend: cloud })
++  await runSync({ store: A, backend: cloud })
++  assert.deepEqual(Object.keys(A.favourites.items), ['anilist:anime:1'])
++  assert.equal(A.history['anilist:anime:1'], undefined)
++  // and it stays deleted when A syncs again (no resurrection)
++  await runSync({ store: A, backend: cloud }); await runSync({ store: B, backend: cloud })
++  assert.deepEqual(Object.keys(B.favourites.items), ['anilist:anime:1'])
++})
++
++test('a favourite re-added after a deletion comes back everywhere', async () => {
++  const cloud = memoryBackend(), A = device(), B = device()
++  A.setFavourite({ key: 'k1', title: 'T' }, ['default'])
++  await runSync({ store: A, backend: cloud }); await runSync({ store: B, backend: cloud })
++  B.setFavourite({ key: 'k1' }, []); await runSync({ store: B, backend: cloud }); await runSync({ store: A, backend: cloud })
++  assert.equal(A.favourites.items.k1, undefined)
++  await new Promise((r) => setTimeout(r, 5))
++  A.setFavourite({ key: 'k1', title: 'T' }, ['default']); await runSync({ store: A, backend: cloud }); await runSync({ store: B, backend: cloud })
++  assert.ok(B.favourites.items.k1)
++})
++
++test('newest progress wins and an unchanged cloud is not re-downloaded or re-uploaded', async () => {
++  const cloud = memoryBackend(), A = device(), B = device()
++  A.setProgress('k', { episode: 2 }); await runSync({ store: A, backend: cloud }); await runSync({ store: B, backend: cloud })
++  await new Promise((r) => setTimeout(r, 5))
++  B.setProgress('k', { episode: 5 }); await runSync({ store: B, backend: cloud }); await runSync({ store: A, backend: cloud })
++  assert.equal(A.progress.k.episode, 5)
++  let puts = 0
++  const spy = { session: (fn) => cloud.session((s) => fn({ ...s, put: async (...a) => (puts++, s.put(...a)) })) }
++  const r = await runSync({ store: A, backend: spy })
++  assert.equal(r.pushed, false); assert.equal(puts, 0)
++})
++
++test('a replica from something else is skipped, not fatal', async () => {
++  const cloud = memoryBackend(new Map([['replica_zzz.json', '{"schema":3,"device":"android"}\n']]))
++  const A = device(); A.setFavourite({ key: 'k' }, ['default'])
++  const r = await runSync({ store: A, backend: cloud })
++  assert.equal(r.skipped.length, 1); assert.ok(cloud.files.has(`replica_${A.meta.device}.json`))
++})
++
++async function davServer() {
++  const files = new Map(); const state = { folder: false }
++  const server = http.createServer((req, res) => {
++    const body = []; req.on('data', (c) => body.push(c)); req.on('end', () => {
++      if (req.headers.authorization !== 'Basic ' + Buffer.from('me:pw').toString('base64')) return res.writeHead(401).end()
++      const name = decodeURIComponent(req.url.split('/').filter(Boolean).pop() || '')
++      if (req.method === 'PROPFIND' && req.url.endsWith('/DeepSync/')) {
++        if (!state.folder) return res.writeHead(404).end()
++        const list = [...files].map(([n, t]) => `<d:response><d:href>/dav/DeepSync/${encodeURIComponent(n)}</d:href><d:propstat><d:prop><d:getetag>"${require('crypto').createHash('md5').update(t).digest('hex')}"</d:getetag><d:resourcetype/></d:prop></d:propstat></d:response>`).join('')
++        return res.writeHead(207, { 'content-type': 'application/xml' }).end(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/DeepSync/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>${list}</d:multistatus>`)
++      }
++      if (req.method === 'MKCOL') { state.folder = true; return res.writeHead(201).end() }
++      if (req.method === 'PUT') { files.set(name, Buffer.concat(body).toString()); return res.writeHead(201).end() }
++      if (req.method === 'GET') return files.has(name) ? res.writeHead(200).end(files.get(name)) : res.writeHead(404).end()
++      res.writeHead(405).end()
++    })
++  })
++  await new Promise((r) => server.listen(0, '127.0.0.1', r))
++  return { server, files, state, url: `http://127.0.0.1:${server.address().port}/dav` }
++}
++
++test('WebDAV backend against a real HTTP server (folder creation, PROPFIND, PUT, GET)', async () => {
++  const dav = await davServer()
++  try {
++    const secrets = new Secrets(tmp()); secrets.set('webdav', 'pw')
++    const cfg = { url: dav.url, user: 'me' }
++    const backend = webdav.create({ getConfig: () => cfg, secrets })
++    const A = device(), B = device()
++    A.setFavourite({ key: 'w1', title: 'W' }, ['default'])
++    await runSync({ store: A, backend }); assert.ok(dav.state.folder)
++    await runSync({ store: B, backend })
++    assert.ok(B.favourites.items.w1)
++    secrets.set('webdav', 'wrong')
++    await assert.rejects(() => runSync({ store: A, backend }), (e) => e.code === 'AUTH')
++  } finally { dav.server.close() }
++})
++
++test('API: sign in with WebDAV, sync, status, sign out, and a second device restores everything', async () => {
++  const { createApi } = require('../main/api')
++  const dav = await davServer()
++  const mk = () => { const store = device(); return { store, api: createApi({ store, zipUrl: () => '', autoSync: false, fetchImpl: async () => ({ ok: false, status: 500 }) }) } }
++  try {
++    const a = mk(), b = mk()
++    a.store.setFavourite({ key: 'anilist:manga:9', title: 'Nine' }, ['default'])
++    assert.equal((await a.api.call('sync:status')).value.provider, '')
++    const bad = await a.api.call('sync:signIn', { provider: 'webdav', url: dav.url, user: 'me', password: 'nope' })
++    assert.equal(bad.ok, false)
++    const ok = await a.api.call('sync:signIn', { provider: 'webdav', url: dav.url, user: 'me', password: 'pw' })
++    assert.equal(ok.ok, true, JSON.stringify(ok))
++    await a.api.handlers['sync:now']()
++    const st = (await a.api.call('sync:status')).value
++    assert.equal(st.provider, 'webdav'); assert.ok(st.last.pushed); assert.equal(st.signedIn, true)
++    assert.equal(JSON.stringify(a.store.settings).includes('"pw"'), false, 'the password never lands in settings')
++    assert.equal((await a.api.call('settings:get')).value.sync.webdav.user, 'me')
++    await b.api.call('sync:signIn', { provider: 'webdav', url: dav.url, user: 'me', password: 'pw' })
++    await b.api.handlers['sync:now']()
++    assert.ok(b.store.favourites.items['anilist:manga:9'])
++    await a.api.call('sync:signOut')
++    const out = (await a.api.call('sync:status')).value
++    assert.equal(out.provider, ''); assert.equal(a.api.cloud.secrets.get('webdav'), null)
++  } finally { dav.server.close() }
++})
++
++test('WebDAV refuses plain http to internet hosts', async () => {
++  const secrets = new Secrets(tmp())
++  const b = webdav.create({ getConfig: () => ({ url: 'http://example.com/dav', user: 'u' }), secrets })
++  await assert.rejects(() => b.check(), /Plain http/)
++  assert.ok(webdav.isLocalHost('192.168.1.5') && webdav.isLocalHost('nas.local') && webdav.isLocalHost('nas') && !webdav.isLocalHost('example.com'))
++})
++
++test('GitHub backend: creates a private repo, refuses a public one, handles sha conflicts', async () => {
++  const calls = []; let repoPublic = false, repoExists = false; const store = new Map(); let sha = 0
++  const json = (status, body) => ({ ok: status < 400, status, headers: new Map(), json: async () => body, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) })
++  const fetchImpl = async (url, o = {}) => {
++    const u = new URL(url); calls.push(`${o.method || 'GET'} ${u.pathname}`)
++    if (u.pathname === '/user' && !o.method) return json(200, { login: 'viktor' })
++    if (u.pathname === '/repos/viktor/deepsync-sync') return repoExists ? json(200, { private: !repoPublic }) : json(404, {})
++    if (u.pathname === '/user/repos') { repoExists = true; return json(201, {}) }
++    const m = /\/contents\/desktop(?:\/(.+))?$/.exec(u.pathname)
++    if (m && !m[1]) return store.size ? json(200, [...store].map(([name, v]) => ({ type: 'file', name, path: 'desktop/' + name, sha: v.sha }))) : json(404, {})
++    if (m && o.method === 'PUT') {
++      const name = decodeURIComponent(m[1]), body = JSON.parse(o.body), cur = store.get(name)
++      if (cur && body.sha !== cur.sha) return json(409, {})
++      const v = { sha: 's' + ++sha, text: Buffer.from(body.content, 'base64').toString() }; store.set(name, v)
++      return json(200, { content: { sha: v.sha } })
++    }
++    if (m) { const v = store.get(decodeURIComponent(m[1])); return v ? { ...json(200, { sha: v.sha }), text: async () => v.text } : json(404, {}) }
++    return json(500, {})
++  }
++  const secrets = new Secrets(tmp()); const gh = github.create({ fetchImpl, secrets })
++  await gh.signInWithToken('ghp_x')
++  assert.ok(repoExists, 'private repo created')
++  const A = device(), B = device()
++  A.setFavourite({ key: 'g1' }, ['default'])
++  await runSync({ store: A, backend: gh }); await runSync({ store: B, backend: gh })
++  assert.ok(B.favourites.items.g1)
++  B.setFavourite({ key: 'g2' }, ['default'])
++  await runSync({ store: B, backend: gh }); await runSync({ store: B, backend: gh }) // second put must send the sha it learned
++  await runSync({ store: A, backend: gh })
++  assert.ok(A.favourites.items.g2)
++  repoPublic = true
++  await assert.rejects(() => runSync({ store: A, backend: gh }), /public/)
++})
++
++test('OAuth loopback: rejects a wrong state, accepts the right one', async () => {
++  const l = await oauth.listen({})
++  const bad = await fetch(l.redirectUri + '?code=x&state=nope'); assert.equal(bad.status, 400)
++  await assert.rejects(l.done)
++  const l2 = await oauth.listen({})
++  const ok = await fetch(`${l2.redirectUri}?code=abc&state=${l2.state}`); assert.equal(ok.status, 200)
++  assert.equal(await l2.done, 'abc')
++  const { verifier, challenge } = oauth.pkce()
++  assert.equal(challenge, require('crypto').createHash('sha256').update(verifier).digest('base64url'))
++})
++
++test('secrets are stored with owner-only permissions and survive a restart', () => {
++  const d = tmp(); const s = new Secrets(d); s.set('dropbox', { refresh: 'r' })
++  assert.deepEqual(new Secrets(d).get('dropbox'), { refresh: 'r' })
++  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(d, 'sync-secrets.json')).mode & 0o077, 0)
++  s.del('dropbox'); assert.equal(new Secrets(d).get('dropbox'), null)
++})
+diff -ruN -x node_modules -x package-lock.json a/docs/SYNC.md b/docs/SYNC.md
+--- a/docs/SYNC.md	2026-12-03 10:32:19.000000000 +0000
++++ b/docs/SYNC.md	2026-12-05 11:22:58.713211496 +0000
+@@ -57,3 +57,22 @@
+ ## Settings
+ `Settings` starts with a **Cloud sync** profile card (provider and account, "Not signed in", or "sign in again")
+ that opens the sync screen (`CloudSyncProfileCard` in `RootSettingsFragment.kt`).
++
++## Desktop (Shinkai and Yomi)
++Settings > **Cloud sync** (and the last-but-one slide of the first-run welcome) connects one provider: **GitHub, Dropbox, OneDrive or WebDAV**,
++with the same one-provider-at-a-time rule as Yugen. The code is `desktop/*/main/sync/` and is identical in both apps.
++
++- **What travels:** favourites and categories, history, per-title progress, library links (local folder -> AniList id), stats activity and the
++  look-and-feel settings (theme, mode, home layout, titles language, player choices...). **Never:** tracker tokens, library folders, Java/mpv paths,
++  window options, or the sync credentials.
++- **How it merges:** the same rules as Android's `ReplicaMerger`. Each device writes only `replica_<device>.json`; per record the highest version wins,
++  deletions are tombstones, ties resolve identically everywhere, a device joining for the first time adopts remote version-0 state. Replicas are
++  canonical JSON (one record per line) so GitHub can delta-compress them.
++- **Layout:** GitHub `desktop/replica_<device>.json` in the private repo `<you>/deepsync-sync` (created for you, refused if public); Dropbox and OneDrive:
++  the app folder; WebDAV: `<address>/DeepSync/` (plain http only for hosts on your own network).
++- **Sign-in:** GitHub device flow (needs a public OAuth client id) or a personal access token; Dropbox and OneDrive use OAuth + PKCE with a loopback
++  redirect (`http://127.0.0.1:53682/callback` for Dropbox, `http://localhost` for OneDrive). Public ids are entered in Settings > Cloud sync or come from
++  `DEEPSYNC_GITHUB_CLIENT_ID`, `DEEPSYNC_DROPBOX_APP_KEY`, `DEEPSYNC_ONEDRIVE_CLIENT_ID`. No secret is ever shipped. Tokens and the WebDAV password are kept in
++  the OS keyring through Electron `safeStorage` when available, otherwise in `sync-secrets.json` (mode 0600), never in `settings.json`.
++- **Not shared with Android yet:** a desktop title is identified by its AniList id (or local path), an Android title by source + URL, so the two apps do not read
++  each other's replicas. Use *Import Android backup* to bring an Android library across (see BACKUP.md). A shared format needs source + URL on desktop first.
