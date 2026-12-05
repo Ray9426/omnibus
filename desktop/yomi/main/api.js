@@ -12,12 +12,14 @@ const epub = require('./epub')
 const mangadex = require('./sources/mangadex')
 const extensionsManager = require('./extensions/manager')
 const sysvolume = require('./sysvolume')
+const cloudSync = require('./sync')
 
-function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl }) {
+function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl, openExternal, safeStorage, autoSync = true, syncFetch }) {
   const al = createClient({ getToken: () => store.settings.trackers.anilist.token, cache: store.cache, fetchImpl })
   const metadata = metadataLib.createMetadata({ fetchImpl, cache: store.cache, getHideAdult: () => store.settings.hideAdult, getClientId: () => store.settings.trackers.mal?.clientId })
   const sources = { mangadex: mangadex.create({ fetchImpl, getHideAdult: () => store.settings.hideAdult }) }
   const ext = extensionsManager.create({ dir: store.dir, store, fetchImpl, proxyUrl })
+  const cloud = cloudSync.create({ store, fetchImpl: syncFetch, openExternal, safeStorage, autoStart: autoSync })
   const opened = new Set() // files the user explicitly picked; media protocol may serve them
   let lastScan = null
   const demoLists = {} // in-memory demo tracker lists so the tracking UI can be exercised offline
@@ -302,8 +304,8 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       store.addHistory(entry)
       return true
     },
-    'history:remove': async ({ key }) => (delete store.history[key], store._later('history', () => store.history), true),
-    'history:clear': async () => ((store.history = {}), store._later('history', () => store.history), true),
+    'history:remove': async ({ key }) => store.removeHistory(key),
+    'history:clear': async () => store.removeHistory(null),
     'stats:get': async () => {
       const day = (t) => new Date(t).toISOString().slice(0, 10)
       const byDay = {}, byMode = { anime: 0, manga: 0, novel: 0 }
@@ -314,6 +316,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       const titles = Object.values(store.history)
       return { byDay, byMode, total: store.activity.length, streak, titles: titles.length, favourites: Object.keys(store.favourites.items).length, top: titles.sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 5) }
     },
+    ...cloud.handlers,
     'backup:export': async () => ({ settings: store.publicSettings(), progress: store.progress, links: store.links, favourites: store.favourites, history: store.history, activity: store.activity, exportedAt: new Date().toISOString() }),
     'backup:importAndroid': async ({ b64 }) => {
       const { convertBuffer } = require('./android-backup')
@@ -414,7 +417,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     }
   }
 
-  return { call, isAllowed, allow: (p) => opened.add(p), handlers: h, ext, shutdown: () => ext.stopAll() }
+  return { call, isAllowed, allow: (p) => opened.add(p), handlers: h, ext, shutdown: () => (cloud.shutdown(), ext.stopAll()), cloud }
 }
 
 module.exports = { createApi }

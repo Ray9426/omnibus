@@ -15,6 +15,7 @@ import { library } from './views/library.js'
 import { settings } from './views/settings.js'
 import { extensions } from './views/extensions.js'
 import { source } from './views/source.js'
+import { showOnboarding } from './onboarding.js'
 
 route('/', home)
 route('/schedule', schedule)
@@ -86,4 +87,4 @@ window.addEventListener('ds:offline', offlinePill)
 window.addEventListener('ds:boot', async () => { await boot(); render() })
 window.addEventListener('ds:user', () => badge())
 
-boot().then(() => (location.hash ? render() : go('/'))).finally(() => dismissSplash())
+boot().then(() => (location.hash ? render() : go('/'))).finally(() => { dismissSplash(); if (!S.settings.onboarded && !S.settings.demo) setTimeout(showOnboarding, 400) })

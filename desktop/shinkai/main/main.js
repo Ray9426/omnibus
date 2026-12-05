@@ -1,5 +1,5 @@
 'use strict'
-const { app, BrowserWindow, ipcMain, protocol, dialog, shell, Menu } = require('electron')
+const { app, BrowserWindow, ipcMain, protocol, dialog, shell, Menu, safeStorage } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { Readable } = require('stream')
@@ -77,7 +77,7 @@ function createWindow() {
 app.whenReady().then(() => {
   store = new Store(app.getPath('userData'))
   api = createApi({
-    store, zipUrl, proxyUrl: proxyUrlFor('deepsync://proxy/'), streamUrl: streamUrlFor('deepsync://stream/'),
+    store, safeStorage, openExternal: (u) => (/^https?:\/\//.test(u) ? shell.openExternal(u) : undefined), zipUrl, proxyUrl: proxyUrlFor('deepsync://proxy/'), streamUrl: streamUrlFor('deepsync://stream/'),
     dialogs: {
       folder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory'] })).filePaths[0],
       file: async (kind) => {

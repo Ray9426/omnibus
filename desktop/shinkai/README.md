@@ -131,7 +131,7 @@ object per line over stdin/stdout (`main/extensions/sidecar.js`).
 ## Not in the desktop version (yet)
 
 - LNReader plugins and novel extension sources (Aniyomi/Mihon extensions are supported, see below).
-- MyAnimeList, MangaBaka, Kitsu, Shikimori, Discord presence, Google Drive sync, downloads.
+- MyAnimeList, MangaBaka, Kitsu, Shikimori, Discord presence, Google Drive sync (GitHub, Dropbox, OneDrive and WebDAV sync exist, see below), downloads.
 - Novel progress is stored locally only (EPUB sections don't map to AniList chapters).
 
 ## Status
@@ -150,3 +150,7 @@ GPL-3.0-only, matching the DeepSync project. Built on ideas from DeepSync/Kotats
 - **Preferences button** (above it): Incognito, Library filters (genre include / exclude), Metadata source, Home layout.
 - The mode is **global**: Home, Discover, Search, My lists, Suggestions and Local library all follow it, and changing it on any of them (or opening a link for another mode) changes it everywhere.
 - **Metadata** (preferences → Metadata source, or Settings → Appearance): choose AniList, MyAnimeList or MangaBaka (MangaBaka has no anime) to drive Home, Discover and Search; "Covers & info from tracker" decides whether a title opened from a source shows the tracker's page (matched by name, kind and BL / manhwa / manhua) or the source's; "Source catalogue" makes Home list what your installed sources offer. MyAnimeList and MangaBaka are fetched in the main process (`main/metadata.js`).
+
+## Cloud sync and first-run setup
+
+Settings > **Cloud sync** keeps favourites, history, progress, library links, stats and appearance settings the same on every desktop you use, through **GitHub, Dropbox, OneDrive or WebDAV** (one at a time, like Yugen). The first launch also shows a short welcome flow (look, mode, restore from cloud or a backup file) that can be skipped. Details, setup of each provider and the merge rules: [docs/SYNC.md](../../docs/SYNC.md#desktop-shinkai-and-yomi). Tests: `npm test` (`test/sync.test.js` runs the real WebDAV and GitHub code against local mock servers).

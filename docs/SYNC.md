@@ -57,3 +57,22 @@ Tachiyomi/Mihon/Anikku backups with the explore icon). A "Skip for now" button m
 ## Settings
 `Settings` starts with a **Cloud sync** profile card (provider and account, "Not signed in", or "sign in again")
 that opens the sync screen (`CloudSyncProfileCard` in `RootSettingsFragment.kt`).
+
+## Desktop (Shinkai and Yomi)
+Settings > **Cloud sync** (and the last-but-one slide of the first-run welcome) connects one provider: **GitHub, Dropbox, OneDrive or WebDAV**,
+with the same one-provider-at-a-time rule as Yugen. The code is `desktop/*/main/sync/` and is identical in both apps.
+
+- **What travels:** favourites and categories, history, per-title progress, library links (local folder -> AniList id), stats activity and the
+  look-and-feel settings (theme, mode, home layout, titles language, player choices...). **Never:** tracker tokens, library folders, Java/mpv paths,
+  window options, or the sync credentials.
+- **How it merges:** the same rules as Android's `ReplicaMerger`. Each device writes only `replica_<device>.json`; per record the highest version wins,
+  deletions are tombstones, ties resolve identically everywhere, a device joining for the first time adopts remote version-0 state. Replicas are
+  canonical JSON (one record per line) so GitHub can delta-compress them.
+- **Layout:** GitHub `desktop/replica_<device>.json` in the private repo `<you>/deepsync-sync` (created for you, refused if public); Dropbox and OneDrive:
+  the app folder; WebDAV: `<address>/DeepSync/` (plain http only for hosts on your own network).
+- **Sign-in:** GitHub device flow (needs a public OAuth client id) or a personal access token; Dropbox and OneDrive use OAuth + PKCE with a loopback
+  redirect (`http://127.0.0.1:53682/callback` for Dropbox, `http://localhost` for OneDrive). Public ids are entered in Settings > Cloud sync or come from
+  `DEEPSYNC_GITHUB_CLIENT_ID`, `DEEPSYNC_DROPBOX_APP_KEY`, `DEEPSYNC_ONEDRIVE_CLIENT_ID`. No secret is ever shipped. Tokens and the WebDAV password are kept in
+  the OS keyring through Electron `safeStorage` when available, otherwise in `sync-secrets.json` (mode 0600), never in `settings.json`.
+- **Not shared with Android yet:** a desktop title is identified by its AniList id (or local path), an Android title by source + URL, so the two apps do not read
+  each other's replicas. Use *Import Android backup* to bring an Android library across (see BACKUP.md). A shared format needs source + URL on desktop first.

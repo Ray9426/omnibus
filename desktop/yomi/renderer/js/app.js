@@ -16,6 +16,7 @@ import { library } from './views/library.js'
 import { settings } from './views/settings.js'
 import { extensions } from './views/extensions.js'
 import { source } from './views/source.js'
+import { showOnboarding } from './onboarding.js'
 
 route('/', home)
 route('/schedule', schedule)
@@ -126,4 +127,4 @@ function winHandlers() {
 boot().then(() => {
   location.hash ? render() : go('/')
   if (WIN) winHandlers()
-}).finally(() => dismissSplash())
+}).finally(() => { dismissSplash(); if (!S.settings.onboarded && !S.settings.demo) setTimeout(showOnboarding, 400) })

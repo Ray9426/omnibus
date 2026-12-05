@@ -2,6 +2,15 @@
 // Small JSON-file store: settings, reading/watching progress, local-library links and an API cache.
 const fs = require('fs')
 const path = require('path')
+const crypto = require('crypto')
+
+// Settings that follow you between devices (cloud sync). Anything machine-specific (library folders, Java / mpv paths,
+// tracker tokens, window chrome) stays out. Nested objects list the keys that must NOT travel.
+const SYNCED_SETTINGS = {
+  theme: 1, colorMode: 1, amoled: 1, startupAnimation: 1, bannerStyle: 1, autoRotate: 1, titleLanguage: 1, hideAdult: 1, metadata: 1,
+  fromTracker: 1, catalogue: 1, catalogueSource: 1, homeFilters: 1, floatingButtons: 1, mode: 1, hiddenCarousels: 1,
+  player: ['mpvPath', 'volumeScope'], extensions: ['javaPath', 'bridgeJar', 'acceptedRisk'],
+}
 
 const DEFAULTS = {
   theme: 'sky', // one of the Android app's colour schemes (renderer/css/theme.css)
@@ -32,6 +41,8 @@ const DEFAULTS = {
     mangabaka: { token: '' },
   },
   sources: { mangadex: true },
+  onboarded: false, // first-run welcome flow has been completed or skipped
+  sync: { provider: '', webdav: { url: '', user: '' }, github: { clientId: '' }, dropbox: { appKey: '' }, onedrive: { clientId: '' }, covers: true, auto: true, intervalMin: 15 }, // secrets live in sync-secrets.json, never here
   extensions: { repos: [], javaPath: '', bridgeJar: '', acceptedRisk: false, autoLangs: ['en', 'all'] },
   // Windows-only options (Settings > Windows). material: auto | mica | acrylic | tabbed | none
   windows: { material: 'auto', systemAccent: false, closeToTray: false, minimizeToTray: false, startWithWindows: false, notifications: true, taskbarProgress: true, checkUpdates: true },
@@ -92,6 +103,10 @@ class Store {
     this.favourites = this._read('favourites', { categories: [{ id: 'default', name: 'Favourites' }], items: {} })
     this.history = this._read('history', {}) // key -> latest entry for that title
     this.activity = this._read('activity', []) // [{ t, mode, n }] one row per chapter / episode finished (for Stats)
+    // Cloud-sync bookkeeping: this device's id, per-record versions where the data has none of its own, and deletion tombstones.
+    this.meta = { device: '', linkV: {}, catV: 0, setV: {}, tomb: { fav: {}, hist: {}, link: {}, prog: {} }, cursors: {}, uploaded: '', joined: false, ...this._read('syncmeta', {}) }
+    this.meta.tomb = { fav: {}, hist: {}, link: {}, prog: {}, ...this.meta.tomb }
+    if (!this.meta.device) { this.meta.device = crypto.randomBytes(5).toString('hex'); this._later('syncmeta', () => this.meta) }
     this.cache = new TtlCache()
     this.cache.load(this._read('cache', []))
     this._cacheTimer = setInterval(() => this._flushCache(), 30000)
@@ -127,10 +142,19 @@ class Store {
     }
   }
 
-  patchSettings(patch) {
+  patchSettings(patch, { remote = false } = {}) {
     this.settings = merge(this.settings, patch)
     this._later('settings', () => this.settings)
+    if (!remote) {
+      for (const k of Object.keys(patch || {})) if (SYNCED_SETTINGS[k]) this.meta.setV[k] = Date.now()
+      this._later('syncmeta', () => this.meta)
+    }
     return this.settings
+  }
+  _tomb(table, key, on = true) {
+    if (on) this.meta.tomb[table][key] = Date.now()
+    else delete this.meta.tomb[table][key]
+    this._later('syncmeta', () => this.meta)
   }
   // Renderer-safe copy: tokens never leave the main process.
   publicSettings() {
@@ -144,20 +168,25 @@ class Store {
   setProgress(key, value) {
     this.progress[key] = { ...(this.progress[key] || {}), ...value, updatedAt: Date.now() }
     this._later('progress', () => this.progress)
+    if (this.meta.tomb.prog[key]) this._tomb('prog', key, false)
   }
   setLink(localKey, mediaId) {
-    if (mediaId == null) delete this.links[localKey]
-    else this.links[localKey] = mediaId
+    if (mediaId == null) { delete this.links[localKey]; this._tomb('link', localKey) }
+    else { this.links[localKey] = mediaId; this._tomb('link', localKey, false) }
+    this.meta.linkV[localKey] = Date.now()
     this._later('links', () => this.links)
+    this._later('syncmeta', () => this.meta)
   }
   setFavourite(item, cats) {
-    if (!cats || !cats.length) delete this.favourites.items[item.key]
-    else this.favourites.items[item.key] = { ...(this.favourites.items[item.key] || {}), ...item, cats, at: Date.now() }
+    if (!cats || !cats.length) { delete this.favourites.items[item.key]; this._tomb('fav', item.key) }
+    else { this.favourites.items[item.key] = { ...(this.favourites.items[item.key] || {}), ...item, cats, at: Date.now() }; this._tomb('fav', item.key, false) }
     this._later('favourites', () => this.favourites)
   }
   setCategories(categories) {
     const ids = new Set(categories.map((c) => c.id))
     this.favourites.categories = categories
+    this.meta.catV = Date.now()
+    this._later('syncmeta', () => this.meta)
     for (const it of Object.values(this.favourites.items)) it.cats = it.cats.filter((c) => ids.has(c))
     this._later('favourites', () => this.favourites)
   }
@@ -165,13 +194,21 @@ class Store {
     const prev = this.history[e.key]
     const changed = !prev || prev.number !== e.number || prev.label !== e.label
     this.history[e.key] = { ...(prev || {}), ...e, count: (prev?.count || 0) + (changed ? 1 : 0), at: Date.now() }
+    if (this.meta.tomb.hist[e.key]) this._tomb('hist', e.key, false)
     if (changed) this.activity.push({ t: Date.now(), mode: e.mode, n: 1 })
     if (this.activity.length > 20000) this.activity = this.activity.slice(-15000)
     this._later('history', () => this.history)
     this._later('activity', () => this.activity)
   }
+  removeHistory(key) {
+    if (key == null) { for (const k of Object.keys(this.history)) this._tomb('hist', k); this.history = {} }
+    else { delete this.history[key]; this._tomb('hist', key) }
+    this._later('history', () => this.history)
+    return true
+  }
   flush() {
     for (const [name, getter] of [
+      ['syncmeta', () => this.meta],
       ['favourites', () => this.favourites],
       ['history', () => this.history],
       ['activity', () => this.activity],
@@ -187,4 +224,4 @@ class Store {
   }
 }
 
-module.exports = { Store, DEFAULTS, merge, TtlCache }
+module.exports = { Store, DEFAULTS, SYNCED_SETTINGS, merge, TtlCache }

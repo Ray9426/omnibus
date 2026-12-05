@@ -8,13 +8,14 @@ import { THEMES } from '../theme-data.js'
 import { setStartupAnimation } from '../splash.js'
 import { CAROUSELS } from './home.js'
 import { mangaPrefs, novelPrefs, setGlobalManga, setGlobalNovel, NOVEL_THEMES } from '../reader-settings.js'
+import { syncPane } from '../sync-ui.js'
 import { groupPreset, setGroupPreset, clearAllGroupPrefs, skipDuplicates, setSkipDuplicates } from '../prefs.js'
 
 const WIN = window.deepsync.platform === 'win32'
 const PANES = [
   ['appearance', 'Appearance', 'Theme, color mode, banner style', 'gear'], ...(WIN ? [['windows', 'Windows', 'Mica, tray, taskbar, startup, updates', 'gear']] : []), ['home', 'Home layout', 'Choose which rows appear', 'grid'], ['trackers', 'Trackers', 'AniList and other services', 'sync'],
   ['chapters', 'Chapters', 'Official / unofficial scanlations', 'list'], ['reader', 'Readers', 'Manga and novel reader defaults', 'book'], ['library', 'Library', 'Anime, manga and novel folders', 'folder'], ['player', 'Player', 'Built-in player or mpv', 'play'], ['content', 'Content & privacy', 'Adult filter, incognito, demo mode', 'eyeoff'],
-  ['data', 'Data & backup', 'Export, import, cache', 'download'], ['about', 'About', 'Version, licence, credits', 'info'],
+  ['sync', 'Cloud sync', 'GitHub, Dropbox, OneDrive, WebDAV', 'sync'], ['data', 'Data & backup', 'Export, import, cache', 'download'], ['about', 'About', 'Version, licence, credits', 'info'],
 ]
 const row = (title, desc, control) => h('div', { class: 's-row' }, h('div', null, h('b', null, title), desc && h('div', { class: 'd' }, desc)), control)
 const sel = (value, opts, onChange) => {
@@ -228,6 +229,7 @@ const panes = {
       row('Incognito mode', 'Don’t save progress locally or sync it to trackers', switchEl(S.settings.incognito, async (v) => { await saveSettings({ incognito: v }); window.dispatchEvent(new Event('ds:route')) })),
       row('Demo mode', 'Use built-in sample data instead of AniList (handy for trying the app offline)', switchEl(S.settings.demo, async (v) => { await saveSettings({ demo: v }); toast(v ? 'Demo mode on' : 'Demo mode off'); window.dispatchEvent(new Event('ds:boot')) }))]
   },
+  sync() { return [syncPane()] },
   data() {
     const file = h('input', { type: 'file', accept: '.json', class: 'hidden', onchange: async (e) => { try { await api('backup:import', { data: JSON.parse(await e.target.files[0].text()) }); toast('Backup imported'); window.dispatchEvent(new Event('ds:boot')) } catch (er) { toast('Invalid backup file: ' + er.message, true) } } })
     const toB64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s) }
