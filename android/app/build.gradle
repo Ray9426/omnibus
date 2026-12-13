@@ -51,6 +51,15 @@ android {
 			generateLocaleConfig = false
 		}
 	}
+	// Omnibus: 只出 arm64-v8a（2026-12-13）
+	splits {
+		abi {
+			enable true
+			reset()
+			include 'arm64-v8a'
+			universalApk false
+		}
+	}
 	signingConfigs {
 		if (project.hasProperty('RELEASE_STORE_FILE')) {
 			release {
