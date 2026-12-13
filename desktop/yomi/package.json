@@ -13,6 +13,7 @@
     "fetch:win-runtime": "node tools/fetch-win-runtime.js",
     "build:win": "bash tools/build-yomi.sh",
     "dist:win": "node tools/fetch-win-runtime.js && electron-builder --win --x64 --config electron-builder.win.js --publish never",
+    "dist:green": "node tools/build-green-exe.js",
     "pack:win": "node tools/fetch-win-runtime.js && electron-builder --win --x64 --dir --config electron-builder.win.js --publish never"
   },
   "devDependencies": {
