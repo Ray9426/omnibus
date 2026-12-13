@@ -11,7 +11,7 @@ const publish = env('UPDATE_URL') ? [{ provider: 'generic', url: env('UPDATE_URL
 
 module.exports = {
   appId: 'com.kotatsu.yomi', // also the AppUserModelID: toasts, jump list and taskbar pinning hang off it
-  productName: 'Yomi',
+  productName: 'Omnibus-W',
   directories: { buildResources: 'build', output: 'dist' },
   extraMetadata: { description: 'Anime, manga and novels with tracker sync' },
   files: ['main/**', 'renderer/**', 'package.json', '!**/*.md', '!**/test/**'],
@@ -24,9 +24,9 @@ module.exports = {
   win: {
     target: [{ target: 'nsis', arch: ['x64'] }, ...(env('ZIP') ? [{ target: 'zip', arch: ['x64'] }] : [])],
     icon: 'build/icon.ico', // 16-256 px, generated from build/icon.png
-    artifactName: 'Yomi-Portable-${version}-${arch}.${ext}', // used by the zip target; the installer name is set under nsis
-    publisherName: 'Yomi',
-    legalTrademarks: 'Yomi',
+    artifactName: 'Omnibus-W-Portable-${version}-${arch}.${ext}', // used by the zip target; the installer name is set under nsis
+    publisherName: 'Omnibus-W',
+    legalTrademarks: 'Omnibus-W',
     // Code signing: set CSC_LINK / CSC_KEY_PASSWORD (or Azure Trusted Signing) to sign; unsigned builds trigger SmartScreen.
     // build-yomi.sh sets YOMI_NO_EXE_EDIT: on Linux it brands Yomi.exe itself (see the script) instead of letting electron-builder call wine.
     signAndEditExecutable: !env('NO_EXE_EDIT'),
@@ -37,12 +37,12 @@ module.exports = {
     runAfterFinish: true,
     createDesktopShortcut: true,
     createStartMenuShortcut: true,
-    shortcutName: 'Yomi',
+    shortcutName: 'Omnibus-W',
     installerIcon: 'build/icon.ico',
     uninstallerIcon: 'build/icon.ico',
     deleteAppDataOnUninstall: false, // library links, history and the downloaded runtime survive an uninstall / reinstall
     differentialPackage: true, // blockmap, so updates download only what changed
-    artifactName: 'Yomi-Setup-${version}-${arch}.${ext}',
+    artifactName: 'Omnibus-W-Setup-${version}-${arch}.${ext}',
   },
   fileAssociations: [
     { ext: 'cbz', name: 'Comic Book Archive', description: 'Comic Book Archive (CBZ)', role: 'Viewer' },

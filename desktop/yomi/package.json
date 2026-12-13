@@ -1,6 +1,6 @@
 {
   "name": "yomi",
-  "productName": "Yomi",
+  "productName": "Omnibus-W",
   "version": "0.5.0",
   "description": "Yomi: anime, manga and light novels on Windows, with tracker sync (part of the DeepSync project)",
   "main": "main/main.js",

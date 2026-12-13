@@ -57,13 +57,13 @@ function titlebar() {
   const bar = document.getElementById('titlebar')
   if (WIN) {
     bar.classList.remove('hidden')
-    bar.replaceChildren(h('img', { class: 'tb-ico', src: 'assets/icon.png', alt: '' }), h('span', null, 'Yomi'))
+    bar.replaceChildren(h('img', { class: 'tb-ico', src: 'assets/icon.png', alt: '' }), h('span', null, 'Omnibus-W'))
     return
   }
   bar.classList.toggle('hidden', !S.settings.customTitlebar)
   if (!S.settings.customTitlebar) return
   const w = window.deepsync.win
-  bar.replaceChildren('Yomi', h('div', { class: 'wc' },
+  bar.replaceChildren('Omnibus-W', h('div', { class: 'wc' },
     h('button', { class: 'min', 'aria-label': 'Minimise', onclick: () => w.action('min') }), h('button', { class: 'max', 'aria-label': 'Maximise', onclick: () => w.action('max') }), h('button', { class: 'cls', 'aria-label': 'Close', onclick: () => w.action('close') })))
 }
 

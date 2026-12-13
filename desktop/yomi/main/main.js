@@ -68,7 +68,7 @@ function createWindow() {
   const icon = path.join(__dirname, '..', 'renderer', 'assets', 'icon.png') // build/ is not packaged; renderer/ is
   const base = {
     width: 1360, height: 860, minWidth: 900, minHeight: 600,
-    backgroundColor: '#101418', title: 'Yomi', icon,
+    backgroundColor: '#101418', title: 'Omnibus-W', icon,
     frame: !custom, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
   }

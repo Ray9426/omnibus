@@ -245,7 +245,7 @@ const panes = {
   },
   about() {
     return [h('div', { class: 'card', style: { display: 'flex', gap: 18, alignItems: 'center' } }, h('img', { src: 'assets/icon.png', width: 72, height: 72, style: { borderRadius: 18 }, alt: '' }),
-      h('div', null, h('h3', { style: { fontSize: 22 } }, 'Yomi'), aboutNote())),
+      h('div', null, h('h3', { style: { fontSize: 22 } }, 'Omnibus-W'), aboutNote())),
       h('p', { class: 'note', style: { marginTop: 18 } }, 'Yomi is the Windows companion to DeepSync (Yugen) for Android; the Android app is built on Kotatsu and DropSauce. The layout takes its design cues from Seanime. Metadata comes from AniList; chapter pages from MangaDex or your own files.')]
   },
 }
