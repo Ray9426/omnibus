@@ -6,8 +6,14 @@
     <plurals name="new_chapters">
         <item quantity="other">%1$d 个新章节</item>
     </plurals>
+    <plurals name="manga_failed_to_fetch_new_chapters">
+        <item quantity="other">%1$d 部作品拉取新章节失败。</item>
+    </plurals>
     <plurals name="chapters">
         <item quantity="other">%1$d 个章节</item>
+    </plurals>
+    <plurals name="download_chapters_failed">
+        <item quantity="other">%1$d 章下载失败：%2$s</item>
     </plurals>
     <plurals name="days_ago">
         <item quantity="other">%1$d 天前</item>
@@ -20,5 +26,50 @@
     </plurals>
     <plurals name="minutes">
         <item quantity="other">%1$d 分钟</item>
+    </plurals>
+    <plurals name="stats_categories_selected">
+        <item quantity="other">%1$d 个分类</item>
+    </plurals>
+    <plurals name="stats_pages">
+        <item quantity="other">%1$d 页</item>
+    </plurals>
+    <plurals name="stats_days">
+        <item quantity="other">%1$d 天</item>
+    </plurals>
+    <plurals name="stats_range_months">
+        <item quantity="other">最近 %1$d 个月</item>
+    </plurals>
+    <plurals name="stats_titles">
+        <item quantity="other">%1$d 部作品</item>
+    </plurals>
+    <plurals name="duplicates_remaining">
+        <item quantity="other">还有 %1$d 部作品待确认</item>
+    </plurals>
+    <plurals name="manga_updated">
+        <item quantity="other">%1$d 部作品已更新</item>
+    </plurals>
+    <plurals name="items_per_row">
+        <item quantity="other">每行 %d 个</item>
+    </plurals>
+    <plurals name="imported_titles">
+        <item quantity="other">已导入 %d 部作品</item>
+    </plurals>
+    <plurals name="missing_chapters">
+        <item quantity="other">缺少 %d 章</item>
+    </plurals>
+    <plurals name="delete_read_chapters_keep_summary">
+        <item quantity="other">在你的阅读位置之后保留 %d 章</item>
+    </plurals>
+    <plurals name="fix_selected_sources">
+        <item quantity="other">修复 %d 个源</item>
+    </plurals>
+    <plurals name="manga_count">
+        <item quantity="other">%d 部漫画</item>
+    </plurals>
+    <plurals name="extension_updates_available_message">
+        <item quantity="other">%d 个扩展更新可安装</item>
+    </plurals>
+    <plurals name="episodes_count">
+        <item quantity="other">%1$d 集</item>
     </plurals>
 </resources>

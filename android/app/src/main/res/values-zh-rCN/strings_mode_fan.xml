@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="ds_mode_open_details">打开详情</string>
+    <string name="ds_mode_fan_hint">松开选择 · 长按 %1$ss 打开详情</string>
+    <string name="ds_mode_cycle">切换模式：%1$s</string>
+</resources>

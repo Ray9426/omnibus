@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="widget_continue_reading">继续阅读</string>
+    <string name="widget_continue_reading_description">一键回到上次读的漫画</string>
+    <string name="widget_continue_reading_empty">还没有阅读记录</string>
+    <string name="widget_continue_reading_open">打开</string>
+    <string name="widget_chapter_position">%1$d / %2$d</string>
+    <string name="widget_progress_percent">%1$d%%</string>
+    <string name="widget_stats">阅读统计</string>
+    <string name="widget_stats_description">记录你的阅读时长和连续天数</string>
+    <string name="widget_stats_empty">开始阅读后就能看到统计</string>
+    <string name="widget_stats_today">今天</string>
+    <string name="widget_stats_minutes_short">%1$d 分</string>
+    <string name="widget_stats_hours_short">%1$d 时 %2$d 分</string>
+    <string name="widget_streak">连续阅读</string>
+    <string name="widget_streak_description">当前连续阅读天数和个人最佳记录</string>
+    <string name="widget_streak_days">天连续</string>
+    <string name="widget_streak_best">最佳连续</string>
+    <string name="widget_favorites">收藏</string>
+    <string name="widget_favorites_description">最多把 3 部收藏的漫画钉在主屏幕上</string>
+    <string name="widget_favorites_empty">点击一个位置来钉住收藏</string>
+    <string name="widget_favorites_configure">选择要钉住的收藏</string>
+    <string name="widget_favorites_config_title">钉住收藏</string>
+    <string name="widget_favorites_no_favorites">还没有收藏。请先给一些漫画加入收藏。</string>
+    <string name="widget_favorites_pin_counter">已钉 %1$d / %2$d</string>
+    <string name="widget_favorites_limit_reached">最多只能钉 %1$d 个收藏</string>
+    <string name="widget_history">最近读过</string>
+    <string name="widget_history_description">滑动查看最近读过的作品，直接跳回去</string>
+    <string name="widget_history_empty">还没有读过任何东西</string>
+    <string name="widget_history_read">继续阅读</string>
+    <string name="widget_history_style">小组件样式</string>
+    <string name="widget_history_style_icon">图标网格</string>
+    <string name="widget_history_style_list">列表</string>
+    <string name="widget_cover_content_description">漫画封面</string>
+</resources>
