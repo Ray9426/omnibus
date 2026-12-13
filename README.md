@@ -1,213 +1,117 @@
-<p align="center">
-  <img src="android/assets/app-icon.png" alt="DeepSync app icon" width="112" />
-</p>
+<div align="center">
 
-<h1 align="center">DeepSync</h1>
+# Omnibus
 
-<p align="center">
-  One project, one app per platform: a manga, light-novel and anime reader with tracker sync (AniList, MyAnimeList, MangaBaka).<br />
-  <strong>Yugen</strong> for Android, <strong>Shinkai</strong> for Linux, <strong>Yomi</strong> for Windows.
-</p>
+**三端中文化的 Yomi / DeepSync** · Android · Windows · Linux
 
-<p align="center">
-  <a href="https://github.com/Arthurpendragon9876/DeepSync/releases?q=android-v&expanded=true"><strong>Android (Yugen)</strong></a>
-  |
-  <a href="https://github.com/Arthurpendragon9876/DeepSync/releases?q=shinkai-v&expanded=true"><strong>Linux (Shinkai)</strong></a>
-  |
-  <a href="https://github.com/Arthurpendragon9876/DeepSync/releases?q=yomi-v&expanded=true"><strong>Windows (Yomi)</strong></a>
-  |
-  <a href="https://discord.gg/ydkG7qAG3B"><strong>Discord</strong></a>
-</p>
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Ray9426/omnibus?include_prereleases&style=for-the-badge&logo=github&label=Release)](https://github.com/Ray9426/omnibus/releases)
 
-<p align="center">
-  <a href="https://github.com/Arthurpendragon9876/DeepSync/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Arthurpendragon9876/DeepSync?include_prereleases&style=for-the-badge&logo=github&label=latest"></a>
-  <a href="https://github.com/Arthurpendragon9876/DeepSync/releases"><img alt="Total downloads" src="https://img.shields.io/github/downloads/Arthurpendragon9876/DeepSync/total?style=for-the-badge&logo=github&label=downloads"></a>
-  <a href="https://github.com/Arthurpendragon9876/DeepSync/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Arthurpendragon9876/DeepSync?style=for-the-badge&logo=github"></a>
-  <a href="https://discord.gg/ydkG7qAG3B"><img alt="Join the Discord" src="https://img.shields.io/badge/discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>
-  <a href="LICENSE"><img alt="GPLv3 license" src="https://img.shields.io/github/license/Arthurpendragon9876/DeepSync?style=for-the-badge"></a>
-</p>
+简体中文 · [English](README.en.md)
 
-<p align="center">
-  <a href="https://github.com/Arthurpendragon9876/DeepSync/releases?q=android-v&expanded=true"><img alt="Yugen release" src="https://img.shields.io/github/v/release/Arthurpendragon9876/DeepSync?filter=android-v*&include_prereleases&style=for-the-badge&logo=android&logoColor=white&label=Yugen"></a>
-  <a href="https://github.com/Arthurpendragon9876/DeepSync/releases?q=shinkai-v&expanded=true"><img alt="Shinkai release" src="https://img.shields.io/github/v/release/Arthurpendragon9876/DeepSync?filter=shinkai-v*&include_prereleases&style=for-the-badge&logo=linux&logoColor=white&label=Shinkai"></a>
-  <a href="https://github.com/Arthurpendragon9876/DeepSync/releases?q=yomi-v&expanded=true"><img alt="Yomi release" src="https://img.shields.io/github/v/release/Arthurpendragon9876/DeepSync?filter=yomi-v*&include_prereleases&style=for-the-badge&logo=windows&logoColor=white&label=Yomi"></a>
-</p>
+</div>
 
-<p align="center">
-  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white">
-  <img alt="Linux" src="https://img.shields.io/badge/Linux-AppImage%20%7C%20deb%20%7C%20pacman-FCC624?style=for-the-badge&logo=linux&logoColor=black">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white">
-  <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white">
-  <img alt="Electron" src="https://img.shields.io/badge/Electron-47848F?style=for-the-badge&logo=electron&logoColor=white">
-</p>
+---
 
-## About
+## 这是什么
 
-**DeepSync** is the project. Each platform gets its own app with its own name:
+Omnibus 是 [Yomi](https://github.com/Project-DeepSync/Yugen) / [DeepSync](https://github.com/Project-DeepSync/Yugen) 的**中文化分支**——一个追番 / 追漫 / 追轻小说的阅读器，支持 AniList / MyAnimeList / MangaBaka 同步。
 
-| App | Platform | Status | Download |
-| --- | --- | --- | --- |
-| [**Yugen**](android) | Android | Beta (stable 0.1.0 is also available) | [Releases](https://github.com/Arthurpendragon9876/DeepSync/releases?q=android-v&expanded=true) |
-| [**Shinkai**](desktop/shinkai) | Linux | Beta | [Releases](https://github.com/Arthurpendragon9876/DeepSync/releases?q=shinkai-v&expanded=true) |
-| [**Yomi**](desktop/yomi) | Windows | Beta | [Releases](https://github.com/Arthurpendragon9876/DeepSync/releases?q=yomi-v&expanded=true) |
+上游界面全英文，Omnibus 把**界面文字整层换成简体中文**，功能逻辑一行没动。
 
-All three are free and open source. None of them includes any content: sources come from extensions and repositories that you add yourself.
+| 平台 | 上游叫 | Omnibus 状态 |
+|---|---|---|
+| Android | Yugen | ✅ 已中文化（1183 条词条），arm64-v8a |
+| Windows | Yomi | ✅ 已中文化（612 条词条），安装向导可自选安装位置 |
+| Linux | Shinkai | ✅ 已中文化（同 Windows 词表），**暂未出包** |
 
-Please give the repo a star if you like the project. It helps more people find it.
+## 这次改了什么（v0.1.0）
 
-## Screenshots
+1. **Android 全界面中文化** —— 补齐 1183 条简中词条（strings 1101 + plurals 17 + cloudstream 40 + widget 32 + mode_fan 3），界面从「38% 中文」变成全中文
+2. **Windows / Linux 全界面中文化** —— 新增 renderer 中央 `t()` 层 + 612 条词表，Windows/Linux 两端共用同一套词表
+3. **Windows 安装器改版** —— 从「一键安装」改成安装向导，**可自选安装位置**、中文界面；目标目录不存在时直接点安装，程序自动创建
+4. **Windows 便携版真便携** —— 新增 `.portable` 标记机制，数据存在 exe 同级的 `Omnibus-W-Data\`，不碰 `%APPDATA%`；整个文件夹可以随便搬走
+5. **内置 Java 17 与扩展桥接** —— Aniyomi / Mihon 扩展可以直接跑，不用另装 Java
+6. **版本号从 0.1.0 重新起算** —— 这是 Omnibus 的第一个版本
 
-<p align="center">
-  <img src="android/assets/home_card_banner-preview.webp" alt="Yugen Home with the card banner" width="23%" />
-  <img src="android/assets/details_tracker_metadata-preview.webp" alt="Yugen Home with the panels banner" width="23%" />
-  <img src="android/assets/home_metadata_sheet-preview.webp" alt="Yugen metadata source picker" width="23%" />
-  <img src="android/assets/novel_listen_tts-preview.webp" alt="Yugen novel reader with text-to-speech" width="23%" />
-</p>
+## 怎么用
 
-<p align="center">
-  <sub>Yugen (Android): Home (card banner) | Home (panels banner) | Metadata source | Novel reader with text-to-speech</sub>
-</p>
+### Android
 
-<p align="center">
-  <img src="android/assets/anime_player-preview.webp" alt="Yugen anime player" width="70%" />
-</p>
+下载 `Omnibus-A-v0.1.0-arm64.apk`，传到手机点安装。
 
-<p align="center">
-  <sub>Yugen (Android): anime player</sub>
-</p>
+- 仅 **arm64-v8a**（Android 8.0+），arm64 机型可装
+- 用 **debug key** 签名：能装，但**不能覆盖安装上游正式签名的包**（需先卸载上游，会丢数据）
 
-<p align="center">
-  <img src="desktop/shinkai/docs/home.jpg" alt="Shinkai home" width="48%" />
-  <img src="desktop/yomi/docs/home.jpg" alt="Yomi home" width="48%" />
-</p>
+### Windows
 
-<p align="center">
-  <sub>Shinkai (Linux) | Yomi (Windows)</sub>
-</p>
+**方式一 · 安装版（推荐）**
 
-## Highlights
+下载 `Omnibus-W-Setup-0.1.0-x64.exe`，双击安装：
 
-- Manga, webtoon, light-novel and anime in one project, with the same Home layout, themes and tracker behaviour on every platform.
-- Tracking with AniList, MyAnimeList and MangaBaka. Progress is never moved backwards, so syncing twice or from two devices is safe.
-- **Yugen:** extension engine for Mihon, Tsundoku and Aniyomi APK extensions and LNReader JS plugins, EPUB import, GitHub, Dropbox and WebDAV sync, local backup and restore (Kotatsu, Mihon and Anikku backups), widgets and app lock.
-- **Shinkai:** Seanime-style layout, 13 colour themes (light and dark), local library scanner, built-in player or mpv, EPUB and manga readers.
-- **Yomi:** Windows 11 look (Mica backdrop, native caption buttons), per-user installer with Java and the extension bridge bundled, taskbar progress, jump list and tray.
-- Free and open source under the GPLv3 license.
+1. 中文界面，选「仅为当前用户安装」（不弹 UAC）
+2. 「选定安装位置」页可点「浏览…」自选目录，**默认 `D:\Omnibus\`**
+3. 目标目录不存在也能直接点安装，程序自动创建
 
-<details>
-<summary><strong>More about each app</strong></summary>
+数据存 `%APPDATA%\Yomi`。
 
-- **Yugen (Android):** full details, features and the project structure are in [`android/README.md`](android/README.md). The release history is in [`android/CHANGELOG.md`](android/CHANGELOG.md).
-- **Shinkai (Linux):** [`desktop/shinkai/README.md`](desktop/shinkai/README.md) covers running from source, themes, packages and what each part does.
-- **Yomi (Windows):** [`desktop/yomi/README.md`](desktop/yomi/README.md) covers the installer, the bundled Java runtime and the Windows-specific features.
+**方式二 · 便携版**
 
-</details>
+下载 `Omnibus-W-Portable-0.1.0-x64.zip` 解压到任意目录（桌面、U 盘、D 盘都行），双击 `Omnibus-W.exe`。
 
-## Install
+- 目录里的 `.portable` 是便携开关：数据存**同级 `Omnibus-W-Data\`**，不碰 `%APPDATA%`
+- 整个文件夹（含数据）随便搬走；删掉整个文件夹 = 彻底卸载，系统不留痕迹
+- 想改成普通模式：删掉 `.portable` 再启动，数据就回到 `%APPDATA%`
 
-### Android (Yugen)
+## 已知问题
 
-1. Open the [Android releases](https://github.com/Arthurpendragon9876/DeepSync/releases?q=android-v&expanded=true) and download the newest `Yugen` APK. Releases marked **Pre-release** are betas.
-2. Install it on an Android 8.0+ device. Android may ask you to allow installs from your browser or file manager. That is normal for APKs downloaded outside the Play Store.
-3. Open **Explore > Manage**, add an extension repository, install the extensions you want and start reading.
+- **Windows 包未签名** —— SmartScreen 会提示「更多信息 → 仍要运行」
+- **Android 用 debug key 签名** —— 不能覆盖安装上游正式包（需先卸载）
+- **Linux 端已改词表但未出包** —— 本机没有 WSL / Docker，走 CI 出
+- **桌面端只做了 DOM 桩级渲染验证与 dev:web 起服验证** —— 真窗 UI 未逐页走查
+- **桌面端少数动态拼接文案仍是英文**（如「N chapters」「N episodes」）
+- **上游同步风险** —— 上游更新后部分词条会失配；Omnibus 有一套失配检测脚本，列出全部失配项，只需改词表一个文件
 
-### Linux (Shinkai)
+## 与上游的差异
 
-1. Open the [Shinkai releases](https://github.com/Arthurpendragon9876/DeepSync/releases?q=shinkai-v&expanded=true) and pick a package:
-   - **AppImage:** `chmod +x Shinkai-*.AppImage && ./Shinkai-*.AppImage`
-   - **Arch / CachyOS:** `sudo pacman -U shinkai-*.pacman`
-   - **Debian / Ubuntu:** `sudo apt install ./shinkai_*.deb`
-   - **tar.gz:** unpack it anywhere and run the executable inside.
-2. If the AppImage stops with a sandbox error on your distro, start it with `--no-sandbox`.
+| | Omnibus | 上游 DeepSync |
+|---|---|---|
+| 界面语言 | 简体中文 | 英文 |
+| 包标识 / 协议 | `com.kotatsu.deepsync` / `deepsync://` **全部保留** | 同 |
+| 桌面端英文原句 | 保留在代码里，只包一层 `t('...')` | — |
+| 词表 key | 即英文原文，上游改词后跑脚本列失配 | — |
 
-### Windows (Yomi)
+换句话说：**升级上游不会丢你的数据，也不会覆盖你的个性化设置**。
 
-1. Open the [Yomi releases](https://github.com/Arthurpendragon9876/DeepSync/releases?q=yomi-v&expanded=true) and download `Yomi-Setup-*.exe`.
-2. Run it. The installer is per-user, so it does not ask for administrator rights. It is **unsigned**, so Windows SmartScreen may show a warning: choose **More info > Run anyway**.
-3. Java and the extension bridge are inside the installer, so extensions work without installing anything else.
+## 编译
 
-## Backups between apps
+```bash
+# 桌面端
+cd desktop/yomi
+npm install
+npm run dev:web        # 开发服务器
+npm run dist:win       # 出 Windows 包（zip + Setup.exe）
 
-The Android app and the desktop apps use different backup formats for now. Favourites, categories and history can be moved from Android to Shinkai (for titles that are tracked with AniList), and progress stays in step through AniList itself. The details and the limits are in [docs/BACKUP.md](docs/BACKUP.md).
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=Arthurpendragon9876%2FDeepSync&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Arthurpendragon9876/DeepSync&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Arthurpendragon9876/DeepSync&type=Date" />
-   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Arthurpendragon9876/DeepSync&type=Date" />
- </picture>
-</a>
-
-## FAQ
-
-### What is the difference between DeepSync, Yugen, Shinkai and Yomi?
-> DeepSync is the project. Yugen is its Android app, Shinkai its Linux app and Yomi its Windows app.
-
-### Do the apps include manga, novels or anime?
-> No. They do not include any built-in content. Sources come from external extensions, plugins and repositories added by users.
-
-### Are they free?
-> Yes. All of them are free and open source under the GPLv3 license.
-
-### How do updates work?
-> Releases are published on GitHub, one per platform, tagged `android-v...`, `shinkai-v...` and `yomi-v...`. Download the newest one for your platform from the Releases page. Releases marked **Pre-release** are betas.
-
-### Why does Windows warn me when I install Yomi?
-> The installer is not code-signed yet. Choose **More info > Run anyway**.
-
-### Can I contribute?
-> Yes. Pull requests for patches, fixes and new features are welcome.
-
-## Repository layout
-
-```plaintext
-DeepSync/
-├── android/           # Yugen: the Android app (Kotlin, Jetpack Compose, Gradle)
-├── desktop/
-│   ├── shinkai/       # Linux app (Electron)
-│   └── yomi/          # Windows app (Electron)
-├── docs/              # Cross-app documentation (backups)
-└── .github/workflows/ # One workflow per build: android-*, shinkai-linux, yomi-windows
+# Android
+cd android
+./gradlew :app:assembleRelease
 ```
 
-## GitHub Actions
+Windows 打包需要 Java 17 JRE 与扩展桥接 jar，放在 `desktop/yomi/build/win/` 下（`npm run fetch:win-runtime`）。
 
-Each build has its own workflow and its own tag prefix, so releasing one never starts another.
+## 许可
 
-| Workflow | When it runs | Output |
-| --- | --- | --- |
-| `android-preview.yml` | manually | preview APK artifact |
-| `android-release.yml` | manually (enter a version such as `0.1.2-beta.1`) | GitHub release `android-v<version>` with the APK. A version with a suffix is published as a pre-release |
-| `shinkai-linux.yml` | manually, or tag `shinkai-v*` | Linux packages as an artifact, pre-release on tag |
-| `yomi-windows.yml` | manually, or tag `yomi-v*` | Windows installer as an artifact, release on tag |
-| `backup-bridge-test.yml` | pull requests touching the backup converter | test run |
+**GPL-3.0** —— 本项目基于 [DeepSync](https://github.com/Project-DeepSync/Yugen) 修改，遵循其 GPL-3.0 许可。
 
-A Shinkai or Yomi tag must match the `version` in that app's `package.json`, or the build stops. For example: `git tag shinkai-v0.4.15 && git push origin shinkai-v0.4.15`.
+源码完整包含在本仓库中。致谢原作者 [Arthurpendragon9876](https://github.com/Arthurpendragon9876) 与整个开源漫画阅读器社区。
 
-## Contribute
+上游原始 README 见 [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md)。
 
-1. Fork the repository.
-2. Create a focused branch for your change.
-3. Build the part you are changing: `cd android && ./gradlew :app:assembleDebug`, or `cd desktop/shinkai && npm ci && npm start` (the same in `desktop/yomi`).
-4. For user-visible Android changes, add a line to the unreleased section of `android/CHANGELOG.md`.
-5. Open a Pull Request with a short explanation of what changed.
+## 文件清单
 
-Small fixes are welcome. Clear screenshots or short screen recordings are extra helpful for UI changes.
-
-## Credits
-
-DeepSync exists because of the work already done by the open-source Android manga reader community.
-
-Special thanks to [DropSauce](https://github.com/HuzaifaKhalid1311/DropSauce) by HuzaifaKhalid1311, the main branch the Android app is built on, and to the original [Kotatsu](https://github.com/KotatsuApp/Kotatsu) developers, the [LNReader](https://github.com/LNReader/lnreader) developers and the [Mihon](https://github.com/mihonapp/mihon) developers and community for the ideas, code, source ecosystem and long-running maintenance work that helped shape projects like this.
-
-## License
-
-[![GNU GPLv3 Image](https://www.gnu.org/graphics/gplv3-127x51.png)](http://www.gnu.org/licenses/gpl-3.0.en.html)
-
-All programs from the DeepSync project are free, open-source programs under the GPL license. You may copy, distribute, and modify the software as long as you keep track of changes/dates in the source files. Any modifications to the software, including code licensed under the GPL (via a compiler), must also be provided under the GPL license.
-
-## Disclaimer
-
-The developer(s) of this application do not have any affiliation with the content providers available. If there is any content, it is provided by external libraries added or imported by users; the applications themselves do not include any built-in content.
+| 文件 | 字节 | 说明 |
+|---|---|---|
+| `Omnibus-A-v0.1.0-arm64.apk` | 23,612,613 | Android，仅 arm64-v8a |
+| `Omnibus-W-Portable-0.1.0-x64.zip` | 195,267,194 | Windows 便携版 |
+| `Omnibus-W-Setup-0.1.0-x64.exe` | 151,971,568 | Windows 安装版 |
+| `SHA256SUMS.txt` | — | 校验和 |
