@@ -1,0 +1,5 @@
+Omnibus-W portable marker.
+
+The presence of this file makes the app keep its data (library, settings, logins, cache)
+in an "Omnibus-W-Data" folder next to the executable instead of %APPDATA%, so the whole
+folder can be moved anywhere and uninstalling means deleting it.

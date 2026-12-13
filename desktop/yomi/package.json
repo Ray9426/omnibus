@@ -1,7 +1,7 @@
 {
   "name": "yomi",
   "productName": "Omnibus-W",
-  "version": "0.5.0",
+  "version": "0.1.0",
   "description": "Yomi: anime, manga and light novels on Windows, with tracker sync (part of the DeepSync project)",
   "main": "main/main.js",
   "license": "GPL-3.0-only",
@@ -13,7 +13,6 @@
     "fetch:win-runtime": "node tools/fetch-win-runtime.js",
     "build:win": "bash tools/build-yomi.sh",
     "dist:win": "node tools/fetch-win-runtime.js && electron-builder --win --x64 --config electron-builder.win.js --publish never",
-    "dist:green": "node tools/build-green-exe.js",
     "pack:win": "node tools/fetch-win-runtime.js && electron-builder --win --x64 --dir --config electron-builder.win.js --publish never"
   },
   "devDependencies": {

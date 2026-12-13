@@ -18,6 +18,16 @@ app.setName('Yomi')
   const legacy = path.join(app.getPath('appData'), 'DeepSync')
   if (fs.existsSync(legacy) && !fs.existsSync(path.join(app.getPath('appData'), 'Yomi'))) app.setPath('userData', legacy)
 }
+
+// 便携模式（portable build）：exe 同级带 .portable 标记时，把数据目录放在 exe 旁边而不是 %APPDATA%。
+// 这样整个文件夹可以随便搬走，卸载 = 删文件夹，系统里不留痕迹。
+// 优先级最高：显式的 --user-data-dir 仍然赢（Electron 自己会先处理）。
+if (!process.argv.some((a) => a.startsWith('--user-data-dir'))) {
+  const portableFlag = path.join(path.dirname(app.getPath('exe')), '.portable')
+  if (fs.existsSync(portableFlag)) {
+    app.setPath('userData', path.join(path.dirname(app.getPath('exe')), 'Omnibus-W-Data'))
+  }
+}
 if (isWin) {
   // HEVC (x265) is common in anime releases; let Chromium use the GPU's decoder where the hardware has one.
   app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport')
