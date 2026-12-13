@@ -49,6 +49,8 @@ module.exports = {
     deleteAppDataOnUninstall: false, // library links, history and the downloaded runtime survive an uninstall / reinstall
     differentialPackage: true, // blockmap, so updates download only what changed
     artifactName: 'Omnibus-W-Setup-${version}-${arch}.${ext}',
+    // 自定义默认安装目录 + 保证 $INSTDIR 合法（NSIS 会因路径畸形禁用「安装」按钮）
+    include: 'tools/nsis/custom-portable.nsh',
   },
   fileAssociations: [
     { ext: 'cbz', name: 'Comic Book Archive', description: 'Comic Book Archive (CBZ)', role: 'Viewer' },
