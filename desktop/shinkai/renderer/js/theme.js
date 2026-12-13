@@ -1,8 +1,9 @@
 // Theme = one of the Android app's colour schemes (css/theme.css); mode = dark | light | system; amoled = pure-black dark background.
+import { t } from './i18n/index.js'
 import { THEMES, DEFAULT_THEME } from './theme-data.js'
 
 export const MODES = [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']]
-const dark = matchMedia('(prefers-color-scheme: dark)')
+const dark = matchMedia(t("(prefers-color-scheme: dark)"))
 let current = { theme: DEFAULT_THEME, colorMode: 'dark', amoled: false }
 
 const resolve = (m) => (m === 'system' ? (dark.matches ? 'dark' : 'light') : m === 'light' ? 'light' : 'dark')

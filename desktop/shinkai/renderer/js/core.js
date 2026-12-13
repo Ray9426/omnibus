@@ -1,3 +1,4 @@
+import { t } from './i18n/index.js'
 // Core runtime shared by every view. No framework: plain DOM + a tiny hyperscript helper.
 
 // ---- DOM helper ------------------------------------------------------------------------------------------------
@@ -201,7 +202,7 @@ export async function render() {
     try {
       node = await r.view({ params, query, path })
     } catch (e) {
-      node = h('div', { class: 'empty' }, h('h3', null, 'Something went wrong'), h('p', null, e.message), h('button', { class: 'btn', onclick: render }, 'Retry'))
+      node = h('div', { class: 'empty' }, h('h3', null, t("Something went wrong")), h('p', null, e.message), h('button', { class: 'btn', onclick: render }, t("Retry")))
       console.error(e)
     }
     if (token !== renderToken) return

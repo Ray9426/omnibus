@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.js'
 import { SUB_LANGS } from '../subs.js'
 import { PROVIDERS, activeProvider, catalogueOn, fromTracker, openMetadataSheet } from '../metadata.js'
 import { mountFab } from '../fab.js'
@@ -39,7 +40,7 @@ function shortcutsEditor() {
       const t = tokenOf(e)
       stop()
       if (t === 'escape') return draw()
-      if (e.ctrlKey || e.metaKey || e.altKey) return (toast('Shortcuts can’t use Ctrl, Alt or ⌘', true), draw())
+      if (e.ctrlKey || e.metaKey || e.altKey) return (toast(t("Shortcuts can’t use Ctrl, Alt or ⌘"), true), draw())
       if (!isBindable(t)) return (toast(/^[0-9]$/.test(t) ? 'Number keys are reserved for jumping to 0-90 % of the video' : 'That key can’t be used', true), draw())
       const { map, stolen } = assign(S.settings.player.keys, id, t)
       if (stolen) toast(`${labelOf(t)} moved here from “${PLAYER_ACTIONS.find((a) => a[0] === stolen)[1]}”`)
@@ -54,12 +55,12 @@ function shortcutsEditor() {
     box.replaceChildren(
       ...PLAYER_ACTIONS.map(([id, name]) => h('div', { class: 's-row ks-row' }, h('b', null, name),
         h('div', { class: 'ks-keys' },
-          ...map[id].map((t) => h('span', { class: 'ks-chip' }, h('kbd', null, labelOf(t)), h('button', { class: 'ks-x', title: 'Remove this key', 'aria-label': 'Remove ' + labelOf(t), onclick: () => save(unassign(S.settings.player.keys, id, t)) }, '×'))),
-          !map[id].length && h('span', { class: 'd' }, 'No key'),
+          ...map[id].map((t) => h('span', { class: 'ks-chip' }, h('kbd', null, labelOf(t)), h('button', { class: 'ks-x', title: t("Remove this key"), 'aria-label': t("Remove ") + labelOf(t), onclick: () => save(unassign(S.settings.player.keys, id, t)) }, '×'))),
+          !map[id].length && h('span', { class: 'd' }, t("No key")),
           h('button', { class: 'btn sm' + (capturing === id ? ' primary' : ''), onclick: () => (capturing === id ? (stop?.(), draw()) : listen(id)) }, capturing === id ? 'Press a key… (Esc cancels)' : '+ Add key')))),
       h('div', { style: { display: 'flex', gap: 12, alignItems: 'center', margin: '4px 0 6px' } },
-        h('button', { class: 'btn', disabled: !custom, onclick: () => { stop?.(); save(defaultKeys()) } }, 'Reset to defaults'),
-        h('span', { class: 'note' }, 'Number keys 0-9 (jump to 0-90 %) and Esc stay fixed. A key does one thing, so adding one that’s taken moves it.')))
+        h('button', { class: 'btn', disabled: !custom, onclick: () => { stop?.(); save(defaultKeys()) } }, t("Reset to defaults")),
+        h('span', { class: 'note' }, t("Number keys 0-9 (jump to 0-90 %) and Esc stay fixed. A key does one thing, so adding one that’s taken moves it."))))
   }
   draw()
   return box
@@ -67,8 +68,8 @@ function shortcutsEditor() {
 
 // Version comes from the main process (Windows); a dev run in the browser just shows the licence.
 const aboutNote = () => {
-  const n = h('div', { class: 'note' }, 'GPL-3.0 · Windows')
-  Promise.resolve(window.deepsync.win.info?.()).then((i) => i && i.version && (n.textContent = `Version ${i.version} · GPL-3.0 · Windows`)).catch(() => {})
+  const n = h('div', { class: 'note' }, t("GPL-3.0 · Windows"))
+  Promise.resolve(window.deepsync.win.info?.()).then((i) => i && i.version && (n.textContent = `${t("Version")} ${i.version} ${t("· GPL-3.0 · Windows")}`)).catch(() => {})
   return n
 }
 
@@ -86,48 +87,48 @@ const panes = {
     const grid = h('div', { class: 'style-cards' }, styles.map(([k, n, d, cls]) => h('div', { class: 'style-card' + (S.settings.bannerStyle === k ? ' on' : ''), onclick: async () => { await saveSettings({ bannerStyle: k }); grid.querySelectorAll('.style-card').forEach((c, i) => c.classList.toggle('on', styles[i][0] === k)) } },
       h('div', { class: 'pv ' + (k === 'panels' ? '' : cls) }, k === 'card' ? [h('i'), h('em')] : k === 'panels' ? h('div', { class: 'pv-pan' }, [h('i'), h('i'), h('i'), h('i')]) : null), h('b', null, n), h('span', null, d))))
     return [
-      row('Color mode', 'Dark, light, or follow Windows', segmented(MODES, S.settings.colorMode || 'system', async (v) => { await setTheme({ colorMode: v }); drawThemes() })),
-      row('AMOLED black', 'Pure black background in dark mode', switchEl(!!S.settings.amoled, (v) => setTheme({ amoled: v }))),
-      row('Startup animation', 'Play the Yomi splash screen when the app opens', switchEl(S.settings.startupAnimation !== false, async (v) => { await saveSettings({ startupAnimation: v }); setStartupAnimation(v) })),
-      h('div', { class: 'h3' }, 'Theme'), h('p', { class: 'note', style: { marginBottom: 10 } }, 'The same color themes as the Android app.'), tgrid,
-      h('div', { class: 'h3' }, 'Home banner style'), grid,
-      row('Auto-rotate banner', 'Advance to the next title every 8 seconds', switchEl(S.settings.autoRotate, (v) => saveSettings({ autoRotate: v }))),
-      row('Metadata source', `Which tracker drives Home, search and titles opened from a source. Now: ${catalogueOn() ? 'Source catalogue' : PROVIDERS[activeProvider()].name}, covers and info from ${fromTracker() ? 'the tracker' : 'the source'}. Same as the floating preferences button.`, h('button', { class: 'btn', onclick: () => openMetadataSheet() }, icon('sliders', 18), 'Configure')),
-      row('Floating buttons', 'The preferences and mode buttons in the corner of every page. Tap the mode button to continue, drag it to switch mode, hold it for the last title’s details. Needs a restart of the page.', switchEl(S.settings.floatingButtons !== false, async (v) => { await saveSettings({ floatingButtons: v }); mountFab() })),
-      row('Title language', 'How titles are displayed everywhere', sel(S.settings.titleLanguage, [['romaji', 'Romaji'], ['english', 'English'], ['native', 'Native']], (v) => saveSettings({ titleLanguage: v }))),
-      !WIN && row('Custom title bar', 'Draw window buttons inside the app. Leave off to use your window manager’s title bar (Hyprland, KDE, GNOME…). Needs a restart.', switchEl(S.settings.customTitlebar, (v) => { saveSettings({ customTitlebar: v }); toast('Restart Yomi to apply') })),
+      row(t("Color mode"), t("Dark, light, or follow Windows"), segmented(MODES, S.settings.colorMode || 'system', async (v) => { await setTheme({ colorMode: v }); drawThemes() })),
+      row(t("AMOLED black"), t("Pure black background in dark mode"), switchEl(!!S.settings.amoled, (v) => setTheme({ amoled: v }))),
+      row(t("Startup animation"), t("Play the Yomi splash screen when the app opens"), switchEl(S.settings.startupAnimation !== false, async (v) => { await saveSettings({ startupAnimation: v }); setStartupAnimation(v) })),
+      h('div', { class: 'h3' }, t("Theme")), h('p', { class: 'note', style: { marginBottom: 10 } }, t("The same color themes as the Android app.")), tgrid,
+      h('div', { class: 'h3' }, t("Home banner style")), grid,
+      row(t("Auto-rotate banner"), t("Advance to the next title every 8 seconds"), switchEl(S.settings.autoRotate, (v) => saveSettings({ autoRotate: v }))),
+      row(t("Metadata source"), `${t("Which tracker drives Home, search and titles opened from a source. Now:")} ${catalogueOn() ? 'Source catalogue' : PROVIDERS[activeProvider()].name}, covers and info from ${fromTracker() ? 'the tracker' : 'the source'}${t(". Same as the floating preferences button.")}`, h('button', { class: 'btn', onclick: () => openMetadataSheet() }, icon('sliders', 18), t("Configure"))),
+      row(t("Floating buttons"), t("The preferences and mode buttons in the corner of every page. Tap the mode button to continue, drag it to switch mode, hold it for the last title’s details. Needs a restart of the page."), switchEl(S.settings.floatingButtons !== false, async (v) => { await saveSettings({ floatingButtons: v }); mountFab() })),
+      row(t("Title language"), t("How titles are displayed everywhere"), sel(S.settings.titleLanguage, [['romaji', 'Romaji'], ['english', 'English'], ['native', 'Native']], (v) => saveSettings({ titleLanguage: v }))),
+      !WIN && row(t("Custom title bar"), t("Draw window buttons inside the app. Leave off to use your window manager’s title bar (Hyprland, KDE, GNOME…). Needs a restart."), switchEl(S.settings.customTitlebar, (v) => { saveSettings({ customTitlebar: v }); toast(t("Restart Yomi to apply")) })),
     ].filter(Boolean)
   },
   // Windows-only: every switch saves to settings.windows and asks the main process to apply it straight away.
   windows() {
     const W = () => S.settings.windows || {}
     const apply = async (patch) => { await saveSettings({ windows: patch }); return window.deepsync.win.apply().catch(() => null) }
-    const status = h('p', { class: 'note', style: { marginBottom: 14 } }, 'Checking your Windows version…')
+    const status = h('p', { class: 'note', style: { marginBottom: 14 } }, t("Checking your Windows version…"))
     window.deepsync.win.info().then((i) => {
       status.textContent = !i ? '' : i.material === 'none'
-        ? `Windows build ${i.build}: ${i.win11 ? 'transparency is off in Windows personalisation, or a high-contrast theme is on, so the window is solid.' : 'Mica and Acrylic need Windows 11 22H2 or newer, so the window is solid.'}`
-        : `Windows build ${i.build}: drawing the ${i.material} backdrop.`
+        ? `${t("Windows build")} ${i.build}: ${i.win11 ? 'transparency is off in Windows personalisation, or a high-contrast theme is on, so the window is solid.' : 'Mica and Acrylic need Windows 11 22H2 or newer, so the window is solid.'}`
+        : `${t("Windows build")} ${i.build}: drawing the ${i.material} backdrop.`
     }).catch(() => {})
     const upd = h('button', { class: 'btn', onclick: async (e) => {
       e.currentTarget.disabled = true
       const r = await window.deepsync.win.checkUpdates().catch((x) => ({ error: x.message }))
       e.currentTarget.disabled = false
       toast(!r || r.enabled === false ? 'Updates are not configured in this build' : r.error ? 'Update check failed: ' + r.error : 'You are up to date (or an update is downloading)', !!r?.error)
-    } }, icon('sync', 18), 'Check now')
+    } }, icon('sync', 18), t("Check now"))
     return [status,
-      row('Window material', 'Mica and Acrylic let your wallpaper tint the window. They need Windows 11 22H2+ and fall back to solid on Windows 10.', sel(W().material || 'auto', [['auto', 'Automatic'], ['mica', 'Mica'], ['acrylic', 'Acrylic'], ['tabbed', 'Mica Alt'], ['none', 'Solid']], async (v) => { await apply({ material: v }) })),
-      row('Use Windows accent colour', 'Highlights and progress bars follow your Windows accent colour instead of the colours of the chosen theme.', switchEl(!!W().systemAccent, (v) => apply({ systemAccent: v }))),
-      row('Close button hides to tray', 'Yomi keeps running in the notification area (right-click the tray icon to quit).', switchEl(!!W().closeToTray, (v) => apply({ closeToTray: v }))),
-      row('Minimise sends to tray', 'Minimising hides the window from the taskbar until you click the tray icon.', switchEl(!!W().minimizeToTray, (v) => apply({ minimizeToTray: v }))),
-      row('Start with Windows', 'Opens Yomi when you sign in (hidden in the tray when the close button hides to tray).', switchEl(!!W().startWithWindows, (v) => apply({ startWithWindows: v }))),
-      row('Toast notifications', 'Library scans and Java runtime setup notify you when Yomi is in the background. Windows Focus Assist and quiet hours apply.', switchEl(W().notifications !== false, (v) => apply({ notifications: v }))),
-      row('Taskbar progress', 'Shows scan and download progress on the Yomi taskbar button.', switchEl(W().taskbarProgress !== false, (v) => apply({ taskbarProgress: v }))),
-      row('Automatic updates', 'Checks for a new version in the background and installs it quietly when you close Yomi.', h('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } }, upd, switchEl(W().checkUpdates !== false, (v) => apply({ checkUpdates: v })))),
+      row(t("Window material"), t("Mica and Acrylic let your wallpaper tint the window. They need Windows 11 22H2+ and fall back to solid on Windows 10."), sel(W().material || 'auto', [['auto', 'Automatic'], ['mica', 'Mica'], ['acrylic', 'Acrylic'], ['tabbed', 'Mica Alt'], ['none', 'Solid']], async (v) => { await apply({ material: v }) })),
+      row(t("Use Windows accent colour"), t("Highlights and progress bars follow your Windows accent colour instead of the colours of the chosen theme."), switchEl(!!W().systemAccent, (v) => apply({ systemAccent: v }))),
+      row(t("Close button hides to tray"), t("Yomi keeps running in the notification area (right-click the tray icon to quit)."), switchEl(!!W().closeToTray, (v) => apply({ closeToTray: v }))),
+      row(t("Minimise sends to tray"), t("Minimising hides the window from the taskbar until you click the tray icon."), switchEl(!!W().minimizeToTray, (v) => apply({ minimizeToTray: v }))),
+      row(t("Start with Windows"), t("Opens Yomi when you sign in (hidden in the tray when the close button hides to tray)."), switchEl(!!W().startWithWindows, (v) => apply({ startWithWindows: v }))),
+      row(t("Toast notifications"), t("Library scans and Java runtime setup notify you when Yomi is in the background. Windows Focus Assist and quiet hours apply."), switchEl(W().notifications !== false, (v) => apply({ notifications: v }))),
+      row(t("Taskbar progress"), t("Shows scan and download progress on the Yomi taskbar button."), switchEl(W().taskbarProgress !== false, (v) => apply({ taskbarProgress: v }))),
+      row(t("Automatic updates"), t("Checks for a new version in the background and installs it quietly when you close Yomi."), h('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } }, upd, switchEl(W().checkUpdates !== false, (v) => apply({ checkUpdates: v })))),
     ]
   },
   home() {
     const hidden = new Set(S.settings.hiddenCarousels)
-    return [h('p', { class: 'note', style: { marginBottom: 14 } }, 'Switch Home rows on or off. Changes apply the next time you open Home.'),
+    return [h('p', { class: 'note', style: { marginBottom: 14 } }, t("Switch Home rows on or off. Changes apply the next time you open Home.")),
       ...CAROUSELS.map(([k, n, d]) => row(n, d, switchEl(!hidden.has(k), async (v) => { v ? hidden.delete(k) : hidden.add(k); await saveSettings({ hiddenCarousels: [...hidden] }) })))]
   },
   trackers() {
@@ -136,22 +137,22 @@ const panes = {
     const draw = () => {
       box.replaceChildren()
       if (S.user) {
-        box.append(row(S.user.name, 'Connected to AniList. Progress is synced when you finish an episode or chapter.', h('button', { class: 'btn danger', onclick: async () => { await api('anilist:logout'); S.user = null; window.dispatchEvent(new Event('ds:user')); draw() } }, 'Sign out')))
+        box.append(row(S.user.name, t("Connected to AniList. Progress is synced when you finish an episode or chapter."), h('button', { class: 'btn danger', onclick: async () => { await api('anilist:logout'); S.user = null; window.dispatchEvent(new Event('ds:user')); draw() } }, t("Sign out"))))
         return
       }
-      const cid = h('input', { class: 'input', placeholder: 'AniList client ID', value: t.clientId || '', onchange: () => api('anilist:login', { clientId: cid.value.trim() }) })
-      const tok = h('input', { class: 'input', placeholder: 'Paste access token', type: 'password' })
+      const cid = h('input', { class: 'input', placeholder: t("AniList client ID"), value: t.clientId || '', onchange: () => api('anilist:login', { clientId: cid.value.trim() }) })
+      const tok = h('input', { class: 'input', placeholder: t("Paste access token"), type: 'password' })
       box.append(h('div', { class: 'card' },
-        h('p', { class: 'note' }, '1. Create a client at ', h('a', { href: '#', onclick: (e) => (e.preventDefault(), window.open('https://anilist.co/settings/developer')) }, 'anilist.co/settings/developer'), ' with the redirect URL ', h('code', null, 'https://anilist.co/api/v2/oauth/pin'), '.', h('br'), '2. Enter its client ID, open the login page and approve access.', h('br'), '3. Paste the token AniList shows you here.'),
+        h('p', { class: 'note' }, t("1. Create a client at "), h('a', { href: '#', onclick: (e) => (e.preventDefault(), window.open('https://anilist.co/settings/developer')) }, t("anilist.co/settings/developer")), t(" with the redirect URL "), h('code', null, 'https://anilist.co/api/v2/oauth/pin'), '.', h('br'), t("2. Enter its client ID, open the login page and approve access."), h('br'), t("3. Paste the token AniList shows you here.")),
         h('div', { style: { display: 'grid', gap: 10, marginTop: 14 } }, cid,
-          h('div', null, h('button', { class: 'btn', onclick: () => cid.value.trim() ? window.open(`https://anilist.co/api/v2/oauth/authorize?client_id=${encodeURIComponent(cid.value.trim())}&response_type=token`) : toast('Enter your client ID first', true) }, icon('external', 16), 'Open AniList login')),
+          h('div', null, h('button', { class: 'btn', onclick: () => cid.value.trim() ? window.open(`https://anilist.co/api/v2/oauth/authorize?client_id=${encodeURIComponent(cid.value.trim())}&response_type=token`) : toast(t("Enter your client ID first"), true) }, icon('external', 16), t("Open AniList login"))),
           tok, h('div', null, h('button', { class: 'btn primary', onclick: async () => {
             try { const r = await api('anilist:login', { token: tok.value, clientId: cid.value.trim() }); S.user = { ...r.user }; window.dispatchEvent(new Event('ds:user')); toast('Connected as ' + r.user.name); draw() } catch (e) { toast(e.message, true) }
-          } }, 'Connect')))))
+          } }, t("Connect"))))))
     }
     draw()
-    return [h('h3', { class: 'h3', style: { marginTop: 0 } }, 'AniList'), box, h('h3', { class: 'h3' }, 'Other services'),
-      ...['MyAnimeList', 'MangaBaka'].map((n) => row(n, 'Available in the Android app. Not implemented in the desktop version yet.', h('span', { class: 'chip' }, 'Soon')))]
+    return [h('h3', { class: 'h3', style: { marginTop: 0 } }, t("AniList")), box, h('h3', { class: 'h3' }, t("Other services")),
+      ...['MyAnimeList', 'MangaBaka'].map((n) => row(n, t("Available in the Android app. Not implemented in the desktop version yet."), h('span', { class: 'chip' }, t("Soon"))))]
   },
   reader() {
     const m = mangaPrefs(''), n = novelPrefs('')
@@ -159,42 +160,42 @@ const panes = {
     const gm = (k, label, desc, ctl) => row(label, desc, ctl)
     const M = (patch) => setGlobalManga(patch), N = (patch) => setGlobalNovel(patch)
     return [
-      h('div', { class: 'h3' }, 'Manga reader'),
-      h('p', { class: 'note' }, 'Defaults for titles you open for the first time. Each title then remembers its own choices; use the button at the bottom to make every title follow these again.'),
-      gm('autoMode', 'Detect webtoon or manga', 'On the first open of a title, checks its pages and uses Webtoon for long strips (when the default below is not Webtoon)', switchEl(m.autoMode !== false, (v) => M({ autoMode: v }))),
-      gm('mode', 'Default reading mode', null, sel(m.mode, [['webtoon', 'Webtoon'], ['ltr', 'Standard'], ['rtl', 'Right to left'], ['vertical', 'Vertical']], (v) => M({ mode: v }))),
-      gm('width', 'Webtoon width', null, rng(m.width, 360, 1400, 20, (v) => v + ' px', (v) => M({ width: v }))),
-      gm('gap', 'Gap between pages', null, rng(m.gap, 0, 48, 2, (v) => v + ' px', (v) => M({ gap: v }))),
-      gm('fit', 'Fit (paged modes)', null, sel(m.fit, [['screen', 'Screen'], ['width', 'Width'], ['height', 'Height']], (v) => M({ fit: v }))),
-      gm('bg', 'Background', null, sel(m.bg, [['#0b0b0d', 'Black'], ['#1c1c22', 'Dark'], ['#ffffff', 'White']], (v) => M({ bg: v }))),
-      gm('double', 'Double pages', 'Two pages side by side in Standard and Right to left', switchEl(m.double, (v) => M({ double: v }))),
-      gm('dpOrder', 'Double page order', 'Manga is read right to left, so the right page comes first. Arrow keys and tap zones stay left = back, right = forward.', sel(m.dpOrder, [['rtl', 'Right to left (manga)'], ['ltr', 'Left to right']], (v) => M({ dpOrder: v }))),
-      gm('cover', 'Cover on its own', 'With double pages, show the first page alone', switchEl(m.coverAlone, (v) => M({ coverAlone: v }))),
-      gm('anim', 'Page transition', 'Paged modes', sel(m.anim, [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide']], (v) => M({ anim: v }))),
-      gm('auto', 'Next chapter automatically', 'Webtoon: keep scrolling at the end to continue', switchEl(m.autoNext, (v) => M({ autoNext: v }))),
-      gm('awake', 'Keep screen awake', null, switchEl(m.awake, (v) => M({ awake: v }))),
-      gm('eye', 'Eye-care reminder', 'A gentle nudge to rest your eyes', sel(String(m.eye), [['0', 'Off'], ['20', 'Every 20 min'], ['45', 'Every 45 min'], ['60', 'Every 60 min']], (v) => M({ eye: Number(v) }))),
-      gm('counter', 'Page counter', null, switchEl(m.counter, (v) => M({ counter: v }))),
-      gm('tap', 'Invert tap zones', 'Left edge goes forward in paged modes', switchEl(m.tapInvert, (v) => M({ tapInvert: v }))),
-      gm('speed', 'Auto scroll speed', null, rng(m.autoSpeed, 1, 10, 1, (v) => v, (v) => M({ autoSpeed: v }))),
-      h('div', { class: 'h3' }, 'Novel reader'),
-      gm('theme', 'Theme', null, sel(n.theme, Object.entries(NOVEL_THEMES).map(([k, t]) => [k, t[2] || k]), (v) => N({ theme: v }))),
-      gm('font', 'Font', null, sel(n.font, [['serif', 'Serif'], ['sans', 'Sans'], ['mono', 'Mono']], (v) => N({ font: v }))),
-      gm('size', 'Font size', null, rng(n.size, 14, 34, 1, (v) => v + ' px', (v) => N({ size: v }))),
-      gm('lh', 'Line spacing', null, rng(n.lh, 1.2, 2.6, 0.05, (v) => v.toFixed(2), (v) => N({ lh: v }))),
-      gm('para', 'Paragraph spacing', null, rng(n.para, 0, 2.2, 0.1, (v) => v.toFixed(1) + ' em', (v) => N({ para: v }))),
-      gm('nw', 'Text width', 'The text column stays centred', rng(n.width, 400, 1400, 20, (v) => v + ' px', (v) => N({ width: v }))),
-      gm('nz', 'Zoom', 'Ctrl + wheel, + / − in the reader', rng(n.zoom, 60, 220, 5, (v) => v + '%', (v) => N({ zoom: v }))),
-      gm('al', 'Alignment', null, sel(n.align, [['left', 'Left'], ['justify', 'Justify'], ['center', 'Center']], (v) => N({ align: v }))),
-      gm('bio', 'Bionic reading', 'Bolds the start of each word', switchEl(n.bionic, (v) => N({ bionic: v }))),
-      row('Make every title follow these', 'Clears the choices each manga and novel remembered for itself', h('button', { class: 'btn', onclick: () => { try { Object.keys(localStorage).filter((k) => /^ds\.(reader|novel):/.test(k)).forEach((k) => localStorage.removeItem(k)); toast('Titles now follow your defaults') } catch {} } }, 'Apply to all')),
+      h('div', { class: 'h3' }, t("Manga reader")),
+      h('p', { class: 'note' }, t("Defaults for titles you open for the first time. Each title then remembers its own choices; use the button at the bottom to make every title follow these again.")),
+      gm('autoMode', t("Detect webtoon or manga"), t("On the first open of a title, checks its pages and uses Webtoon for long strips (when the default below is not Webtoon)"), switchEl(m.autoMode !== false, (v) => M({ autoMode: v }))),
+      gm('mode', t("Default reading mode"), null, sel(m.mode, [['webtoon', 'Webtoon'], ['ltr', 'Standard'], ['rtl', 'Right to left'], ['vertical', 'Vertical']], (v) => M({ mode: v }))),
+      gm('width', t("Webtoon width"), null, rng(m.width, 360, 1400, 20, (v) => v + ' px', (v) => M({ width: v }))),
+      gm('gap', t("Gap between pages"), null, rng(m.gap, 0, 48, 2, (v) => v + ' px', (v) => M({ gap: v }))),
+      gm('fit', t("Fit (paged modes)"), null, sel(m.fit, [['screen', 'Screen'], ['width', 'Width'], ['height', 'Height']], (v) => M({ fit: v }))),
+      gm('bg', t("Background"), null, sel(m.bg, [['#0b0b0d', 'Black'], ['#1c1c22', 'Dark'], ['#ffffff', 'White']], (v) => M({ bg: v }))),
+      gm('double', t("Double pages"), t("Two pages side by side in Standard and Right to left"), switchEl(m.double, (v) => M({ double: v }))),
+      gm('dpOrder', t("Double page order"), t("Manga is read right to left, so the right page comes first. Arrow keys and tap zones stay left = back, right = forward."), sel(m.dpOrder, [['rtl', 'Right to left (manga)'], ['ltr', 'Left to right']], (v) => M({ dpOrder: v }))),
+      gm('cover', t("Cover on its own"), t("With double pages, show the first page alone"), switchEl(m.coverAlone, (v) => M({ coverAlone: v }))),
+      gm('anim', t("Page transition"), t("Paged modes"), sel(m.anim, [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide']], (v) => M({ anim: v }))),
+      gm('auto', t("Next chapter automatically"), t("Webtoon: keep scrolling at the end to continue"), switchEl(m.autoNext, (v) => M({ autoNext: v }))),
+      gm('awake', t("Keep screen awake"), null, switchEl(m.awake, (v) => M({ awake: v }))),
+      gm('eye', t("Eye-care reminder"), t("A gentle nudge to rest your eyes"), sel(String(m.eye), [['0', 'Off'], ['20', 'Every 20 min'], ['45', 'Every 45 min'], ['60', 'Every 60 min']], (v) => M({ eye: Number(v) }))),
+      gm('counter', t("Page counter"), null, switchEl(m.counter, (v) => M({ counter: v }))),
+      gm('tap', t("Invert tap zones"), t("Left edge goes forward in paged modes"), switchEl(m.tapInvert, (v) => M({ tapInvert: v }))),
+      gm('speed', t("Auto scroll speed"), null, rng(m.autoSpeed, 1, 10, 1, (v) => v, (v) => M({ autoSpeed: v }))),
+      h('div', { class: 'h3' }, t("Novel reader")),
+      gm('theme', t("Theme"), null, sel(n.theme, Object.entries(NOVEL_THEMES).map(([k, t]) => [k, t[2] || k]), (v) => N({ theme: v }))),
+      gm('font', t("Font"), null, sel(n.font, [['serif', 'Serif'], ['sans', 'Sans'], ['mono', 'Mono']], (v) => N({ font: v }))),
+      gm('size', t("Font size"), null, rng(n.size, 14, 34, 1, (v) => v + ' px', (v) => N({ size: v }))),
+      gm('lh', t("Line spacing"), null, rng(n.lh, 1.2, 2.6, 0.05, (v) => v.toFixed(2), (v) => N({ lh: v }))),
+      gm('para', t("Paragraph spacing"), null, rng(n.para, 0, 2.2, 0.1, (v) => v.toFixed(1) + ' em', (v) => N({ para: v }))),
+      gm('nw', t("Text width"), t("The text column stays centred"), rng(n.width, 400, 1400, 20, (v) => v + ' px', (v) => N({ width: v }))),
+      gm('nz', t("Zoom"), t("Ctrl + wheel, + / − in the reader"), rng(n.zoom, 60, 220, 5, (v) => v + '%', (v) => N({ zoom: v }))),
+      gm('al', t("Alignment"), null, sel(n.align, [['left', 'Left'], ['justify', 'Justify'], ['center', 'Center']], (v) => N({ align: v }))),
+      gm('bio', t("Bionic reading"), t("Bolds the start of each word"), switchEl(n.bionic, (v) => N({ bionic: v }))),
+      row(t("Make every title follow these"), t("Clears the choices each manga and novel remembered for itself"), h('button', { class: 'btn', onclick: () => { try { Object.keys(localStorage).filter((k) => /^ds\.(reader|novel):/.test(k)).forEach((k) => localStorage.removeItem(k)); toast(t("Titles now follow your defaults")) } catch {} } }, t("Apply to all"))),
     ]
   },
   chapters() {
-    return [row('Preferred scanlation', 'Sources like MangaFire list the same chapters under several groups (official and unofficial). Each chapter is taken from the preferred group and falls back to the next group for chapters it does not have. “Most chapters” picks whichever group has the longest list. Applies when you open a series.',
-      sel(groupPreset(), [['most', 'Group with the most chapters'], ['unofficial', 'Unofficial first'], ['official', 'Official first']], (v) => { setGroupPreset(v); toast('Saved. Reopen the series to apply') })),
-    row('Skip duplicate chapters', 'List, count and read each chapter once even when several groups have it. Also in the reader’s Extra tab.', switchEl(skipDuplicates(), (v) => { setSkipDuplicates(v); toast('Saved. Reopen the series to apply') })),
-    row('Per-series choices', 'Groups you switch off and the Duplicates toggle are remembered for each series. Clear them to fall back to the preset everywhere.', h('button', { class: 'btn', onclick: () => { clearAllGroupPrefs(); toast('Per-series choices cleared') } }, 'Clear'))]
+    return [row(t("Preferred scanlation"), t("Sources like MangaFire list the same chapters under several groups (official and unofficial). Each chapter is taken from the preferred group and falls back to the next group for chapters it does not have. “Most chapters” picks whichever group has the longest list. Applies when you open a series."),
+      sel(groupPreset(), [['most', 'Group with the most chapters'], ['unofficial', 'Unofficial first'], ['official', 'Official first']], (v) => { setGroupPreset(v); toast(t("Saved. Reopen the series to apply")) })),
+    row(t("Skip duplicate chapters"), t("List, count and read each chapter once even when several groups have it. Also in the reader’s Extra tab."), switchEl(skipDuplicates(), (v) => { setSkipDuplicates(v); toast(t("Saved. Reopen the series to apply")) })),
+    row(t("Per-series choices"), t("Groups you switch off and the Duplicates toggle are remembered for each series. Clear them to fall back to the preset everywhere."), h('button', { class: 'btn', onclick: () => { clearAllGroupPrefs(); toast(t("Per-series choices cleared")) } }, t("Clear")))]
   },
   library() {
     const out = h('div')
@@ -205,48 +206,48 @@ const panes = {
         const add = async (p) => { p = (p || '').trim(); if (!p) return; const cur = S.settings.libraryPaths[k]; if (!cur.includes(p)) await saveSettings({ libraryPaths: { [k]: [...cur, p] } }); draw() }
         return h('div', { style: { marginBottom: 22 } }, h('div', { class: 'h3', style: { margin: '0 0 4px' } }, n), h('div', { class: 'note' }, d),
           h('div', { class: 'path-list' }, S.settings.libraryPaths[k].map((p) => h('div', { class: 'path-item' }, p, h('button', { class: 'ibtn', style: { width: 30, height: 30 }, onclick: async () => { await saveSettings({ libraryPaths: { [k]: S.settings.libraryPaths[k].filter((x) => x !== p) } }); draw() } }, icon('x', 16))))),
-          h('div', { style: { display: 'flex', gap: 8 } }, input, h('button', { class: 'btn', onclick: async () => { const p = await api('dialog:folder'); p ? add(p) : toast('No folder dialog here. Type the path instead.') } }, 'Browse'), h('button', { class: 'btn primary', onclick: () => add(input.value) }, 'Add')))
+          h('div', { style: { display: 'flex', gap: 8 } }, input, h('button', { class: 'btn', onclick: async () => { const p = await api('dialog:folder'); p ? add(p) : toast(t("No folder dialog here. Type the path instead.")) } }, t("Browse")), h('button', { class: 'btn primary', onclick: () => add(input.value) }, t("Add"))))
       }))
     }
     draw()
-    return [out, h('button', { class: 'btn primary', onclick: async (e) => { e.currentTarget.disabled = true; result.textContent = 'Scanning…'; const l = await api('library:scan'); e.currentTarget.disabled = false; result.textContent = `Found ${l.anime.length} anime, ${l.manga.length} manga and ${l.novel.length} novels.` } }, icon('sync', 18), 'Scan now'), result]
+    return [out, h('button', { class: 'btn primary', onclick: async (e) => { e.currentTarget.disabled = true; result.textContent = 'Scanning…'; const l = await api('library:scan'); e.currentTarget.disabled = false; result.textContent = `${t("Found")} ${l.anime.length} anime, ${l.manga.length} manga and ${l.novel.length} novels.` } }, icon('sync', 18), t("Scan now")), result]
   },
   player() {
-    return [row('Playback', 'Built-in uses Chromium (H.264/VP9/AV1, AAC/Opus). mpv plays everything but doesn’t report progress back automatically.', sel(S.settings.player.mode, [['builtin', 'Built-in player'], ['mpv', 'Always use mpv']], (v) => saveSettings({ player: { mode: v } }))),
-      row('Auto-pick stream', 'Choose the stream for you using the quality and audio below, instead of asking', switchEl(S.settings.player.autoPick !== false, (v) => saveSettings({ player: { autoPick: v } }))),
-      row('Preferred quality', 'The player picks the closest stream at or below this. Auto takes the best, or the last quality you chose.', sel(String(S.settings.player.quality || 'auto'), [['auto', 'Auto'], ['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['360', '360p']], (v) => saveSettings({ player: { quality: v } }))),
-      row('Sub or Dub', 'Sub: original audio, with subtitles switched on automatically. Dub: English audio, subtitles left off. Used when the source offers both.', sel(S.settings.player.audio || 'sub', [['sub', 'Sub (subtitles on)'], ['dub', 'Dub (subtitles off)']], (v) => saveSettings({ player: { audio: v } }))),
-      row('Subtitle language', 'The language picked automatically when Sub is selected. Signs & Songs tracks are only used if there is nothing better. You can still change it in the player; that choice sticks for the next episodes.', sel(S.settings.player.subLang || 'en', [...SUB_LANGS, ['off', 'No subtitles']], (v) => saveSettings({ player: { subLang: v } }))),
-      row('Play next automatically', 'Start the next episode when one ends', switchEl(S.settings.player.autoNext !== false, (v) => saveSettings({ player: { autoNext: v } }))),
-      row('Volume keys and scroll', 'System changes the real system volume, so it can go louder than the player alone. Player only changes the video’s own level, which is scaled by the system volume. The volume slider always changes the player’s level.', sel(S.settings.player.volumeScope || 'system', [['system', 'System volume'], ['player', 'Player only']], (v) => saveSettings({ player: { volumeScope: v } }))),
-      row('Skip button length', 'Seconds the Skip button jumps ahead (intro or recap)', sel(String(S.settings.player.skipSeconds || 85), [['30', '30 s'], ['60', '60 s'], ['85', '85 s'], ['90', '90 s'], ['120', '120 s']], (v) => saveSettings({ player: { skipSeconds: Number(v) } }))),
-      h('div', { class: 'h3' }, 'Keyboard shortcuts'), shortcutsEditor(),
-      row('mpv command', 'Name or full path of the mpv executable', h('input', { class: 'input', style: { width: 220 }, value: S.settings.player.mpvPath, onchange: (e) => saveSettings({ player: { mpvPath: e.target.value.trim() || 'mpv' } }) })),
-      WIN ? h('p', { class: 'note' }, 'Install mpv from ', h('a', { href: '#', onclick: (e) => (e.preventDefault(), window.open('https://mpv.io/installation/')) }, 'mpv.io'), ' or with ', h('code', null, 'choco install mpv'), ' / ', h('code', null, 'scoop install mpv'), '. Yomi also looks in the usual install folders.') : h('p', { class: 'note' }, 'Install mpv on Arch with ', h('code', null, 'sudo pacman -S mpv'), ', on Debian/Ubuntu with ', h('code', null, 'sudo apt install mpv'), '.')]
+    return [row(t("Playback"), t("Built-in uses Chromium (H.264/VP9/AV1, AAC/Opus). mpv plays everything but doesn’t report progress back automatically."), sel(S.settings.player.mode, [['builtin', 'Built-in player'], ['mpv', 'Always use mpv']], (v) => saveSettings({ player: { mode: v } }))),
+      row(t("Auto-pick stream"), t("Choose the stream for you using the quality and audio below, instead of asking"), switchEl(S.settings.player.autoPick !== false, (v) => saveSettings({ player: { autoPick: v } }))),
+      row(t("Preferred quality"), t("The player picks the closest stream at or below this. Auto takes the best, or the last quality you chose."), sel(String(S.settings.player.quality || 'auto'), [['auto', 'Auto'], ['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['360', '360p']], (v) => saveSettings({ player: { quality: v } }))),
+      row(t("Sub or Dub"), t("Sub: original audio, with subtitles switched on automatically. Dub: English audio, subtitles left off. Used when the source offers both."), sel(S.settings.player.audio || 'sub', [['sub', 'Sub (subtitles on)'], ['dub', 'Dub (subtitles off)']], (v) => saveSettings({ player: { audio: v } }))),
+      row(t("Subtitle language"), t("The language picked automatically when Sub is selected. Signs & Songs tracks are only used if there is nothing better. You can still change it in the player; that choice sticks for the next episodes."), sel(S.settings.player.subLang || 'en', [...SUB_LANGS, ['off', 'No subtitles']], (v) => saveSettings({ player: { subLang: v } }))),
+      row(t("Play next automatically"), t("Start the next episode when one ends"), switchEl(S.settings.player.autoNext !== false, (v) => saveSettings({ player: { autoNext: v } }))),
+      row(t("Volume keys and scroll"), t("System changes the real system volume, so it can go louder than the player alone. Player only changes the video’s own level, which is scaled by the system volume. The volume slider always changes the player’s level."), sel(S.settings.player.volumeScope || 'system', [['system', 'System volume'], ['player', 'Player only']], (v) => saveSettings({ player: { volumeScope: v } }))),
+      row(t("Skip button length"), t("Seconds the Skip button jumps ahead (intro or recap)"), sel(String(S.settings.player.skipSeconds || 85), [['30', '30 s'], ['60', '60 s'], ['85', '85 s'], ['90', '90 s'], ['120', '120 s']], (v) => saveSettings({ player: { skipSeconds: Number(v) } }))),
+      h('div', { class: 'h3' }, t("Keyboard shortcuts")), shortcutsEditor(),
+      row('mpv command', t("Name or full path of the mpv executable"), h('input', { class: 'input', style: { width: 220 }, value: S.settings.player.mpvPath, onchange: (e) => saveSettings({ player: { mpvPath: e.target.value.trim() || 'mpv' } }) })),
+      WIN ? h('p', { class: 'note' }, t("Install mpv from "), h('a', { href: '#', onclick: (e) => (e.preventDefault(), window.open('https://mpv.io/installation/')) }, t("mpv.io")), ' or with ', h('code', null, 'choco install mpv'), ' / ', h('code', null, 'scoop install mpv'), t(". Yomi also looks in the usual install folders.")) : h('p', { class: 'note' }, t("Install mpv on Arch with "), h('code', null, t("sudo pacman -S mpv")), t(", on Debian/Ubuntu with "), h('code', null, 'sudo apt install mpv'), '.')]
   },
   content() {
-    return [row('Hide adult content', 'Filters adult titles from browse, search and schedule', switchEl(S.settings.hideAdult, (v) => saveSettings({ hideAdult: v }))),
-      row('Incognito mode', 'Don’t save progress locally or sync it to trackers', switchEl(S.settings.incognito, async (v) => { await saveSettings({ incognito: v }); window.dispatchEvent(new Event('ds:route')) })),
-      row('Demo mode', 'Use built-in sample data instead of AniList (handy for trying the app offline)', switchEl(S.settings.demo, async (v) => { await saveSettings({ demo: v }); toast(v ? 'Demo mode on' : 'Demo mode off'); window.dispatchEvent(new Event('ds:boot')) }))]
+    return [row(t("Hide adult content"), t("Filters adult titles from browse, search and schedule"), switchEl(S.settings.hideAdult, (v) => saveSettings({ hideAdult: v }))),
+      row(t("Incognito mode"), t("Don’t save progress locally or sync it to trackers"), switchEl(S.settings.incognito, async (v) => { await saveSettings({ incognito: v }); window.dispatchEvent(new Event('ds:route')) })),
+      row(t("Demo mode"), t("Use built-in sample data instead of AniList (handy for trying the app offline)"), switchEl(S.settings.demo, async (v) => { await saveSettings({ demo: v }); toast(v ? 'Demo mode on' : 'Demo mode off'); window.dispatchEvent(new Event('ds:boot')) }))]
   },
   sync() { return [syncPane()] },
   data() {
-    const file = h('input', { type: 'file', accept: '.json', class: 'hidden', onchange: async (e) => { try { await api('backup:import', { data: JSON.parse(await e.target.files[0].text()) }); toast('Backup imported'); window.dispatchEvent(new Event('ds:boot')) } catch (er) { toast('Invalid backup file: ' + er.message, true) } } })
+    const file = h('input', { type: 'file', accept: '.json', class: 'hidden', onchange: async (e) => { try { await api('backup:import', { data: JSON.parse(await e.target.files[0].text()) }); toast(t("Backup imported")); window.dispatchEvent(new Event('ds:boot')) } catch (er) { toast('Invalid backup file: ' + er.message, true) } } })
     const toB64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s) }
-    const androidFile = h('input', { type: 'file', accept: '.zip', class: 'hidden', onchange: async (e) => { try { const f = e.target.files[0]; if (!f) return; const r = await api('backup:importAndroid', { b64: toB64(await f.arrayBuffer()) }); toast(`Imported ${r.favourites} favourites, ${r.history} history entries` + (r.unmatched.length ? ` (${r.unmatched.length} skipped: not linked to AniList)` : '')); window.dispatchEvent(new Event('ds:boot')) } catch (er) { toast('Cannot read Android backup: ' + er.message, true) } e.target.value = '' } })
-    return [row('Export backup', 'Settings, progress, library links, favourites, history and stats as a JSON file. Tracker tokens are never included.', h('button', { class: 'btn', onclick: async () => {
+    const androidFile = h('input', { type: 'file', accept: '.zip', class: 'hidden', onchange: async (e) => { try { const f = e.target.files[0]; if (!f) return; const r = await api('backup:importAndroid', { b64: toB64(await f.arrayBuffer()) }); toast(`${t("Imported")} ${r.favourites} favourites, ${r.history} history entries` + (r.unmatched.length ? ` (${r.unmatched.length} skipped: not linked to AniList)` : '')); window.dispatchEvent(new Event('ds:boot')) } catch (er) { toast('Cannot read Android backup: ' + er.message, true) } e.target.value = '' } })
+    return [row(t("Export backup"), t("Settings, progress, library links, favourites, history and stats as a JSON file. Tracker tokens are never included."), h('button', { class: 'btn', onclick: async () => {
       const blob = new Blob([JSON.stringify(await api('backup:export'), null, 2)], { type: 'application/json' })
       const a = h('a', { href: URL.createObjectURL(blob), download: 'yomi-backup.json' }); document.body.append(a); a.click(); a.remove()
-    } }, icon('download', 18), 'Export')),
-    row('Import backup', 'Merges a previously exported file', h('button', { class: 'btn', onclick: () => file.click() }, 'Import')), file,
-    row('Import Android backup', 'Reads a .bk.zip from the Android app, Kototoro or Usagi. Only titles tracked with AniList there can be brought over (favourites, categories, history).', h('button', { class: 'btn', onclick: () => androidFile.click() }, 'Import')), androidFile,
-    row('Clear cache', 'Forget cached AniList responses', h('button', { class: 'btn', onclick: async () => { await api('cache:clear'); toast('Cache cleared') } }, 'Clear')),
-    row('Data folder', 'Where settings and progress are stored', h('button', { class: 'btn', onclick: () => api('app:openDataDir') }, icon('folder', 18), 'Open'))]
+    } }, icon('download', 18), t("Export"))),
+    row(t("Import backup"), t("Merges a previously exported file"), h('button', { class: 'btn', onclick: () => file.click() }, t("Import"))), file,
+    row(t("Import Android backup"), t("Reads a .bk.zip from the Android app, Kototoro or Usagi. Only titles tracked with AniList there can be brought over (favourites, categories, history)."), h('button', { class: 'btn', onclick: () => androidFile.click() }, t("Import"))), androidFile,
+    row(t("Clear cache"), t("Forget cached AniList responses"), h('button', { class: 'btn', onclick: async () => { await api('cache:clear'); toast(t("Cache cleared")) } }, t("Clear"))),
+    row(t("Data folder"), t("Where settings and progress are stored"), h('button', { class: 'btn', onclick: () => api('app:openDataDir') }, icon('folder', 18), t("Open")))]
   },
   about() {
     return [h('div', { class: 'card', style: { display: 'flex', gap: 18, alignItems: 'center' } }, h('img', { src: 'assets/icon.png', width: 72, height: 72, style: { borderRadius: 18 }, alt: '' }),
       h('div', null, h('h3', { style: { fontSize: 22 } }, 'Omnibus-W'), aboutNote())),
-      h('p', { class: 'note', style: { marginTop: 18 } }, 'Yomi is the Windows companion to DeepSync (Yugen) for Android; the Android app is built on Kotatsu and DropSauce. The layout takes its design cues from Seanime. Metadata comes from AniList; chapter pages from MangaDex or your own files.')]
+      h('p', { class: 'note', style: { marginTop: 18 } }, t("Yomi is the Windows companion to DeepSync (Yugen) for Android; the Android app is built on Kotatsu and DropSauce. The layout takes its design cues from Seanime. Metadata comes from AniList; chapter pages from MangaDex or your own files."))]
   },
 }
 

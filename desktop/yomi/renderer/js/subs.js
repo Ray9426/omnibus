@@ -1,5 +1,6 @@
+import { t } from './i18n/index.js'
 // Subtitle language matching for the built-in player. Pure functions (no DOM) so they can be unit-tested.
-// Sources label tracks however they like ("English", "en", "eng - Full", "Español (Latinoamérica)", "English (Signs & Songs)").
+// Sources label tracks however they like (t("English"), "en", t("eng - Full"), t("Español (Latinoamérica)"), t("English (Signs & Songs)")).
 
 export const SUB_LANGS = [
   ['en', 'English'], ['es', 'Spanish'], ['pt', 'Portuguese'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['ar', 'Arabic'],

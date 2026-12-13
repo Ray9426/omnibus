@@ -1,6 +1,6 @@
 // Player key bindings. One table, used by every player (the full-screen one opened from Continue / episode sheets and the
 // inline one on the episode page), so they can never disagree. Settings → Player → Keyboard shortcuts edits the table.
-// A binding is the lower-cased `KeyboardEvent.key` ("k", " ", "arrowleft", ">"). Number keys 0-9 (jump to 0-90 %) and Esc are fixed.
+// A binding is the lower-cased `${t("KeyboardEvent.key")}` ("k", " ", "arrowleft", ">"). Number keys 0-9 (jump to 0-90 %) and Esc are fixed.
 
 export const PLAYER_ACTIONS = [
   ['playPause', 'Play / pause', [' ', 'k']],

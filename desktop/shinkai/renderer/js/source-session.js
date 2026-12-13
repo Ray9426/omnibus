@@ -1,6 +1,7 @@
 // One source "session" per details page, the desktop version of how the Android app behaves: the title is already linked to a
 // source when the page opens. The saved link is used first; otherwise the installed sources are searched silently, the best
 // confident match is saved, and the chapter / episode list loads in place. The user can change the source or the series at any time.
+import { t } from './i18n/index.js'
 import { api, titleOf, h, icon, sheet, go, toast } from './core.js'
 import { installedSources, resolveSource, srcLabel, linkKey, autoKey, setLink, nextIndex, openAt } from './ext-ui.js'
 import { groupPreset, groupPrefs, setGroupPrefs, hasGroupPrefs, skipDuplicates } from './prefs.js'
@@ -96,11 +97,11 @@ export function sourceChip(session, media) {
 
 // Change source / change series / unlink. Opened from the chip.
 export function openSourcePicker(session, media) {
-  if (session.status === 'nosources' || session.status === 'noruntime') { go('/extensions'); return toast('Install a source to link this title') }
+  if (session.status === 'nosources' || session.status === 'noruntime') { go('/extensions'); return toast(t("Install a source to link this title")) }
   if (session.status === 'local') return
   const body = h('div')
   let close
-  const q = h('input', { class: 'input', value: titleOf(media), placeholder: 'Search the selected source…' })
+  const q = h('input', { class: 'input', value: titleOf(media), placeholder: t("Search the selected source…") })
   const results = h('div', { style: { marginTop: '10px' } })
   let target = session.source || session.sources[0]
   const search = async () => {
@@ -108,19 +109,19 @@ export function openSourcePicker(session, media) {
     try {
       const r = await api('ext:browse', { sourceId: target.id, kind: 'search', query: q.value.trim() })
       results.replaceChildren(...(r.list.length ? r.list.slice(0, 20).map((it) => h('div', { class: 'ep-row', onclick: async () => { close(); await session.link(it, target); toast('Linked to ' + it.title) } },
-        h('div', { class: 'th', style: { width: '52px', aspectRatio: '2/3' } }, it.cover && h('img', { src: it.cover, alt: '' })), h('div', { class: 'tx' }, h('b', null, it.title)))) : [h('p', { class: 'note' }, 'No results. Try different spelling or another source.')]))
+        h('div', { class: 'th', style: { width: '52px', aspectRatio: '2/3' } }, it.cover && h('img', { src: it.cover, alt: '' })), h('div', { class: 'tx' }, h('b', null, it.title)))) : [h('p', { class: 'note' }, t("No results. Try different spelling or another source."))]))
     } catch (e) { results.replaceChildren(h('p', { class: 'note' }, e.message)) }
   }
   q.addEventListener('keydown', (e) => e.key === 'Enter' && search())
   const list = h('div', { class: 'opt-list' }, session.sources.map((src) => h('div', { class: 'opt' + (session.source?.id === src.id ? ' on' : ''), onclick: () => { target = src; list.querySelectorAll('.opt').forEach((o, i) => o.classList.toggle('on', session.sources[i].id === src.id)); q.placeholder = `Search ${srcLabel(src)}…` } },
-    icon('link', 18), h('span', { style: { flex: 1 } }, srcLabel(src)), session.source?.id === src.id && session.url ? h('span', { class: 'chip acc' }, 'Linked') : null)))
+    icon('link', 18), h('span', { style: { flex: 1 } }, srcLabel(src)), session.source?.id === src.id && session.url ? h('span', { class: 'chip acc' }, t("Linked")) : null)))
   body.append(
-    session.url ? h('p', { class: 'note', style: { marginBottom: '12px' } }, session.auto ? `Matched automatically on ${session.label()}. Wrong series? Search below to relink.` : `Linked to ${session.label()}.`) : h('p', { class: 'note', style: { marginBottom: '12px' } }, 'No confident automatic match. Pick a source and the matching series.'),
-    h('div', { class: 'h3', style: { marginTop: 0 } }, 'Source'), list,
+    session.url ? h('p', { class: 'note', style: { marginBottom: '12px' } }, session.auto ? `${t("Matched automatically on")} ${session.label()}${t(". Wrong series? Search below to relink.")}` : `${t("Linked to")} ${session.label()}.`) : h('p', { class: 'note', style: { marginBottom: '12px' } }, t("No confident automatic match. Pick a source and the matching series.")),
+    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Source")), list,
     h('div', { style: { display: 'flex', gap: '8px', margin: '14px 0 0' } },
-      h('button', { class: 'btn', onclick: () => { close(); session.resolve(target) } }, icon('sync', 16), 'Find automatically here'), h('button', { class: 'btn', onclick: () => { close(); go('/source/' + target.id) } }, 'Browse source')),
-    h('div', { class: 'h3' }, 'Search for the series'), h('div', { style: { display: 'flex', gap: '8px' } }, q, h('button', { class: 'btn', onclick: search }, icon('search', 18))), results,
-    session.url ? h('button', { class: 'btn danger sm', style: { marginTop: '18px' }, onclick: () => { close(); session.unlink() } }, 'Unlink this source') : null,
-    h('button', { class: 'btn sm', style: { marginTop: '18px', marginLeft: session.url ? '8px' : 0 }, onclick: () => { close(); go('/extensions') } }, icon('puzzle', 16), 'Manage extensions'))
-  close = sheet({ title: 'Source', body, side: 'center' })
+      h('button', { class: 'btn', onclick: () => { close(); session.resolve(target) } }, icon('sync', 16), t("Find automatically here")), h('button', { class: 'btn', onclick: () => { close(); go('/source/' + target.id) } }, t("Browse source"))),
+    h('div', { class: 'h3' }, t("Search for the series")), h('div', { style: { display: 'flex', gap: '8px' } }, q, h('button', { class: 'btn', onclick: search }, icon('search', 18))), results,
+    session.url ? h('button', { class: 'btn danger sm', style: { marginTop: '18px' }, onclick: () => { close(); session.unlink() } }, t("Unlink this source")) : null,
+    h('button', { class: 'btn sm', style: { marginTop: '18px', marginLeft: session.url ? '8px' : 0 }, onclick: () => { close(); go('/extensions') } }, icon('puzzle', 16), t("Manage extensions")))
+  close = sheet({ title: t("Source"), body, side: 'center' })
 }

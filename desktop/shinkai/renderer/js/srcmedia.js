@@ -1,5 +1,6 @@
 // Titles opened straight from a source (Extensions > Browse). Same details page, chapter page and episode page as a tracker title;
 // the page data comes from the source instead of AniList unless "Metadata source" is set to Tracker and a confident AniList match exists.
+import { t } from './i18n/index.js'
 import { api, data, go, h, icon, sheet, toast, norm, S, titleOf, coverOf, stripHtml } from './core.js'
 import { linkKey, setLink, itemCard } from './ext-ui.js'
 import { fromTracker, activeProvider } from './metadata.js'
@@ -51,7 +52,7 @@ export async function openSourceTitle(src, item) {
 
 // "Find on tracker" for a source-only title: search AniList and open (and link) the chosen result.
 export function findOnTracker({ media, mode }) {
-  const q = h('input', { class: 'input', value: titleOf(media), placeholder: 'Search AniList…' })
+  const q = h('input', { class: 'input', value: titleOf(media), placeholder: t("Search AniList…") })
   const out = h('div', { class: 'grid', style: { marginTop: '14px' } })
   let close
   const run = async () => {
@@ -59,10 +60,10 @@ export function findOnTracker({ media, mode }) {
     const r = await data('anilist:browse', { mode, search: q.value.trim(), sort: 'SEARCH_MATCH', perPage: 12 }).catch(() => ({ items: [] }))
     out.replaceChildren(...(r.items.length ? r.items.map((m) => itemCard({ title: titleOf(m), cover: coverOf(m) }, async () => {
       if (media.srcRef) await setLink(linkKey(media.srcRef.s, m.id), media.srcRef.u)
-      close(); toast('Linked to AniList'); go(`/media/${mode}/${m.id}`)
-    })) : [h('div', { class: 'note' }, 'No results.')]))
+      close(); toast(t("Linked to AniList")); go(`/media/${mode}/${m.id}`)
+    })) : [h('div', { class: 'note' }, t("No results."))]))
   }
   q.addEventListener('keydown', (e) => e.key === 'Enter' && run())
-  close = sheet({ title: 'Find this title on AniList', body: h('div', null, h('div', { style: { display: 'flex', gap: '8px' } }, q, h('button', { class: 'btn primary', onclick: run }, icon('search', 18))), h('p', { class: 'note', style: { marginTop: '8px' } }, 'Tracking, scores and lists need an AniList title. Reading progress is saved on this device either way.'), out) })
+  close = sheet({ title: t("Find this title on AniList"), body: h('div', null, h('div', { style: { display: 'flex', gap: '8px' } }, q, h('button', { class: 'btn primary', onclick: run }, icon('search', 18))), h('p', { class: 'note', style: { marginTop: '8px' } }, t("Tracking, scores and lists need an AniList title. Reading progress is saved on this device either way.")), out) })
   run()
 }

@@ -1,3 +1,4 @@
+import { t } from './i18n/index.js'
 import { h, icon, S, api, go, onLeave, titleOf, coverOf, bannerOf, modeOf, unit, totalOf, pretty, menu, switchEl, segmented, saveSettings, currentPath, toast } from './core.js'
 
 import { openMedia, openPrefsSheet } from './metadata.js'
@@ -37,7 +38,7 @@ export function wideCard(entry) {
     h('img', { class: 'cc-bg', src: bannerImg || cover, alt: '', loading: 'lazy', draggable: false }),
     h('div', { class: 'cc-poster' }, h('img', { src: cover, alt: '', loading: 'lazy', draggable: false })),
     h('div', { class: 'cc-copy' }, h('div', { class: 'cc-box' },
-      h('div', { class: 'cc-label' }, `Continue · ${unit(mode)} ${next}`, m.averageScore ? h('span', null, `★ ${(m.averageScore / 10).toFixed(1)}`) : null),
+      h('div', { class: 'cc-label' }, `${t("Continue ·")} ${unit(mode)} ${next}`, m.averageScore ? h('span', null, `★ ${(m.averageScore / 10).toFixed(1)}`) : null),
       h('div', { class: 'cc-title' }, titleOf(m)),
       h('div', { class: 'cc-genres' }, (m.genres || []).slice(0, 3).join(' · ')))),
     h('div', { class: 'bar' }, h('b', { style: { width: pct + '%' } })))
@@ -89,13 +90,13 @@ export function dragScroll(el) {
 export function scroller(track, extra = '') {
   const step = (d) => track.scrollBy({ left: d * track.clientWidth * 0.85, behavior: 'smooth' })
   dragScroll(track)
-  return h('div', { class: `car ${extra}` }, h('button', { class: 'arrow l', onclick: () => step(-1), 'aria-label': 'Scroll left' }, icon('chevL')), track, h('button', { class: 'arrow r', onclick: () => step(1), 'aria-label': 'Scroll right' }, icon('chevR')))
+  return h('div', { class: `car ${extra}` }, h('button', { class: 'arrow l', onclick: () => step(-1), 'aria-label': t("Scroll left") }, icon('chevL')), track, h('button', { class: 'arrow r', onclick: () => step(1), 'aria-label': t("Scroll right") }, icon('chevR')))
 }
 
 export function carousel(title, items, { more, render = (x) => posterCard(x) } = {}) {
   const track = h('div', { class: 'track' }, items.map(render))
   return h('section', { class: 'section' },
-    h('div', { class: 'section-head' }, h('h2', null, title), more && h('a', { class: 'more', onclick: more }, 'See all', icon('chevR', 16))),
+    h('div', { class: 'section-head' }, h('h2', null, title), more && h('a', { class: 'more', onclick: more }, t("See all"), icon('chevR', 16))),
     scroller(track))
 }
 
@@ -127,7 +128,7 @@ export function hero(items, { style = 'spotlight', autoRotate = true, tools } = 
   const title = h('div', { class: 'title' })
   const meta = h('div', { class: 'meta' })
   const copy = h('div', { class: 'copy' }, label, title, meta)
-  const dots = h('div', { class: 'dots' }, items.map((_, i) => h('i', { onclick: () => show(i), 'aria-label': `Slide ${i + 1}` })))
+  const dots = h('div', { class: 'dots' }, items.map((_, i) => h('i', { onclick: () => show(i), 'aria-label': `${t("Slide")} ${i + 1}` })))
   el.append(bg, tools && h('div', { class: 'tools' }, tools))
   let posterL
   if (style === 'card') {
@@ -173,28 +174,28 @@ export function buildSidebar() {
     if (extra.badge) b.append(h('span', { class: 'badge', id: extra.badge }, ''))
     return b
   }
-  const incog = nav('eyeoff', 'Incognito', null, { onclick: async () => { await saveSettings({ incognito: !S.settings.incognito }); sync(); toast(S.settings.incognito ? 'Incognito on — progress is not saved or synced' : 'Incognito off') } })
-  const avatar = h('div', { class: 'avatar', title: 'Account', onclick: (e) => accountMenu(e.currentTarget) })
+  const incog = nav('eyeoff', t("Incognito"), null, { onclick: async () => { await saveSettings({ incognito: !S.settings.incognito }); sync(); toast(S.settings.incognito ? 'Incognito on — progress is not saved or synced' : 'Incognito off') } })
+  const avatar = h('div', { class: 'avatar', title: t("Account"), onclick: (e) => accountMenu(e.currentTarget) })
 
   side.replaceChildren(
-    h('img', { class: 'logo', src: 'assets/icon.png', alt: 'Shinkai preferences', title: 'Shinkai preferences', role: 'button', onclick: () => openPrefsSheet() }),
-    nav('home', 'Home', '/'),
-    nav('calendar', 'Schedule', '/schedule', { badge: 'sched-badge' }),
-    nav('list', 'My lists', '/lists'),
-    nav('compass', 'Discover', '/discover/anime', { onclick: () => go('/discover/' + S.mode) }),
-    nav('search', 'Search', '/search'),
-    nav('heart', 'Favourites', '/favourites'),
-    nav('clock', 'History', '/history'),
-    nav('chart', 'Stats', '/stats'),
-    nav('library', 'Local library', '/library'),
-    nav('rss', 'Updates', '/updates'),
-    nav('sync', 'Sync library', null, { onclick: () => syncAll() }),
-    nav('back', 'Back', null, { onclick: () => history.back() }),
+    h('img', { class: 'logo', src: 'assets/icon.png', alt: t("Shinkai preferences"), title: t("Shinkai preferences"), role: 'button', onclick: () => openPrefsSheet() }),
+    nav('home', t("Home"), '/'),
+    nav('calendar', t("Schedule"), '/schedule', { badge: 'sched-badge' }),
+    nav('list', t("My lists"), '/lists'),
+    nav('compass', t("Discover"), '/discover/anime', { onclick: () => go('/discover/' + S.mode) }),
+    nav('search', t("Search"), '/search'),
+    nav('heart', t("Favourites"), '/favourites'),
+    nav('clock', t("History"), '/history'),
+    nav('chart', t("Stats"), '/stats'),
+    nav('library', t("Local library"), '/library'),
+    nav('rss', t("Updates"), '/updates'),
+    nav('sync', t("Sync library"), null, { onclick: () => syncAll() }),
+    nav('back', t("Back"), null, { onclick: () => history.back() }),
     h('div', { class: 'spacer' }),
-    nav(null, 'About', '/settings/about', { node: h('div', { class: 'dot-i' }, '!') }),
-    nav('puzzle', 'Extensions', '/extensions'),
+    nav(null, t("About"), '/settings/about', { node: h('div', { class: 'dot-i' }, '!') }),
+    nav('puzzle', t("Extensions"), '/extensions'),
     incog,
-    nav('gear', 'Settings', '/settings'),
+    nav('gear', t("Settings"), '/settings'),
     avatar)
 
   function sync() {
@@ -215,7 +216,7 @@ export function buildSidebar() {
 }
 
 async function syncAll() {
-  toast('Syncing library and tracker…')
+  toast(t("Syncing library and tracker…"))
   await api('cache:clear')
   await api('library:scan').catch(() => {})
   window.dispatchEvent(new Event('ds:refresh'))
@@ -224,7 +225,7 @@ async function syncAll() {
 function accountMenu(anchor) {
   const u = S.user
   menu(anchor, [
-    u ? { label: `Signed in as ${u.name}`, icon: 'user', run: () => go('/settings/trackers') } : { label: 'Sign in to AniList', icon: 'user', run: () => go('/settings/trackers') },
+    u ? { label: `${t("Signed in as")} ${u.name}`, icon: 'user', run: () => go('/settings/trackers') } : { label: 'Sign in to AniList', icon: 'user', run: () => go('/settings/trackers') },
     { label: 'Settings', icon: 'gear', run: () => go('/settings') },
     u && { label: 'Sign out', icon: 'x', run: async () => { await api('anilist:logout'); S.user = null; window.dispatchEvent(new Event('ds:user')); window.dispatchEvent(new Event('ds:refresh')) } },
   ].filter(Boolean))

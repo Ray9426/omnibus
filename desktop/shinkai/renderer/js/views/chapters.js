@@ -1,5 +1,6 @@
 // Manga chapter workspace (desktop version of the Android chapter screen). Opened from the details page's Chapters entry.
 // Tabs: Chapters (table) / Page Previews (thumbnail grid) / Bookmarks, plus a sticky live page inspector on the right.
+import { t } from '../i18n/index.js'
 import { h, icon, api, go, menu, toast, onLeave, titleOf, coverOf, bannerOf, totalOf, pretty, stripHtml, pageUrl, STATUS, STATUS_ICON } from '../core.js'
 import { openTrackingSheet, openChaptersSheet } from '../overlays.js'
 import { createSession, sourceChip, openSourcePicker } from '../source-session.js'
@@ -8,7 +9,7 @@ import { when, sourceState, mins } from './shared.js'
 
 const BM_KEY = 'ds.bookmarks'
 const readBookmarks = () => { try { return JSON.parse(localStorage.getItem(BM_KEY) || '[]') } catch { return [] } }
-const chLabel = (c) => c.name || `Chapter ${c.number ?? ''}`.trim()
+const chLabel = (c) => c.name || `${t("Chapter")} ${c.number ?? ''}`.trim()
 
 export function chaptersPage({ media, mode, entry, local, autoplay = false }) {
   const title = titleOf(media)
@@ -33,33 +34,33 @@ export function chaptersPage({ media, mode, entry, local, autoplay = false }) {
   const read = (i, page) => session.status === 'ready' ? session.open(i, onProgress, page) : local ? openChaptersSheet({ media, mode, entry, local, onProgress }) : openSourcePicker(session, media)
 
   // ---- header strip ----
-  const search = h('input', { class: 'input', placeholder: 'Search series, chapters, or jump to #…', oninput: (e) => setFilter(e.target.value) })
+  const search = h('input', { class: 'input', placeholder: t("Search series, chapters, or jump to #…"), oninput: (e) => setFilter(e.target.value) })
   const setFilter = (v) => { filter = v.toLowerCase().trim(); if (search.value !== v) search.value = v; if (filter.startsWith('#')) filter = filter.slice(1); drawTable() }
   const topbar = h('div', { class: 'cw-top' },
-    h('button', { class: 'ibtn round', onclick: () => history.back(), 'aria-label': 'Back' }, icon('back', 18)),
-    h('nav', { class: 'crumbs' }, h('a', { onclick: () => go('/library') }, 'Library'), h('i', null, '/'), h('a', { onclick: () => go('/discover/manga') }, 'Manga'), h('i', null, '/'), h('b', null, title)),
-    h('div', { class: 'cw-search' }, icon('search', 16), search, h('kbd', null, 'Ctrl+K')),
+    h('button', { class: 'ibtn round', onclick: () => history.back(), 'aria-label': t("Back") }, icon('back', 18)),
+    h('nav', { class: 'crumbs' }, h('a', { onclick: () => go('/library') }, t("Library")), h('i', null, '/'), h('a', { onclick: () => go('/discover/manga') }, t("Manga")), h('i', null, '/'), h('b', null, title)),
+    h('div', { class: 'cw-search' }, icon('search', 16), search, h('kbd', null, t("Ctrl+K"))),
     h('div', { class: 'cw-top-r' },
-      h('button', { class: 'ibtn round', title: 'Copy link', onclick: () => { if (media.siteUrl) { navigator.clipboard?.writeText(media.siteUrl); toast('Link copied') } } }, icon('share', 16)),
-      h('button', { class: 'ibtn round', title: 'More', onclick: (e) => menu(e.currentTarget, [
-        { icon: 'play', label: `Resume reading${progress() ? ` (Ch. ${progress() + 1})` : ''}`, run: () => start() },
-        { icon: 'check', label: total ? `Mark all ${total} chapters read` : 'Mark all read', run: markAll },
-        { icon: 'link', label: 'Change source…', run: () => openSourcePicker(session, media) },
-        { icon: 'sync', label: 'Re-check the source', run: () => session.resolve(session.source || undefined) },
-        session.customGroups() && { icon: 'sync', label: 'Reset group choices to the preset', run: () => session.resetGroups() },
-        media.siteUrl && { icon: 'external', label: 'Open on AniList', run: () => window.open(media.siteUrl) },
+      h('button', { class: 'ibtn round', title: t("Copy link"), onclick: () => { if (media.siteUrl) { navigator.clipboard?.writeText(media.siteUrl); toast(t("Link copied")) } } }, icon('share', 16)),
+      h('button', { class: 'ibtn round', title: t("More"), onclick: (e) => menu(e.currentTarget, [
+        { icon: 'play', label: `${t("Resume reading")}${progress() ? ` (Ch. ${progress() + 1})` : ''}`, run: () => start() },
+        { icon: 'check', label: total ? `${t("Mark all")} ${total} chapters read` : 'Mark all read', run: markAll },
+        { icon: 'link', label: t("Change source…"), run: () => openSourcePicker(session, media) },
+        { icon: 'sync', label: t("Re-check the source"), run: () => session.resolve(session.source || undefined) },
+        session.customGroups() && { icon: 'sync', label: t("Reset group choices to the preset"), run: () => session.resetGroups() },
+        media.siteUrl && { icon: 'external', label: t("Open on AniList"), run: () => window.open(media.siteUrl) },
       ].filter(Boolean)) }, icon('dots', 16))))
   const key = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); search.focus(); search.select() } }
   window.addEventListener('keydown', key)
   onLeave(() => window.removeEventListener('keydown', key))
 
   async function markAll() {
-    if (!total) return toast('Total chapter count unknown', true)
+    if (!total) return toast(t("Total chapter count unknown"), true)
     try { onProgress(await api('anilist:save', { mediaId: media.id, mode, status: 'COMPLETED', progress: total })) } catch (e) { toast(e.message, true) }
   }
   function start() {
     if (session.status === 'ready') return session.open(session.next(progress()), onProgress)
-    if (session.status === 'resolving' || session.status === 'loading') return toast('Still finding your source…')
+    if (session.status === 'resolving' || session.status === 'loading') return toast(t("Still finding your source…"))
     read(0)
   }
 
@@ -73,9 +74,9 @@ export function chaptersPage({ media, mode, entry, local, autoplay = false }) {
     const nextC = session.chapters[nextI]
     const add = () => openTrackingSheet({ media, mode, entry, done: (e) => ((entry = e), drawHero()) })
     hero.replaceChildren(
-      h('div', { class: 'cw-hero-bg', style: { backgroundImage: `url("${bannerOf(media)}")` } }),
+      h('div', { class: 'cw-hero-bg', style: { backgroundImage: `url(t("${bannerOf(media)}"))` } }),
       h('div', { class: 'cw-hero-in' },
-        h('div', { class: 'cw-cover', onclick: start }, h('img', { src: coverOf(media), alt: '' }), h('div', { class: 'cw-cover-hover' }, h('b', null, nextC?.number != null && progress() ? `Read Ch. ${nextC.number}` : 'Read Ch. 1'), h('span', null, 'Click to launch reader'))),
+        h('div', { class: 'cw-cover', onclick: start }, h('img', { src: coverOf(media), alt: '' }), h('div', { class: 'cw-cover-hover' }, h('b', null, nextC?.number != null && progress() ? `${t("Read Ch.")} ${nextC.number}` : 'Read Ch. 1'), h('span', null, t("Click to launch reader")))),
         h('div', { class: 'cw-meta' },
           h('div', { class: 'cw-title' }, h('h1', null, title), pretty(media.status) && h('span', { class: 'pillchip' }, pretty(media.status)), srcChip),
           h('p', { class: 'cw-author' }, [media.staff?.edges?.[0]?.node?.name?.full, media.title.native].filter(Boolean)[0] || ''),
@@ -83,29 +84,29 @@ export function chaptersPage({ media, mode, entry, local, autoplay = false }) {
           h('div', { class: 'cw-actions' },
             h('div', { class: 'split' + (entry ? ' on' : '') },
               h('button', { class: 'main', onclick: add }, icon(entry ? STATUS_ICON[entry.status] : 'plus', 18), entry ? STATUS[entry.status](mode) : 'Add to Library'),
-              h('button', { class: 'drop', title: 'Reading status', onclick: add }, icon('chevD', 16))),
-            h('button', { class: 'sq', title: 'Re-check the source', onclick: () => session.resolve(session.source || undefined) }, icon('sync', 20)),
+              h('button', { class: 'drop', title: t("Reading status"), onclick: add }, icon('chevD', 16))),
+            h('button', { class: 'sq', title: t("Re-check the source"), onclick: () => session.resolve(session.source || undefined) }, icon('sync', 20)),
             h('div', { class: 'metrics' }, icon('book', 16), h('span', null, `${n || '?'} chapters`, n ? h('em', null, ` (${mins(n * 5)})`) : null), h('i'),
               h('button', { class: hideRead ? 'on' : '', title: hideRead ? 'Show read chapters' : 'Hide read chapters', onclick: () => ((hideRead = !hideRead), drawHero(), drawTable()) }, icon(hideRead ? 'eyeoff' : 'eye', 16))))),
-        h('button', { class: 'cw-start', onclick: start }, icon('play', 16), progress() && nextC?.number != null ? `Continue Ch. ${nextC.number}` : 'Start Reading Ch. 1')))
+        h('button', { class: 'cw-start', onclick: start }, icon('play', 16), progress() && nextC?.number != null ? `${t("Continue Ch.")} ${nextC.number}` : 'Start Reading Ch. 1')))
   }
 
   // ---- toolbar: tabs, group pills, sort ----
   const tabsEl = h('div', { class: 'cw-tabs' })
   const pillsEl = h('div', { class: 'cw-pills' })
   const sortBtn = h('button', { class: 'cw-sort', onclick: () => { order = order === 'desc' ? 'asc' : 'desc'; setChapterOrder(order); drawToolbar(); drawTable(); drawPreviews() } })
-  const filterIn = h('input', { class: 'input', placeholder: 'Filter chapters…', oninput: (e) => setFilter(e.target.value) })
+  const filterIn = h('input', { class: 'input', placeholder: t("Filter chapters…"), oninput: (e) => setFilter(e.target.value) })
   const tools = h('div', { class: 'cw-tools' }, pillsEl, h('div', { class: 'cw-filter' }, icon('search', 14), filterIn), sortBtn)
   const toolbar = h('div', { class: 'cw-toolbar' }, tabsEl, tools)
   function drawToolbar() {
     const t = (id, ico, label, extra) => h('button', { class: 'cw-tab' + (tab === id ? ' on' : ''), onclick: () => switchTab(id) }, icon(ico, 16), label, extra)
     tabsEl.replaceChildren(
       t('chapters', 'list', `Chapters (${session.chapters.length || total || 0})`),
-      t('previews', 'grid', `Page Previews${inspected >= 0 ? ` (${shortName(session.chapters[inspected])})` : ''}`),
-      t('bookmarks', 'bookmark', 'Bookmarks', bookmarks.length ? h('span', { class: 'badge' }, bookmarks.length) : null))
+      t('previews', 'grid', `${t("Page Previews")}${inspected >= 0 ? ` (${shortName(session.chapters[inspected])})` : ''}`),
+      t('bookmarks', 'bookmark', t("Bookmarks"), bookmarks.length ? h('span', { class: 'badge' }, bookmarks.length) : null))
     const g = session.groups()
     pillsEl.replaceChildren(...(g.size > 1 && tab === 'chapters' ? [
-      ...[...g.entries()].slice(0, 6).map(([name, n]) => h('button', { class: 'gp' + (session.isOff(name) ? '' : ' on'), title: 'Show or hide this group', onclick: () => { if (!session.toggleGroup(name)) toast('Keep at least one group on', true) } }, !session.isOff(name) && icon('check', 14), name, h('em', null, n))),
+      ...[...g.entries()].slice(0, 6).map(([name, n]) => h('button', { class: 'gp' + (session.isOff(name) ? '' : ' on'), title: t("Show or hide this group"), onclick: () => { if (!session.toggleGroup(name)) toast(t("Keep at least one group on"), true) } }, !session.isOff(name) && icon('check', 14), name, h('em', null, n))),
     ].filter(Boolean) : []))
     tools.style.display = tab === 'chapters' ? '' : 'none'
     sortBtn.replaceChildren(icon(order === 'desc' ? 'sortDown' : 'sortUp', 16), order === 'desc' ? 'Desc' : 'Asc')
@@ -126,7 +127,7 @@ export function chaptersPage({ media, mode, entry, local, autoplay = false }) {
   function drawTable() {
     const st = sourceState(session, { onRetry: () => session.resolve(session.source), goExt: () => go('/extensions'), openPicker: () => openSourcePicker(session, media) })
     stateBox.style.display = st ? '' : 'none'
-    stateBox.replaceChildren(...(st ? [st, local ? h('div', { style: { textAlign: 'center', marginTop: '8px' } }, h('button', { class: 'btn', onclick: () => openChaptersSheet({ media, mode, entry, local, onProgress }) }, icon('folder', 16), `Open ${local.files.length} local files`)) : ''] : []))
+    stateBox.replaceChildren(...(st ? [st, local ? h('div', { style: { textAlign: 'center', marginTop: '8px' } }, h('button', { class: 'btn', onclick: () => openChaptersSheet({ media, mode, entry, local, onProgress }) }, icon('folder', 16), `${t("Open")} ${local.files.length} local files`)) : ''] : []))
     tableWrap.style.display = st ? 'none' : ''
     const prog = progress()
     const list = rows()
@@ -135,45 +136,45 @@ export function chaptersPage({ media, mode, entry, local, autoplay = false }) {
       const pages = pagesCache.get(c.url)
       return h('tr', { class: (done ? 'done ' : '') + (i === inspected ? 'sel' : ''), onclick: () => read(i) },
         h('td', { class: 'st' }, h('span', { class: 'dot' + (done ? ' read' : '') })),
-        h('td', { class: 'nm' }, h('b', null, shortName(c) || `#${i + 1}`), i === inspected ? h('span', { class: 'tag' }, 'Inspecting') : null),
+        h('td', { class: 'nm' }, h('b', null, shortName(c) || `#${i + 1}`), i === inspected ? h('span', { class: 'tag' }, t("Inspecting")) : null),
         h('td', null, h('span', { class: 'grp' }, c.scanlator || 'official')),
         h('td', { class: 'dt' }, when(c.date) || '—'),
         h('td', { class: 'c dt' }, pages ? `${pages.length} pgs` : '—'),
         h('td', { class: 'r' }, h('div', { class: 'acts' },
-          h('button', { class: 'btn sm', onclick: (e) => { e.stopPropagation(); inspect(i) } }, 'Preview'),
-          c.number != null && h('button', { class: 'ibtn flat', title: 'Mark as read up to here', onclick: async (e) => { e.stopPropagation(); try { onProgress(await api('anilist:save', { mediaId: media.id, mode, status: total && c.number >= total ? 'COMPLETED' : 'CURRENT', progress: Math.floor(c.number) })) } catch (er) { toast(er.message, true) } } }, icon(done ? 'check' : 'download', 16)))))
-    }) : [h('tr', null, h('td', { colSpan: 6, class: 'none' }, 'No chapters match your filters.'))]))
+          h('button', { class: 'btn sm', onclick: (e) => { e.stopPropagation(); inspect(i) } }, t("Preview")),
+          c.number != null && h('button', { class: 'ibtn flat', title: t("Mark as read up to here"), onclick: async (e) => { e.stopPropagation(); try { onProgress(await api('anilist:save', { mediaId: media.id, mode, status: total && c.number >= total ? 'COMPLETED' : 'CURRENT', progress: Math.floor(c.number) })) } catch (er) { toast(er.message, true) } } }, icon(done ? 'check' : 'download', 16)))))
+    }) : [h('tr', null, h('td', { colSpan: 6, class: 'none' }, t("No chapters match your filters.")))]))
   }
 
   // ---- previews tab ----
   const previews = h('div', { class: 'cw-previews' })
   async function drawPreviews() {
-    if (inspected < 0) return previews.replaceChildren(h('div', { class: 'empty small' }, h('h3', null, 'Pick a chapter'), h('p', null, 'Press Preview on any chapter to see its pages here.')))
+    if (inspected < 0) return previews.replaceChildren(h('div', { class: 'empty small' }, h('h3', null, t("Pick a chapter")), h('p', null, t("Press Preview on any chapter to see its pages here."))))
     const select = h('select', { class: 'input cw-sel', onchange: (e) => inspect(+e.target.value) }, rows().length || session.chapters.length ? (order === 'desc' ? [...session.chapters.keys()].reverse() : [...session.chapters.keys()]).map((i) => h('option', { value: i, selected: i === inspected }, shortName(session.chapters[i]))) : [])
-    const badge = h('span', { class: 'note' }, 'Loading pages…')
+    const badge = h('span', { class: 'note' }, t("Loading pages…"))
     const grid = h('div', { class: 'cw-grid' })
     previews.replaceChildren(h('div', { class: 'cw-prev-head' }, h('div', { class: 'l' }, select, badge),
-      h('div', { class: 'r' }, h('button', { class: 'btn sm', onclick: () => inspect(inspected - 1) }, '← Previous Chapter'), h('button', { class: 'btn sm', onclick: () => inspect(inspected + 1) }, 'Next Chapter →'), h('button', { class: 'btn sm light', onclick: () => read(inspected) }, icon('fullscreen', 14), 'Expand Fullscreen'))), grid)
+      h('div', { class: 'r' }, h('button', { class: 'btn sm', onclick: () => inspect(inspected - 1) }, t("← Previous Chapter")), h('button', { class: 'btn sm', onclick: () => inspect(inspected + 1) }, t("Next Chapter →")), h('button', { class: 'btn sm light', onclick: () => read(inspected) }, icon('fullscreen', 14), t("Expand Fullscreen")))), grid)
     grid.append(...Array.from({ length: 10 }, () => h('div', { class: 'skeleton pg' })))
     try {
       const urls = await loadPages(inspected)
       badge.textContent = `${urls.length} pages${session.chapters[inspected]?.scanlator ? ` • ${session.chapters[inspected].scanlator}` : ''}`
       grid.replaceChildren(...urls.map((u, k) => thumb(u, k, 'lg')))
-    } catch (e) { badge.textContent = ''; grid.replaceChildren(h('div', { class: 'empty small' }, h('h3', null, 'Could not load pages'), h('p', null, e.message))) }
+    } catch (e) { badge.textContent = ''; grid.replaceChildren(h('div', { class: 'empty small' }, h('h3', null, t("Could not load pages")), h('p', null, e.message))) }
   }
-  const thumb = (u, k, size) => h('button', { class: 'pgthumb ' + size, title: `Open at page ${k + 1}`, onclick: () => read(inspected, k) }, h('img', { src: u, alt: '', loading: 'lazy', draggable: false }), h('b', null, k + 1))
+  const thumb = (u, k, size) => h('button', { class: 'pgthumb ' + size, title: `${t("Open at page")} ${k + 1}`, onclick: () => read(inspected, k) }, h('img', { src: u, alt: '', loading: 'lazy', draggable: false }), h('b', null, k + 1))
 
   // ---- bookmarks tab ----
   const bmBox = h('div', { class: 'cw-bm' })
   function drawBookmarks() {
     bookmarks = readBookmarks().filter((b) => b.title === title)
     drawToolbar()
-    if (!bookmarks.length) return bmBox.replaceChildren(h('div', { class: 'cw-bm-empty' }, h('div', { class: 'ico-box' }, icon('bookmark', 30)), h('h3', null, 'No bookmarks yet'), h('p', null, 'You can create bookmark while reading manga'), h('button', { class: 'btn', onclick: start }, 'Open Reader to Add a Bookmark')))
+    if (!bookmarks.length) return bmBox.replaceChildren(h('div', { class: 'cw-bm-empty' }, h('div', { class: 'ico-box' }, icon('bookmark', 30)), h('h3', null, t("No bookmarks yet")), h('p', null, t("You can create bookmark while reading manga")), h('button', { class: 'btn', onclick: start }, t("Open Reader to Add a Bookmark"))))
     bmBox.replaceChildren(h('div', { class: 'cw-bm-grid' }, bookmarks.slice().reverse().map((b) => {
       const i = session.chapters.findIndex((c) => (b.number != null && c.number === b.number) || chLabel(c) === b.chapter)
-      return h('div', { class: 'bm-card', onclick: () => (i >= 0 ? read(i, b.page - 1) : toast('Chapter not in this source', true)) },
-        h('div', { class: 'bm-ico' }, icon('bookmark', 20)), h('b', null, b.chapter), h('span', null, `Page ${b.page}`), h('em', null, new Date(b.at).toLocaleDateString()),
-        h('button', { class: 'ibtn flat', title: 'Remove', onclick: (e) => { e.stopPropagation(); try { localStorage.setItem(BM_KEY, JSON.stringify(readBookmarks().filter((x) => !(x.title === b.title && x.at === b.at)))) } catch {} drawBookmarks() } }, icon('trash', 16)))
+      return h('div', { class: 'bm-card', onclick: () => (i >= 0 ? read(i, b.page - 1) : toast(t("Chapter not in this source"), true)) },
+        h('div', { class: 'bm-ico' }, icon('bookmark', 20)), h('b', null, b.chapter), h('span', null, `${t("Page")} ${b.page}`), h('em', null, new Date(b.at).toLocaleDateString()),
+        h('button', { class: 'ibtn flat', title: t("Remove"), onclick: (e) => { e.stopPropagation(); try { localStorage.setItem(BM_KEY, JSON.stringify(readBookmarks().filter((x) => !(x.title === b.title && x.at === b.at)))) } catch {} drawBookmarks() } }, icon('trash', 16)))
     })))
   }
 
@@ -188,13 +189,13 @@ export function chaptersPage({ media, mode, entry, local, autoplay = false }) {
     const grid = h('div', { class: 'cw-mini' })
     const quick = h('div', { class: 'cw-quick' })
     inspector.replaceChildren(
-      h('div', { class: 'ih' }, h('div', null, h('span', { class: 'live' }, h('i'), 'Live Page Inspector'), h('h2', null, c ? shortName(c) : 'No chapter selected')),
-        h('button', { class: 'btn sm', disabled: !c, onclick: () => switchTab('previews') }, 'All pages')),
+      h('div', { class: 'ih' }, h('div', null, h('span', { class: 'live' }, h('i'), t("Live Page Inspector")), h('h2', null, c ? shortName(c) : 'No chapter selected')),
+        h('button', { class: 'btn sm', disabled: !c, onclick: () => switchTab('previews') }, t("All pages"))),
       h('div', { class: 'ib' },
-        h('div', { class: 'prog' }, h('div', null, h('span', null, 'Series Reading Progress'), h('b', null, `${pr}${tot ? ` / ${tot}` : ''} Ch.${tot ? ` (${pctTxt}%)` : ''}`)), h('div', { class: 'bar' }, h('i', { style: { width: Math.max(pct, pr ? 2 : 0) + '%' } }))),
-        h('div', null, h('div', { class: 'mh' }, h('span', null, 'Page Thumbnails (Click to inspect)'), h('em', null, c ? [c.number != null ? `#${c.number}` : '', when(c.date)].filter(Boolean).join(' • ') : '')), grid),
+        h('div', { class: 'prog' }, h('div', null, h('span', null, t("Series Reading Progress")), h('b', null, `${pr}${tot ? ` / ${tot}` : ''} Ch.${tot ? ` (${pctTxt}%)` : ''}`)), h('div', { class: 'bar' }, h('i', { style: { width: Math.max(pct, pr ? 2 : 0) + '%' } }))),
+        h('div', null, h('div', { class: 'mh' }, h('span', null, t("Page Thumbnails (Click to inspect)")), h('em', null, c ? [c.number != null ? `#${c.number}` : '', when(c.date)].filter(Boolean).join(' • ') : '')), grid),
         quick,
-        h('button', { class: 'cw-launch', disabled: !c, onclick: () => read(inspected) }, icon('book', 18), 'Launch Fullscreen Reader')))
+        h('button', { class: 'cw-launch', disabled: !c, onclick: () => read(inspected) }, icon('book', 18), t("Launch Fullscreen Reader"))))
     if (!c) return grid.replaceChildren(h('p', { class: 'note', style: { gridColumn: '1/-1' } }, session.status === 'ready' ? 'Press Preview on a chapter to inspect its pages.' : 'Chapter pages show here once a source is linked.'))
     const mine = inspected
     grid.append(...Array.from({ length: 6 }, () => h('div', { class: 'skeleton pg' })))
@@ -204,7 +205,7 @@ export function chaptersPage({ media, mode, entry, local, autoplay = false }) {
       grid.replaceChildren(...urls.slice(0, 9).map((u, k) => thumb(u, k, 'sm')))
       if (urls.length > 9) grid.append(h('button', { class: 'pgthumb sm more', onclick: () => switchTab('previews') }, `+${urls.length - 9}`))
       const jumps = [1, 3, 5, urls.length].filter((p, k, a) => p >= 1 && p <= urls.length && a.indexOf(p) === k)
-      quick.replaceChildren(h('span', null, 'Quick Jump:'), ...jumps.map((p) => h('button', { onclick: () => read(mine, p - 1) }, `P.${p}`)))
+      quick.replaceChildren(h('span', null, t("Quick Jump:")), ...jumps.map((p) => h('button', { onclick: () => read(mine, p - 1) }, `P.${p}`)))
       drawTable()
     } catch (e) { grid.replaceChildren(h('p', { class: 'note', style: { gridColumn: '1/-1' } }, e.message)) }
   }

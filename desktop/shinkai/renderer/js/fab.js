@@ -3,6 +3,7 @@
 //    the one under the pointer lights up and releasing switches to it; HOLD for a second opens the details of the last title, a ring charging
 //    around the button. Right-click (or Enter on the focused button, then arrows) opens the fan without dragging.
 // The mode it sets is the app-wide one (setMode in core.js), so every page follows it.
+import { t } from './i18n/index.js'
 import { h, icon, S, setMode, go, toast, overlayCount } from './core.js'
 import { MODES, ANGLE, PULL_PX, pickMode } from './fan-math.js'
 import { lastTitle, continuePath, MODE_NAMES } from './metadata.js'
@@ -32,8 +33,8 @@ export function mountFab() {
   const sector = svg('svg', { class: 'fan-sector' }) // only holds the highlight line
   const nodes = Object.fromEntries(MODES.map((m) => [m, h('button', { class: 'fan-node', 'data-mode': m, role: 'menuitem', onclick: () => choose(m) }, icon(ICON[m], 28), h('b', null, MODE_NAMES[m]), h('i', { class: 'cur' }))]))
   const pillMode = h('div', { class: 'fan-mode' })
-  const pill = h('div', { class: 'fan-pill' }, h('small', null, 'SWITCH MODE'), pillMode, h('span', null, 'Release to switch · Hold the button for details'))
-  const fan = h('div', { class: 'fan', role: 'menu', 'aria-label': 'Switch mode' }, dim, blob, sector, ...Object.values(nodes), pill)
+  const pill = h('div', { class: 'fan-pill' }, h('small', null, t("SWITCH MODE")), pillMode, h('span', null, t("Release to switch · Hold the button for details")))
+  const fan = h('div', { class: 'fan', role: 'menu', 'aria-label': t("Switch mode") }, dim, blob, sector, ...Object.values(nodes), pill)
   const root = h('div', { id: 'fab-root' }, fan, col)
   document.body.append(root)
 
@@ -100,13 +101,13 @@ export function mountFab() {
   const stopHold = () => { clearTimeout(holdTimer); main.classList.remove('charging') }
   async function openDetails() {
     const t = await lastTitle(S.mode)
-    if (!t) return toast(`Nothing to open yet. Watch or read something in ${MODE_NAMES[S.mode]} first`, true)
+    if (!t) return toast(`${t("Nothing to open yet. Watch or read something in")} ${MODE_NAMES[S.mode]} first`, true)
     go(`/media/${t.mode}/${t.id}`)
   }
   async function tap() {
     const t = await lastTitle(S.mode)
     if (t) return go(continuePath(t))
-    toast(`Nothing to continue in ${MODE_NAMES[S.mode]} yet, pick a mode`)
+    toast(`${t("Nothing to continue in")} ${MODE_NAMES[S.mode]} yet, pick a mode`)
     openFan(true)
   }
   main.addEventListener('pointerdown', (e) => {
@@ -157,7 +158,7 @@ export function mountFab() {
     glyph.classList.remove('swap'); void glyph.offsetWidth; glyph.classList.add('swap')
     const tipText = `${MODE_NAMES[S.mode]} · tap to continue, drag to switch mode, hold for details`
     tip.textContent = tipText
-    main.setAttribute('aria-label', `Switch mode (now ${MODE_NAMES[S.mode]}). Tap to continue, hold for details`)
+    main.setAttribute('aria-label', `${t("Switch mode (now")} ${MODE_NAMES[S.mode]}${t("). Tap to continue, hold for details")}`)
     if (fanOpen) light()
   }
   const visibility = () => root.classList.toggle('away', overlayCount() > 0) // hidden under players, readers and sheets

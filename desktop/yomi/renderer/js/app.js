@@ -1,3 +1,4 @@
+import { t } from './i18n/index.js'
 import { mountFab } from './fab.js'
 import { h, S, api, data, route, render, go, redirect, icon, closeOverlays, toast } from './core.js'
 import { openMangaReader, openNovelReader } from './overlays.js'
@@ -64,7 +65,7 @@ function titlebar() {
   if (!S.settings.customTitlebar) return
   const w = window.deepsync.win
   bar.replaceChildren('Omnibus-W', h('div', { class: 'wc' },
-    h('button', { class: 'min', 'aria-label': 'Minimise', onclick: () => w.action('min') }), h('button', { class: 'max', 'aria-label': 'Maximise', onclick: () => w.action('max') }), h('button', { class: 'cls', 'aria-label': 'Close', onclick: () => w.action('close') })))
+    h('button', { class: 'min', 'aria-label': t("Minimise"), onclick: () => w.action('min') }), h('button', { class: 'max', 'aria-label': t("Maximise"), onclick: () => w.action('max') }), h('button', { class: 'cls', 'aria-label': t("Close"), onclick: () => w.action('close') })))
 }
 
 // Badge on the Schedule icon = episodes from your "Watching" list that aired in the last 24 h.
@@ -115,7 +116,7 @@ function winHandlers() {
   w.onInfo(applyWinInfo)
   w.onNavigate((p) => go(p))
   w.onToast((m) => toast(m))
-  w.onUpdate((e) => e.type === 'downloaded' && toast(`Yomi ${e.version} downloaded. It installs when you close the app.`))
+  w.onUpdate((e) => e.type === 'downloaded' && toast(`${t("Yomi")} ${e.version} downloaded. It installs when you close the app.`))
   w.onOpenFile(({ path, kind }) => {
     const title = path.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')
     if (kind === 'epub') return openNovelReader({ path, title })

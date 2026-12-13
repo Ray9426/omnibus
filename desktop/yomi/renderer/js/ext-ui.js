@@ -1,4 +1,5 @@
 // UI pieces for online sources run by Aniyomi/Mihon extensions (see main/extensions/).
+import { t } from './i18n/index.js'
 import { h, icon, S, api, go, sheet, toast, titleOf, totalOf } from './core.js'
 import { openMangaReader, openPlayer, openNovelReader } from './overlays.js'
 import { recordHistory } from './library-data.js'
@@ -33,23 +34,23 @@ export function openAt({ source, chapters, index, page, title, media, mode, onPr
     return openPlayer({ title, files, index, onWatched: (f) => track(media, mode || 'anime', f.episode, onProgress) })
   }
   if (source.type === 'novel') {
-    const list = chapters.map((c) => ({ label: c.name || `Chapter ${c.number ?? ''}`.trim(), number: c.number, load: () => api('ext:chapterText', { sourceId: source.id, chapter: c }) }))
+    const list = chapters.map((c) => ({ label: c.name || `${t("Chapter")} ${c.number ?? ''}`.trim(), number: c.number, load: () => api('ext:chapterText', { sourceId: source.id, chapter: c }) }))
     return openNovelReader({ title, remote: { key: `${source.id}:${title}`, chapters: list, index, onRead: (ch) => track(media, mode || 'novel', ch.number, onProgress) } })
   }
-  const refs = chapters.map((c) => ({ number: c.number, label: c.name || `Chapter ${c.number ?? ''}`.trim(), sub: c.scanlator, load: () => api('ext:pages', { sourceId: source.id, chapter: c }) }))
+  const refs = chapters.map((c) => ({ number: c.number, label: c.name || `${t("Chapter")} ${c.number ?? ''}`.trim(), sub: c.scanlator, load: () => api('ext:pages', { sourceId: source.id, chapter: c }) }))
   return openMangaReader({ title, chapters: refs, index, page, onRead: (r) => track(media, mode || 'manga', refs.indexOf(r) >= 0 ? chapters[refs.indexOf(r)].number : r.number, onProgress) })
 }
 
 // Chapter / episode list for one source title.
 export function chapterList({ source, chapters, title, media, mode, progress = 0, onProgress, onMark }) {
-  if (!chapters.length) return emptyBox('Nothing listed', 'This source returned no chapters or episodes for the title.')
+  if (!chapters.length) return emptyBox(t("Nothing listed"), t("This source returned no chapters or episodes for the title."))
   const anime = source.type === 'anime'
   return h('div', null, chapters.map((c, i) => h('div', { class: 'ep-row' + (c.number != null && c.number <= progress ? ' done' : ''),
     onclick: () => openAt({ source, chapters, index: i, title, media, mode, onProgress }) },
     h('div', { class: 'th' }, c.number ?? '#'),
     h('div', { class: 'tx' }, h('b', null, c.name || `${anime ? 'Episode' : 'Chapter'} ${c.number ?? ''}`.trim()), h('span', null, [c.scanlator, when(c.date)].filter(Boolean).join(' · '))),
     h('div', { class: 'st' },
-      anime && onMark && c.number != null && h('button', { class: 'ibtn', style: { background: 'var(--surface-3)' }, title: 'Mark watched up to here', onclick: (e) => (e.stopPropagation(), onMark(c)) }, icon('check', 18)),
+      anime && onMark && c.number != null && h('button', { class: 'ibtn', style: { background: 'var(--surface-3)' }, title: t("Mark watched up to here"), onclick: (e) => (e.stopPropagation(), onMark(c)) }, icon('check', 18)),
       icon(anime ? 'play' : 'chevR', 18)))))
 }
 
@@ -67,7 +68,7 @@ export async function titleSheet(source, item) {
           h('div', { class: 'chips-row', style: { margin: '6px 0' } }, (d.genre || []).slice(0, 10).map((g) => h('span', { class: 'chip' }, g))),
           h('p', { class: 'note', style: { whiteSpace: 'pre-line', maxHeight: '140px', overflow: 'auto' } }, d.description || ''))),
       chapterList({ source, chapters: d.chapters, title: d.title || item.title }))
-  } catch (e) { body.replaceChildren(emptyBox('Could not load', e.message)) }
+  } catch (e) { body.replaceChildren(emptyBox(t("Could not load"), e.message)) }
 }
 
 // ---- automatic source matching (same idea as the Android app: tracker entry first, source found for it) ------------------------------
@@ -108,7 +109,7 @@ export async function continueWithExtension({ media, mode, progress = 0, onProgr
   let sources
   try { sources = await installedSources(type) } catch { return false }
   if (!sources.length) return false
-  toast('Finding it in your sources…')
+  toast(t("Finding it in your sources…"))
   try {
     const r = await resolveSource({ media, mode, sources })
     if (!r || r.none) return false
@@ -124,54 +125,54 @@ export function extPanel({ media, mode, progress = 0, onProgress, close }) {
   const type = mode === 'anime' ? 'anime' : mode === 'novel' ? 'novel' : 'manga'
   const root = h('div')
   const note = (t) => h('p', { class: 'note', style: { margin: '0 0 12px' } }, t)
-  const setup = (msg) => root.replaceChildren(emptyBox('No online source yet', msg, h('button', { class: 'btn primary', onclick: () => (close?.(), go('/extensions')) }, 'Open Extensions')))
+  const setup = (msg) => root.replaceChildren(emptyBox(t("No online source yet"), msg, h('button', { class: 'btn primary', onclick: () => (close?.(), go('/extensions')) }, t("Open Extensions"))))
   const prog = (r) => { progress = r.progress; onProgress?.(r) }
 
   async function start() {
     root.replaceChildren(h('div', { class: 'skeleton', style: { height: '120px' } }))
     let sources
-    try { sources = await installedSources(type) } catch (e) { return e.code === 'NO_RUNTIME' ? setup(e.message) : root.replaceChildren(emptyBox('Extensions unavailable', e.message)) }
-    if (!sources.length) return setup(`Install a ${type} extension to read or watch from online sources.`)
+    try { sources = await installedSources(type) } catch (e) { return e.code === 'NO_RUNTIME' ? setup(e.message) : root.replaceChildren(emptyBox(t("Extensions unavailable"), e.message)) }
+    if (!sources.length) return setup(`${t("Install a")} ${type} extension to read or watch from online sources.`)
     const links = await getLinks()
     let cur = sources.find((s) => s.id === String(links[autoKey(media.id)] ?? '')) || sources.find((s) => s.id === ls('ds.extSource.' + type)) || sources[0]
-    const pick = h('select', { class: 'input', 'aria-label': 'Source', style: { maxWidth: '260px' } }, sources.map((s) => h('option', { value: s.id, selected: s.id === cur.id }, srcLabel(s))))
+    const pick = h('select', { class: 'input', 'aria-label': t("Source"), style: { maxWidth: '260px' } }, sources.map((s) => h('option', { value: s.id, selected: s.id === cur.id }, srcLabel(s))))
     pick.onchange = () => { cur = sources.find((s) => s.id === pick.value); lset('ds.extSource.' + type, cur.id); show(cur) }
     const area = h('div')
     root.replaceChildren(h('div', { style: { marginBottom: '12px' } }, pick), area)
 
     async function show(only) {
-      area.replaceChildren(h('div', { class: 'skeleton', style: { height: '120px' } }), h('p', { class: 'note' }, only ? `Looking for it in ${srcLabel(only)}…` : 'Looking for it in your sources…'))
+      area.replaceChildren(h('div', { class: 'skeleton', style: { height: '120px' } }), h('p', { class: 'note' }, only ? `${t("Looking for it in")} ${srcLabel(only)}…` : 'Looking for it in your sources…'))
       let r
-      try { r = await resolveSource({ media, mode, sources, only }) } catch (e) { return area.replaceChildren(emptyBox('Search failed', e.message)) }
+      try { r = await resolveSource({ media, mode, sources, only }) } catch (e) { return area.replaceChildren(emptyBox(t("Search failed"), e.message)) }
       if (!r || r.none) return search(only || cur, r?.failed || [])
       cur = r.source; pick.value = cur.id; lset('ds.extSource.' + type, cur.id)
       try {
         const d = await api('ext:detail', { sourceId: cur.id, media: { title: titleOf(media), url: r.url, cover: '' } })
         area.replaceChildren(
           h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '8px' } },
-            h('span', { class: 'note' }, r.auto ? `Matched automatically on ${srcLabel(cur)}.` : ''),
-            h('button', { class: 'btn sm', onclick: async () => { await setLink(linkKey(cur.id, media.id), null); await setLink(autoKey(media.id), null); search(cur, []) } }, 'Change series')),
+            h('span', { class: 'note' }, r.auto ? `${t("Matched automatically on")} ${srcLabel(cur)}.` : ''),
+            h('button', { class: 'btn sm', onclick: async () => { await setLink(linkKey(cur.id, media.id), null); await setLink(autoKey(media.id), null); search(cur, []) } }, t("Change series"))),
           chapterList({ source: cur, chapters: d.chapters, title: titleOf(media), media, mode, progress, onProgress: prog,
             onMark: async (c) => { try { const x = await api('anilist:save', { mediaId: media.id, mode, status: 'CURRENT', progress: Math.floor(c.number) }); prog(x); show(cur) } catch (e) { toast(e.message, true) } } }))
       } catch (e) {
-        area.replaceChildren(emptyBox('Could not load', e.message, h('button', { class: 'btn', onclick: async () => { await setLink(linkKey(cur.id, media.id), null); await setLink(autoKey(media.id), null); search(cur, []) } }, 'Pick another series')))
+        area.replaceChildren(emptyBox(t("Could not load"), e.message, h('button', { class: 'btn', onclick: async () => { await setLink(linkKey(cur.id, media.id), null); await setLink(autoKey(media.id), null); search(cur, []) } }, t("Pick another series"))))
       }
     }
 
     async function search(src, failed) {
-      const input = h('input', { class: 'input', value: titleOf(media), placeholder: 'Search this source…' })
+      const input = h('input', { class: 'input', value: titleOf(media), placeholder: t("Search this source…") })
       const out = h('div')
       const run = async () => {
         out.replaceChildren(h('div', { class: 'skeleton', style: { height: '90px' } }))
         try {
           const r = await api('ext:browse', { sourceId: src.id, kind: 'search', query: input.value.trim() })
           out.replaceChildren(...(r.list.length ? r.list.slice(0, 20).map((it) => h('div', { class: 'ep-row', onclick: async () => { await setLink(linkKey(src.id, media.id), it.url); await setLink(autoKey(media.id), src.id); show(src) } },
-            h('div', { class: 'th', style: { width: '56px', aspectRatio: '2/3' } }, it.cover && h('img', { src: it.cover, alt: '' })), h('div', { class: 'tx' }, h('b', null, it.title)))) : [emptyBox('No results', 'Try a different spelling, or another source.')]))
-        } catch (e) { out.replaceChildren(emptyBox('Search failed', e.message)) }
+            h('div', { class: 'th', style: { width: '56px', aspectRatio: '2/3' } }, it.cover && h('img', { src: it.cover, alt: '' })), h('div', { class: 'tx' }, h('b', null, it.title)))) : [emptyBox(t("No results"), t("Try a different spelling, or another source."))]))
+        } catch (e) { out.replaceChildren(emptyBox(t("Search failed"), e.message)) }
       }
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') run() })
       area.replaceChildren(
-        note(failed.length ? `No confident match. ${failed.length} source${failed.length > 1 ? 's' : ''} could not be searched (${failed[0].error}). Pick the series yourself:` : 'No confident automatic match. Pick the matching series:'),
+        note(failed.length ? `No confident match. ${failed.length} source${failed.length > 1 ? 's' : ''} could not be searched (${failed[0].error}${t("). Pick the series yourself:")}` : 'No confident automatic match. Pick the matching series:'),
         h('div', { style: { display: 'flex', gap: '8px', marginBottom: '12px' } }, input, h('button', { class: 'btn', onclick: run }, icon('search', 18))), out)
       run()
     }

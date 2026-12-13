@@ -1,4 +1,5 @@
 // Pieces shared by the two details layouts (classic + YouTube-style anime page).
+import { t } from '../i18n/index.js'
 import { h, icon, norm, pretty, titleOf } from '../core.js'
 
 export function findLocal(lib, media, mode) {
@@ -22,7 +23,7 @@ export function waveBar(pct) {
   const draw = (phase) => { let d = 'M0 8'; for (let x = 0; x <= end; x += 3) d += ` L${x} ${(8 + Math.sin((x / 26) * Math.PI - phase) * 3.4).toFixed(2)}`; path.setAttribute('d', d) }
   draw(0)
   // flowing wave; stops by itself once the bar has left the page, and stays still for people who prefer reduced motion
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!matchMedia(t("(prefers-reduced-motion: reduce)")).matches) {
     let miss = 0
     const tick = (ms) => { if (!el.isConnected && ++miss > 30) return; draw(ms / 260); requestAnimationFrame(tick) }
     requestAnimationFrame(tick)
@@ -44,18 +45,18 @@ export function altTitles(media) {
   const rows = [['Main title', titleOf(media)], ['Romaji', t.romaji], ['English', t.english], ['Native', t.native], ...(media.synonyms || []).map((s) => ['Synonym', s])]
   const seen = new Set()
   const uniq = rows.filter(([, v]) => v && !(seen.has(v) ? true : (seen.add(v), false)))
-  return uniq.length > 1 ? h('div', { class: 'card' }, h('div', { class: 'h3', style: { marginTop: 0 } }, 'Alternative titles'), h('dl', { class: 'kv alt-kv' }, uniq.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]))) : null
+  return uniq.length > 1 ? h('div', { class: 'card' }, h('div', { class: 'h3', style: { marginTop: 0 } }, t("Alternative titles")), h('dl', { class: 'kv alt-kv' }, uniq.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]))) : null
 }
 
 // Shown in place of the chapter / episode list while the source is not ready.
 export function sourceState(session, { onRetry, goExt, openPicker }) {
   const box = (head, text, ...btns) => h('div', { class: 'empty small' }, h('h3', null, head), h('p', null, text), h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'center' } }, ...btns))
   const s = session
-  if (s.status === 'resolving' || s.status === 'loading') return h('div', null, h('div', { class: 'skeleton', style: { height: '84px', marginBottom: '8px' } }), h('div', { class: 'skeleton', style: { height: '84px' } }), h('p', { class: 'note', style: { textAlign: 'center', marginTop: '10px' } }, s.status === 'loading' ? `Loading from ${s.label()}…` : 'Finding it in your sources…'))
-  if (s.status === 'nosources') return box('No source installed', `Install a ${s.type} extension and this title links itself automatically.`, h('button', { class: 'btn primary', onclick: goExt }, icon('puzzle', 18), 'Open Extensions'))
-  if (s.status === 'noruntime') return box('Set up extensions', s.error || 'The extension runtime is not installed yet.', h('button', { class: 'btn primary', onclick: goExt }, icon('puzzle', 18), 'Set up'))
-  if (s.status === 'nomatch') return box('No confident match', s.failed?.length ? `${s.failed.length} source(s) could not be searched.` : 'Pick the matching series once and it is remembered.', h('button', { class: 'btn primary', onclick: openPicker }, icon('link', 18), 'Link a source'))
-  if (s.status === 'empty') return box('Nothing listed', `${s.label()} has no chapters or episodes for this series.`, h('button', { class: 'btn', onclick: openPicker }, 'Try another source'))
-  if (s.status === 'error') return box('Could not load', s.error, h('button', { class: 'btn', onclick: onRetry }, 'Retry'), h('button', { class: 'btn', onclick: openPicker }, 'Change source'))
+  if (s.status === 'resolving' || s.status === 'loading') return h('div', null, h('div', { class: 'skeleton', style: { height: '84px', marginBottom: '8px' } }), h('div', { class: 'skeleton', style: { height: '84px' } }), h('p', { class: 'note', style: { textAlign: 'center', marginTop: '10px' } }, s.status === 'loading' ? `${t("Loading from")} ${s.label()}…` : 'Finding it in your sources…'))
+  if (s.status === 'nosources') return box(t("No source installed"), `${t("Install a")} ${s.type} extension and this title links itself automatically.`, h('button', { class: 'btn primary', onclick: goExt }, icon('puzzle', 18), t("Open Extensions")))
+  if (s.status === 'noruntime') return box(t("Set up extensions"), s.error || 'The extension runtime is not installed yet.', h('button', { class: 'btn primary', onclick: goExt }, icon('puzzle', 18), t("Set up")))
+  if (s.status === 'nomatch') return box(t("No confident match"), s.failed?.length ? `${s.failed.length} source(s) could not be searched.` : 'Pick the matching series once and it is remembered.', h('button', { class: 'btn primary', onclick: openPicker }, icon('link', 18), t("Link a source")))
+  if (s.status === 'empty') return box(t("Nothing listed"), `${s.label()} has no chapters or episodes for this series.`, h('button', { class: 'btn', onclick: openPicker }, t("Try another source")))
+  if (s.status === 'error') return box(t("Could not load"), s.error, h('button', { class: 'btn', onclick: onRetry }, t("Retry")), h('button', { class: 'btn', onclick: openPicker }, t("Change source")))
   return null
 }

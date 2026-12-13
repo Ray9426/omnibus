@@ -2,6 +2,7 @@
 // info shown for a title opened from a source; "Source catalogue" swaps Home to what the installed sources list; "Covers & info from tracker"
 // decides whether a title opened from a source shows the tracker's page or the source's. The same sheets as Yugen: Preferences,
 // Metadata and Library filters.
+import { t } from './i18n/index.js'
 import { h, icon, S, api, data, go, sheet, toast, saveSettings, switchEl, norm, modeOf } from './core.js'
 import { installedSources, srcLabel } from './ext-ui.js'
 import { srcId, openSourceTitle } from './srcmedia.js'
@@ -118,10 +119,10 @@ async function openCataloguePicker() {
   let close
   const pick = async (id) => { close(); await saveSettings({ catalogueSource: { [mode]: id } }); refreshHome() }
   const body = h('div', { class: 'md-list' },
-    row({ lead: icon('grid', 24), title: 'All sources', sub: 'Mix the catalogues of your installed sources', selected: !catalogueSource(mode), onclick: () => pick('') }),
+    row({ lead: icon('grid', 24), title: t("All sources"), sub: 'Mix the catalogues of your installed sources', selected: !catalogueSource(mode), onclick: () => pick('') }),
     ...sources.map((s) => row({ lead: icon('puzzle', 24), title: srcLabel(s), sub: s.supportsLatest ? 'Popular and latest' : 'Popular', selected: catalogueSource(mode) === s.id, onclick: () => pick(s.id) })),
-    !sources.length && h('p', { class: 'note', style: { padding: '14px 24px' } }, `No ${mode} sources are installed yet. Add one in Extensions.`))
-  close = sheet({ title: 'Catalogue source', body, side: 'center' })
+    !sources.length && h('p', { class: 'note', style: { padding: '14px 24px' } }, `No ${mode} ${t("sources are installed yet. Add one in Extensions.")}`))
+  close = sheet({ title: t("Catalogue source"), body, side: 'center' })
 }
 
 export async function openMetadataSheet() {
@@ -132,16 +133,16 @@ export async function openMetadataSheet() {
   const apply = async (patch) => { close(); await saveSettings(patch); refreshHome() }
   const effective = activeProvider(mode)
   const body = h('div', { class: 'md-list' },
-    h('p', { class: 'note', style: { padding: '0 24px 8px' } }, `Where ${name.toLowerCase()} info comes from`),
+    h('p', { class: 'note', style: { padding: '0 24px 8px' } }, `${t("Where")} ${name.toLowerCase()} info comes from`),
     ...Object.keys(PROVIDERS).filter((p) => supports(p, mode)).map((p) =>
       row({ lead: logo(p), title: PROVIDERS[p].name, sub: PROVIDERS[p].desc, selected: !catalogueOn() && effective === p, onclick: () => apply({ metadata: p, catalogue: false }) })),
-    switchRow({ lead: icon('image', 24), title: 'Covers & info from tracker', sub: 'Use tracker covers and details', on: fromTracker(), onChange: (v) => apply({ fromTracker: v }) }),
+    switchRow({ lead: icon('image', 24), title: t("Covers & info from tracker"), sub: 'Use tracker covers and details', on: fromTracker(), onChange: (v) => apply({ fromTracker: v }) }),
     h('div', { class: 'md-sep' }),
     switchRow({
-      lead: icon('puzzle', 24), title: 'Source catalogue', sub: 'Show installed source lists in Home', on: catalogueOn(),
-      onChange: (v) => { if (v && !sources.length) toast(`No ${mode} sources are installed yet, so Home will fall back to the tracker`, true); apply({ catalogue: v }) },
+      lead: icon('puzzle', 24), title: t("Source catalogue"), sub: 'Show installed source lists in Home', on: catalogueOn(),
+      onChange: (v) => { if (v && !sources.length) toast(`No ${mode} ${t("sources are installed yet, so Home will fall back to the tracker")}`, true); apply({ catalogue: v }) },
     }),
-    catalogueOn() && row({ lead: icon('chevR', 24), title: 'Catalogue source', sub: picked ? srcLabel(picked) : 'All sources', onclick: () => { close(); openCataloguePicker() } }))
+    catalogueOn() && row({ lead: icon('chevR', 24), title: t("Catalogue source"), sub: picked ? srcLabel(picked) : 'All sources', onclick: () => { close(); openCataloguePicker() } }))
   close = sheet({ title: `${name} metadata`, body, side: 'center' })
 }
 
@@ -155,13 +156,13 @@ export function openFiltersSheet() {
     onclick: () => { inc.has(g) ? (inc.delete(g), exc.add(g)) : exc.has(g) ? exc.delete(g) : inc.add(g); draw() },
   }, inc.has(g) ? '+ ' + g : exc.has(g) ? '− ' + g : g)))
   draw()
-  const adult = switchRow({ lead: icon('eye', 24), title: 'Show adult content', sub: 'Includes adult titles in Home and search', on: !S.settings.hideAdult, onChange: (v) => saveSettings({ hideAdult: !v }) })
+  const adult = switchRow({ lead: icon('eye', 24), title: t("Show adult content"), sub: 'Includes adult titles in Home and search', on: !S.settings.hideAdult, onChange: (v) => saveSettings({ hideAdult: !v }) })
   const body = h('div', { class: 'md-list' },
-    h('p', { class: 'note', style: { padding: '0 24px 10px' } }, 'Click a genre to include it, again to exclude it, again to clear it. Applies to the Home banner and rows.'), chips, adult,
+    h('p', { class: 'note', style: { padding: '0 24px 10px' } }, t("Click a genre to include it, again to exclude it, again to clear it. Applies to the Home banner and rows.")), chips, adult,
     h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end', padding: '16px 24px 6px' } },
-      h('button', { class: 'btn', onclick: () => (inc.clear(), exc.clear(), draw()) }, 'Clear'),
-      h('button', { class: 'btn primary', onclick: async () => { close(); await saveSettings({ homeFilters: { include: [...inc], exclude: [...exc] } }); refreshHome() } }, 'Apply')))
-  close = sheet({ title: 'Library filters', body, side: 'center' })
+      h('button', { class: 'btn', onclick: () => (inc.clear(), exc.clear(), draw()) }, t("Clear")),
+      h('button', { class: 'btn primary', onclick: async () => { close(); await saveSettings({ homeFilters: { include: [...inc], exclude: [...exc] } }); refreshHome() } }, t("Apply"))))
+  close = sheet({ title: t("Library filters"), body, side: 'center' })
 }
 
 const BANNERS = { spotlight: 'Spotlight', card: 'Card', panels: 'Panels' }
@@ -175,13 +176,13 @@ export async function openPrefsSheet() {
   const card = ({ ico, color, title, sub, trailing, onclick }) => h('div', { class: 'pf-card', onclick },
     h('div', { class: 'pf-ico', style: { color, background: `color-mix(in srgb, ${color} 16%, transparent)` } }, icon(ico, 22)), h('div', { class: 'tx' }, h('b', null, title), h('span', { style: color && sub.accent ? { color } : null }, sub.text ?? sub)), trailing)
   const body = h('div', { class: 'pf-list' },
-    card({ ico: 'eyeoff', color: '#c084fc', title: 'Incognito mode', sub: 'Pause reading history tracking', trailing: incognito, onclick: (e) => !incognito.contains(e.target) && incognito.click() }),
-    card({ ico: 'filter', color: '#60a5fa', title: 'Library filters', sub: 'Genre and release status filters', trailing: n ? h('span', { class: 'pf-badge' }, `${n} active`) : null, onclick: () => { close(); openFiltersSheet() } }),
-    card({ ico: 'puzzle', color: '#34d399', title: 'Metadata source', sub: { text: `Active: ${catalogueOn() ? 'Source catalogue' : PROVIDERS[activeProvider(mode)].name}`, accent: true }, trailing: h('span', { class: 'note' }, 'Configure ›'), onclick: () => { close(); openMetadataSheet() } }),
-    card({ ico: 'sliders', color: '#fbbf24', title: 'Home layout', sub: { text: `${BANNERS[S.settings.bannerStyle] || 'Spotlight'} · ${on} carousels on`, accent: true }, trailing: icon('chevR', 20), onclick: () => { close(); go('/settings/home') } }),
+    card({ ico: 'eyeoff', color: '#c084fc', title: t("Incognito mode"), sub: 'Pause reading history tracking', trailing: incognito, onclick: (e) => !incognito.contains(e.target) && incognito.click() }),
+    card({ ico: 'filter', color: '#60a5fa', title: t("Library filters"), sub: 'Genre and release status filters', trailing: n ? h('span', { class: 'pf-badge' }, `${n} active`) : null, onclick: () => { close(); openFiltersSheet() } }),
+    card({ ico: 'puzzle', color: '#34d399', title: t("Metadata source"), sub: { text: `${t("Active:")} ${catalogueOn() ? 'Source catalogue' : PROVIDERS[activeProvider(mode)].name}`, accent: true }, trailing: h('span', { class: 'note' }, t("Configure ›")), onclick: () => { close(); openMetadataSheet() } }),
+    card({ ico: 'sliders', color: '#fbbf24', title: t("Home layout"), sub: { text: `${BANNERS[S.settings.bannerStyle] || 'Spotlight'} · ${on} carousels on`, accent: true }, trailing: icon('chevR', 20), onclick: () => { close(); go('/settings/home') } }),
     h('div', { class: 'pf-foot' },
-      h('button', { class: 'btn', onclick: () => { close(); go('/library') } }, icon('library', 18), 'Local library'),
-      h('button', { class: 'btn', onclick: async () => { close(); await api('cache:clear'); refreshHome() } }, icon('sync', 18), 'Refresh'),
-      h('button', { class: 'btn', onclick: () => { close(); go('/settings') } }, icon('gear', 18), 'Settings')))
-  close = sheet({ title: 'Shinkai preferences', body, side: 'center' })
+      h('button', { class: 'btn', onclick: () => { close(); go('/library') } }, icon('library', 18), t("Local library")),
+      h('button', { class: 'btn', onclick: async () => { close(); await api('cache:clear'); refreshHome() } }, icon('sync', 18), t("Refresh")),
+      h('button', { class: 'btn', onclick: () => { close(); go('/settings') } }, icon('gear', 18), t("Settings"))))
+  close = sheet({ title: t("Shinkai preferences"), body, side: 'center' })
 }

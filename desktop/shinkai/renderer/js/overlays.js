@@ -1,3 +1,4 @@
+import { t } from './i18n/index.js'
 import { extPanel } from './ext-ui.js'
 import { pickSubtitle, langOf } from './subs.js'
 import { actionFor, tokenOf } from './keys.js'
@@ -16,9 +17,9 @@ export function openTrackingSheet({ media, mode, entry, done }) {
   const body = h('div')
   let close
   if (!S.user) {
-    body.append(h('div', { class: 'empty', style: { padding: '24px 0' } }, h('h3', null, 'Sign in to track'), h('p', null, 'Connect AniList to sync status, progress and score.'),
-      h('button', { class: 'btn primary', onclick: () => (close(), go('/settings/trackers')) }, 'Open tracker settings')))
-    close = sheet({ title: 'Tracking', body, side: 'center' })
+    body.append(h('div', { class: 'empty', style: { padding: '24px 0' } }, h('h3', null, t("Sign in to track")), h('p', null, t("Connect AniList to sync status, progress and score.")),
+      h('button', { class: 'btn primary', onclick: () => (close(), go('/settings/trackers')) }, t("Open tracker settings"))))
+    close = sheet({ title: t("Tracking"), body, side: 'center' })
     return
   }
   const num = h('input', { class: 'input', type: 'number', min: 0, max: total || 99999, value: state.progress, oninput: () => (state.progress = Math.max(0, parseInt(num.value || '0', 10))) })
@@ -29,21 +30,21 @@ export function openTrackingSheet({ media, mode, entry, done }) {
   drawOpts()
   const score = h('input', { class: 'input', type: 'number', min: 0, max: 10, step: 0.5, value: state.score || '', placeholder: '–', oninput: () => (state.score = parseFloat(score.value) || 0) })
   body.append(
-    h('div', { class: 'h3', style: { marginTop: 0 } }, 'Status'), opts,
+    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Status")), opts,
     h('div', { class: 'h3' }, mode === 'anime' ? 'Episodes watched' : 'Chapters read'),
-    h('div', { class: 'stepper' }, h('button', { class: 'ibtn', onclick: () => setProg(state.progress - 1), 'aria-label': 'Minus one' }, icon('minus')), num,
-      h('button', { class: 'ibtn', onclick: () => setProg(state.progress + 1), 'aria-label': 'Plus one' }, icon('plus')), total ? h('span', { class: 'note' }, `of ${total}`) : null),
-    h('div', { class: 'h3' }, 'Score (0–10)'), h('div', { style: { width: '120px' } }, score),
+    h('div', { class: 'stepper' }, h('button', { class: 'ibtn', onclick: () => setProg(state.progress - 1), 'aria-label': t("Minus one") }, icon('minus')), num,
+      h('button', { class: 'ibtn', onclick: () => setProg(state.progress + 1), 'aria-label': t("Plus one") }, icon('plus')), total ? h('span', { class: 'note' }, `of ${total}`) : null),
+    h('div', { class: 'h3' }, t("Score (0–10)")), h('div', { style: { width: '120px' } }, score),
     h('div', { style: { display: 'flex', gap: '10px', marginTop: '26px' } },
       h('button', { class: 'btn primary', style: { flex: 1 }, onclick: async () => {
         try {
           const saved = await api('anilist:save', { mediaId: media.id, mode, status: state.status, progress: state.progress, score: state.score || undefined })
-          toast('Saved to AniList'); done?.({ ...(entry || {}), ...saved, mediaId: media.id }); close()
+          toast(t("Saved to AniList")); done?.({ ...(entry || {}), ...saved, mediaId: media.id }); close()
         } catch (e) { toast(e.message, true) }
-      } }, 'Save'),
+      } }, t("Save")),
       entry && h('button', { class: 'btn danger', onclick: async () => {
-        try { await api('anilist:remove', { entryId: entry.id, mediaId: media.id, mode }); toast('Removed from list'); done?.(null); close() } catch (e) { toast(e.message, true) }
-      } }, icon('trash', 18), 'Remove')))
+        try { await api('anilist:remove', { entryId: entry.id, mediaId: media.id, mode }); toast(t("Removed from list")); done?.(null); close() } catch (e) { toast(e.message, true) }
+      } }, icon('trash', 18), t("Remove"))))
   close = sheet({ title: titleOf(media), body, side: 'center' })
 }
 
@@ -59,10 +60,10 @@ export function openEpisodesSheet({ media, entry, local, onProgress }) {
       const se = media.streamingEpisodes?.find((e) => new RegExp(`episode\\s*${n}\\b`, 'i').test(e.title))
       const file = byEp.get(n)
       const title = se?.title?.replace(/^.*?episode\s*\d+\s*[-–:]?\s*/i, '').trim()
-      body.append(h('div', { class: 'ep-row' + (n <= progress ? ' done' : ''), onclick: () => file ? playFiles(local, file, media, entry, onProgress) : toast(`No local file for episode ${n}. Add the folder in Settings > Library.`) },
+      body.append(h('div', { class: 'ep-row' + (n <= progress ? ' done' : ''), onclick: () => file ? playFiles(local, file, media, entry, onProgress) : toast(`No local file for episode ${n}${t(". Add the folder in Settings > Library.")}`) },
         h('div', { class: 'th' }, se?.thumbnail ? h('img', { src: se.thumbnail, alt: '', loading: 'lazy' }) : n),
-        h('div', { class: 'tx' }, h('b', null, `Episode ${n}`), h('span', null, title || (file ? file.name : 'No local file'))),
-        h('div', { class: 'st' }, file && h('span', { class: 'chip acc' }, icon('play', 12), 'Local'),
+        h('div', { class: 'tx' }, h('b', null, `${t("Episode")} ${n}`), h('span', null, title || (file ? file.name : 'No local file'))),
+        h('div', { class: 'st' }, file && h('span', { class: 'chip acc' }, icon('play', 12), t("Local")),
           h('button', { class: 'ibtn', style: { background: n <= progress ? 'rgb(var(--accent) / .2)' : 'var(--surface-3)' }, title: n <= progress ? 'Watched' : 'Mark watched up to here', onclick: async (e) => {
             e.stopPropagation()
             try { const r = await api('anilist:save', { mediaId: media.id, mode: 'anime', status: total && n >= total ? 'COMPLETED' : 'CURRENT', progress: n }); progress = n; onProgress?.(r); draw() } catch (er) { toast(er.message, true) }
@@ -121,9 +122,9 @@ export function openChaptersSheet({ media, mode, entry, local, onProgress }) {
     list.replaceChildren(h('div', { class: 'skeleton', style: { height: '120px' } }))
     try {
       if (src === 'ext') list.replaceChildren(extPanel({ media, mode, progress, onProgress: (r) => { progress = r.progress; onProgress?.(r) }, close: () => closeSheet?.() }))
-      else if (src === 'local') rows(local.files.map((f) => ({ number: f.chapter, label: `Chapter ${f.chapter}`, sub: f.name, load: () => api('library:pages', { file: f }) })))
+      else if (src === 'local') rows(local.files.map((f) => ({ number: f.chapter, label: `${t("Chapter")} ${f.chapter}`, sub: f.name, load: () => api('library:pages', { file: f }) })))
       else await showMangaDex()
-    } catch (e) { list.replaceChildren(h('div', { class: 'empty' }, h('h3', null, 'Could not load'), h('p', null, e.message))) }
+    } catch (e) { list.replaceChildren(h('div', { class: 'empty' }, h('h3', null, t("Could not load")), h('p', null, e.message))) }
   }
   async function showMangaDex() {
     const lib = await api('library:get')
@@ -132,17 +133,17 @@ export function openChaptersSheet({ media, mode, entry, local, onProgress }) {
     if (!id) {
       const q = titleOf(media)
       const res = await api('sources:search', { source: 'mangadex', query: q })
-      if (!res.length) return list.replaceChildren(h('div', { class: 'empty' }, h('h3', null, 'No results on MangaDex'), h('p', null, `Nothing found for “${q}”.`)))
-      return list.replaceChildren(h('p', { class: 'note', style: { margin: '0 0 12px' } }, 'Pick the matching series:'), ...res.map((r) => h('div', { class: 'ep-row', onclick: async () => { await api('library:link', { localKey: linkKey, mediaId: r.id }); show('mangadex') } },
+      if (!res.length) return list.replaceChildren(h('div', { class: 'empty' }, h('h3', null, t("No results on MangaDex")), h('p', null, `${t("Nothing found for “")}${q}”.`)))
+      return list.replaceChildren(h('p', { class: 'note', style: { margin: '0 0 12px' } }, t("Pick the matching series:")), ...res.map((r) => h('div', { class: 'ep-row', onclick: async () => { await api('library:link', { localKey: linkKey, mediaId: r.id }); show('mangadex') } },
         h('div', { class: 'th', style: { width: '56px', aspectRatio: '2/3' } }, r.cover && h('img', { src: r.cover, alt: '' })), h('div', { class: 'tx' }, h('b', null, r.title), h('span', null, [r.status, r.year].filter(Boolean).join(' · '))))))
     }
     const chs = await api('sources:chapters', { source: 'mangadex', id })
-    if (!chs.length) return list.replaceChildren(h('div', { class: 'empty' }, h('h3', null, 'No English chapters found')))
-    rows(chs.map((c) => ({ number: c.chapter, label: `Chapter ${c.chapter}`, sub: c.title, load: () => api('sources:pages', { source: 'mangadex', id: c.id }) })))
-    list.prepend(h('div', { style: { textAlign: 'right', marginBottom: '8px' } }, h('button', { class: 'btn sm', onclick: async () => { await api('library:link', { localKey: linkKey, mediaId: null }); show('mangadex') } }, 'Change series')))
+    if (!chs.length) return list.replaceChildren(h('div', { class: 'empty' }, h('h3', null, t("No English chapters found"))))
+    rows(chs.map((c) => ({ number: c.chapter, label: `${t("Chapter")} ${c.chapter}`, sub: c.title, load: () => api('sources:pages', { source: 'mangadex', id: c.id }) })))
+    list.prepend(h('div', { style: { textAlign: 'right', marginBottom: '8px' } }, h('button', { class: 'btn sm', onclick: async () => { await api('library:link', { localKey: linkKey, mediaId: null }); show('mangadex') } }, t("Change series"))))
   }
   const drawTabs = () => tabs.replaceChildren(...sources.map((s) => h('div', { class: 'tab' + (s === active ? ' on' : ''), onclick: () => show(s) }, s === 'local' ? 'Local files' : s === 'ext' ? 'Extensions' : 'MangaDex')))
-  if (!sources.length) body.append(h('div', { class: 'empty' }, h('h3', null, 'No chapter source'), h('p', null, 'Add a library folder in Settings > Library, or enable an online source under Extensions.')))
+  if (!sources.length) body.append(h('div', { class: 'empty' }, h('h3', null, t("No chapter source")), h('p', null, t("Add a library folder in Settings > Library, or enable an online source under Extensions."))))
   else { body.append(tabs, list); show(active) }
   closeSheet = sheet({ title: total ? `${total} chapters` : 'Chapters', body })
 }
@@ -155,7 +156,7 @@ export function openMangaReader({ title, chapters, index = 0, page: startPage = 
   const root = h('div', { class: 'reader', tabindex: -1 })
   const sub = h('span')
   const counter = h('span')
-  const range = h('input', { type: 'range', min: 0, max: 0, value: 0, 'aria-label': 'Page' })
+  const range = h('input', { type: 'range', min: 0, max: 0, value: 0, 'aria-label': t("Page") })
   const body = h('div', { class: 'pages', tabindex: 0 })
   const web = () => prefs.mode === 'webtoon'
   // Like the phone app: on the first open of a title, sample pages at 25 / 50 / 75 % and switch to Webtoon when most are much taller than wide.
@@ -170,12 +171,12 @@ export function openMangaReader({ title, chapters, index = 0, page: startPage = 
   }
 
   const bar = h('div', { class: 'bar' },
-    h('button', { class: 'ibtn', onclick: () => close(), 'aria-label': 'Close reader' }, icon('x')),
+    h('button', { class: 'ibtn', onclick: () => close(), 'aria-label': t("Close reader") }, icon('x')),
     h('div', { class: 'ttl' }, h('b', null, title), sub),
-    h('button', { class: 'ibtn', title: 'Previous chapter', onclick: () => load(cur - 1) }, icon('skipB')),
-    h('button', { class: 'ibtn', title: 'Next chapter', onclick: () => load(cur + 1) }, icon('skipF')),
-    h('button', { class: 'ibtn', 'data-qs': 1, title: 'Quick settings (S)', onclick: () => toggleQS() }, icon('sliders')),
-    h('button', { class: 'ibtn', title: 'Fullscreen (F)', onclick: () => window.deepsync.win.action('fullscreen') }, icon('fullscreen')))
+    h('button', { class: 'ibtn', title: t("Previous chapter"), onclick: () => load(cur - 1) }, icon('skipB')),
+    h('button', { class: 'ibtn', title: t("Next chapter"), onclick: () => load(cur + 1) }, icon('skipF')),
+    h('button', { class: 'ibtn', 'data-qs': 1, title: t("Quick settings (S)"), onclick: () => toggleQS() }, icon('sliders')),
+    h('button', { class: 'ibtn', title: t("Fullscreen (F)"), onclick: () => window.deepsync.win.action('fullscreen') }, icon('fullscreen')))
   const foot = h('div', { class: 'foot' }, counter, range)
   root.append(bar, body, foot)
 
@@ -191,11 +192,11 @@ export function openMangaReader({ title, chapters, index = 0, page: startPage = 
   // keep the screen on while reading, and an optional break reminder
   let wake = null, eyeT = null
   const keepAwake = async () => { try { if (prefs.awake && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => (wake = null)) } else if (!prefs.awake && wake) { wake.release(); wake = null } } catch {} }
-  const eyeTimer = () => { clearInterval(eyeT); if (prefs.eye) eyeT = setInterval(() => toast('Eye break: look at something far away for 20 seconds'), prefs.eye * 60000) }
+  const eyeTimer = () => { clearInterval(eyeT); if (prefs.eye) eyeT = setInterval(() => toast(t("Eye break: look at something far away for 20 seconds")), prefs.eye * 60000) }
   const dbl = () => prefs.double && (prefs.mode === 'ltr' || prefs.mode === 'rtl')
   const pairStart = (p) => (!dbl() ? p : prefs.coverAlone ? (p === 0 ? 0 : p % 2 === 1 ? p : p - 1) : p - (p % 2))
   const pairOf = (s) => (!dbl() || (prefs.coverAlone && s === 0) ? [s] : [s, s + 1 < pages.length ? s + 1 : null].filter((v) => v != null))
-  const zoomBy = (d) => { const z = Math.max(50, Math.min(300, (prefs.zoom || 100) + d)); update({ zoom: z }); toast(`Zoom ${z}%`) }
+  const zoomBy = (d) => { const z = Math.max(50, Math.min(300, (prefs.zoom || 100) + d)); update({ zoom: z }); toast(`${t("Zoom")} ${z}%`) }
   const update = (patch) => {
     const modeChanged = patch.mode && patch.mode !== prefs.mode
     const redraw = ['double', 'coverAlone', 'dpOrder'].some((k) => k in patch && patch[k] !== prefs[k])
@@ -219,8 +220,8 @@ export function openMangaReader({ title, chapters, index = 0, page: startPage = 
     applyLook()
     if (!pages.length) return
     if (web()) {
-      const imgs = pages.map((u, i) => h('img', { class: 'pg', src: u, loading: i < 3 ? 'eager' : 'lazy', draggable: false, 'data-i': i, alt: `Page ${i + 1}` }))
-      body.append(...imgs, h('div', { style: { padding: '40px', textAlign: 'center' } }, h('button', { class: 'btn primary', onclick: () => load(cur + 1) }, 'Next chapter', icon('chevR', 18))))
+      const imgs = pages.map((u, i) => h('img', { class: 'pg', src: u, loading: i < 3 ? 'eager' : 'lazy', draggable: false, 'data-i': i, alt: `${t("Page")} ${i + 1}` }))
+      body.append(...imgs, h('div', { style: { padding: '40px', textAlign: 'center' } }, h('button', { class: 'btn primary', onclick: () => load(cur + 1) }, t("Next chapter"), icon('chevR', 18))))
       io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && markPage(+e.target.dataset.i)), { root: body, threshold: 0.55 })
       imgs.forEach((i) => io.observe(i))
       requestAnimationFrame(() => imgs[start]?.scrollIntoView())
@@ -267,11 +268,11 @@ export function openMangaReader({ title, chapters, index = 0, page: startPage = 
     let close
     const pick = (v) => { update({ dpOrder: v }); close?.(); toast(v === 'rtl' ? 'Double pages read right to left' : 'Double pages read left to right') }
     const opt = (v, ttl, sub) => h('button', { class: 'btn' + (prefs.dpOrder === v ? ' primary' : ''), style: { display: 'block', width: '100%', textAlign: 'left', padding: '12px 14px', marginTop: '10px', height: 'auto' }, onclick: () => pick(v) }, h('b', null, ttl), h('div', { style: { fontWeight: 400, opacity: 0.8, marginTop: '2px' } }, sub))
-    close = sheet({ title: 'How should double pages be ordered?', body: h('div', null,
-      h('p', { class: 'note', style: { margin: 0 } }, 'Manga is traditionally read from right to left, so on a double page the right-hand page comes first. Western comics and most manhwa go left to right.'),
-      h('p', { class: 'note' }, 'Only the position of the two pages changes. The arrow keys and the tap zones keep working left = back, right = forward. You can change this any time in the reader’s Extra tab or Settings → Readers.'),
-      opt('rtl', 'Right to left (recommended for manga)', 'The right page is read first'),
-      opt('ltr', 'Left to right', 'The left page is read first')) })
+    close = sheet({ title: t("How should double pages be ordered?"), body: h('div', null,
+      h('p', { class: 'note', style: { margin: 0 } }, t("Manga is traditionally read from right to left, so on a double page the right-hand page comes first. Western comics and most manhwa go left to right.")),
+      h('p', { class: 'note' }, t("Only the position of the two pages changes. The arrow keys and the tap zones keep working left = back, right = forward. You can change this any time in the reader’s Extra tab or Settings → Readers.")),
+      opt('rtl', t("Right to left (recommended for manga)"), t("The right page is read first")),
+      opt('ltr', t("Left to right"), t("The left page is read first"))) })
   }
   const step = (d) => {
     if (web()) return body.scrollBy({ top: d * body.clientHeight * 0.9, behavior: 'smooth' })
@@ -292,7 +293,7 @@ export function openMangaReader({ title, chapters, index = 0, page: startPage = 
         detected = true
         sub.textContent = chapters[i].label + ' · checking format…'
         const isWeb = await detectWebtoon(pages)
-        if (isWeb != null) { if (isWeb) { prefs.mode = 'webtoon'; toast('Looks like a webtoon, switched to Webtoon mode') } saveMangaPrefs(title, prefs) }
+        if (isWeb != null) { if (isWeb) { prefs.mode = 'webtoon'; toast(t("Looks like a webtoon, switched to Webtoon mode")) } saveMangaPrefs(title, prefs) }
       }
       sub.textContent = chapters[i].label
       range.max = Math.max(0, pages.length - 1)
@@ -308,7 +309,7 @@ export function openMangaReader({ title, chapters, index = 0, page: startPage = 
     if (web()) { let last = performance.now(); auto = {}; const tick = (t) => { body.scrollTop += (prefs.autoSpeed * 30 * (t - last)) / 1000; last = t; if (auto) auto.raf = requestAnimationFrame(tick) }; auto.raf = requestAnimationFrame(tick) }
     else auto = { iv: setInterval(() => step(1), Math.max(1200, (12 - prefs.autoSpeed) * 1100)) }
   }
-  const toggleAuto = () => { if (auto) (haltAuto(), toast('Automatic scroll off')); else (startAuto(), toast('Automatic scroll on')) }
+  const toggleAuto = () => { if (auto) (haltAuto(), toast(t("Automatic scroll off"))); else (startAuto(), toast(t("Automatic scroll on"))) }
 
   async function savePage() {
     const src = pages[page]
@@ -318,15 +319,15 @@ export function openMangaReader({ title, chapters, index = 0, page: startPage = 
       const ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')
       const a = h('a', { href: URL.createObjectURL(blob), download: `${title} - ${chapters[cur].label} - p${page + 1}.${ext}`.replace(/[\\/:*?"<>|]/g, '_') })
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000)
-      toast('Page saved to your downloads')
-    } catch { toast('Could not save this page', true) }
+      toast(t("Page saved to your downloads"))
+    } catch { toast(t("Could not save this page"), true) }
   }
   const bookmark = () => {
     try {
       const all = JSON.parse(localStorage.getItem('ds.bookmarks') || '[]')
       all.push({ title, chapter: chapters[cur].label, number: chapters[cur].number ?? null, page: page + 1, at: Date.now() })
-      localStorage.setItem('ds.bookmarks', JSON.stringify(all.slice(-300))); toast('Page bookmarked')
-    } catch { toast('Could not bookmark', true) }
+      localStorage.setItem('ds.bookmarks', JSON.stringify(all.slice(-300))); toast(t("Page bookmarked"))
+    } catch { toast(t("Could not bookmark"), true) }
   }
   function closeQS() { qs?.remove(); qs = null; qsClosedAt = Date.now() }
   function toggleQS() {
@@ -335,7 +336,7 @@ export function openMangaReader({ title, chapters, index = 0, page: startPage = 
       save: savePage, fullscreen: () => window.deepsync.win.action('fullscreen'), toggleAuto, isAuto: () => !!auto,
       chapters: () => chapters, cur: () => cur, page: () => page, pages: () => pages.length,
       jump: (i) => load(i), prev: () => load(cur - 1), next: () => load(cur + 1), goPage: (p) => (web() ? body.querySelector(`[data-i="${p}"]`)?.scrollIntoView() : body._show(p)), bookmark,
-      reset: () => { update({ ...MANGA_DEFAULTS }); toast('Reset to defaults') },
+      reset: () => { update({ ...MANGA_DEFAULTS }); toast(t("Reset to defaults")) },
     } })
     root.append(qs)
   }
@@ -421,7 +422,7 @@ export async function openNovelReader({ path, title, remote }) {
     if (bio) render()
     if (auto) (haltAuto(), startAuto())
   }
-  const render = () => { const keep = pct(); content.innerHTML = raw; if (prefs.bionic) bionicify(content); content.append(h('div', { style: { textAlign: 'center', padding: '40px 0' } }, h('button', { class: 'btn', onclick: () => load(cur + 1) }, 'Next chapter', icon('chevR', 18)))); scroll.scrollTop = keep * (scroll.scrollHeight - scroll.clientHeight) }
+  const render = () => { const keep = pct(); content.innerHTML = raw; if (prefs.bionic) bionicify(content); content.append(h('div', { style: { textAlign: 'center', padding: '40px 0' } }, h('button', { class: 'btn', onclick: () => load(cur + 1) }, t("Next chapter"), icon('chevR', 18)))); scroll.scrollTop = keep * (scroll.scrollHeight - scroll.clientHeight) }
   const pct = () => scroll.scrollTop / Math.max(1, scroll.scrollHeight - scroll.clientHeight)
   const words = () => (content.innerText || '').trim().split(/\s+/).length
   const updateMeta = () => {
@@ -432,7 +433,7 @@ export async function openNovelReader({ path, title, remote }) {
 
   function haltAuto() { if (!auto) return; cancelAnimationFrame(auto.raf); auto = null }
   function startAuto() { haltAuto(); let last = performance.now(); auto = {}; const tick = (t) => { scroll.scrollTop += (prefs.autoSpeed * 14 * (t - last)) / 1000; last = t; if (auto) auto.raf = requestAnimationFrame(tick) }; auto.raf = requestAnimationFrame(tick) }
-  const toggleAuto = () => { if (auto) (haltAuto(), toast('Automatic scroll off')); else (startAuto(), toast('Automatic scroll on')) }
+  const toggleAuto = () => { if (auto) (haltAuto(), toast(t("Automatic scroll off"))); else (startAuto(), toast(t("Automatic scroll on"))) }
 
   // ---- Listen (text to speech) ----
   const items = () => [...content.querySelectorAll('p,h1,h2,h3,h4,li,blockquote')].filter((e) => e.textContent.trim().length > 1 && !e.querySelector('p'))
@@ -447,11 +448,11 @@ export async function openNovelReader({ path, title, remote }) {
     u.rate = prefs.rate; u.pitch = prefs.pitch
     const v = speechSynthesis.getVoices().find((x) => x.name === prefs.voice); if (v) u.voice = v
     u.onend = () => my === tts.token && speak(i + 1)
-    u.onerror = (e) => { if (my === tts.token && !['interrupted', 'canceled'].includes(e.error)) { toast(`Speech failed (${e.error}). On Linux install speech-dispatcher or espeak-ng.`, true); stopListen() } }
+    u.onerror = (e) => { if (my === tts.token && !['interrupted', 'canceled'].includes(e.error)) { toast(`${t("Speech failed (")}${e.error}${t("). On Linux install speech-dispatcher or espeak-ng.")}`, true); stopListen() } }
     speechSynthesis.cancel(); speechSynthesis.speak(u)
   }
   function startListen() {
-    if (!('speechSynthesis' in window)) return toast('Text to speech is not available here', true)
+    if (!('speechSynthesis' in window)) return toast(t("Text to speech is not available here"), true)
     tts.on = true; tts.items = items()
     if (!tts.bar) { tts.bar = listenBar({ prefs, update, act: { toggle: () => { if (tts.on && !tts.paused) (tts.paused = true, tts.token++, speechSynthesis.cancel(), tts.bar.setPlaying(false)); else (tts.paused = false, tts.on = true, tts.bar.setPlaying(true), speak(tts.i)) }, skip: (d) => { tts.paused = false; tts.bar.setPlaying(true); speak(Math.max(0, tts.i + d)) }, stop: () => stopListen() } }); root.append(tts.bar) }
     tts.paused = false; tts.bar.setPlaying(true); tts.bar.classList.remove('hidden')
@@ -465,11 +466,11 @@ export async function openNovelReader({ path, title, remote }) {
   function closeQS() { qs?.remove(); qs = null; setBtn?.classList.remove('on') }
   function toggleQS() {
     if (qs) return closeQS()
-    qs = novelQuickSettings({ prefs, update, onClose: closeQS, act: { toggleAuto, isAuto: () => !!auto, reset: () => { update({ ...NOVEL_DEFAULTS, voice: prefs.voice }); toast('Reset to defaults') } } })
+    qs = novelQuickSettings({ prefs, update, onClose: closeQS, act: { toggleAuto, isAuto: () => !!auto, reset: () => { update({ ...NOVEL_DEFAULTS, voice: prefs.voice }); toast(t("Reset to defaults")) } } })
     root.append(qs); setBtn.classList.add('on')
   }
   function openToc() {
-    const q = h('input', { class: 'input', placeholder: 'Search chapters…', style: { marginBottom: '12px' } })
+    const q = h('input', { class: 'input', placeholder: t("Search chapters…"), style: { marginBottom: '12px' } })
     const list = h('div')
     const draw = () => list.replaceChildren(...info.chapters.map((c, i) => [c, i]).filter(([c]) => !q.value || c.title.toLowerCase().includes(q.value.toLowerCase())).map(([c, i]) =>
       h('div', { class: 'ep-row' + (i === cur ? ' cur' : ''), onclick: () => (closeToc?.(), load(i)) }, h('div', { class: 'th', style: { width: '44px', aspectRatio: '1' } }, i + 1), h('div', { class: 'tx' }, h('b', null, c.title)))))
@@ -480,13 +481,13 @@ export async function openNovelReader({ path, title, remote }) {
 
   let listenBtn, setBtn
   const navBtn = (ic, label, fn) => h('button', { class: 'nb', onclick: fn }, icon(ic, 20), h('span', null, label))
-  listenBtn = h('button', { class: 'nb listen-btn', onclick: toggleListen }, icon('play', 20), h('span', null, 'Listen'))
-  setBtn = navBtn('sliders', 'Settings', toggleQS)
-  const nbar = h('div', { class: 'nbar', 'data-qs': 1 }, navBtn('menu', 'Chapters', () => info && openToc()), listenBtn, setBtn)
+  listenBtn = h('button', { class: 'nb listen-btn', onclick: toggleListen }, icon('play', 20), h('span', null, t("Listen")))
+  setBtn = navBtn('sliders', t("Settings"), toggleQS)
+  const nbar = h('div', { class: 'nbar', 'data-qs': 1 }, navBtn('menu', t("Chapters"), () => info && openToc()), listenBtn, setBtn)
   const bar = h('div', { class: 'bar', style: { zIndex: 6 } },
     h('button', { class: 'ibtn', onclick: () => close() }, icon('x')),
     h('div', { class: 'ttl', style: { textAlign: 'center' } }, head, meta),
-    h('button', { class: 'ibtn', title: 'Previous (←)', onclick: () => load(cur - 1) }, icon('skipB')), h('button', { class: 'ibtn', title: 'Next (→)', onclick: () => load(cur + 1) }, icon('skipF')))
+    h('button', { class: 'ibtn', title: t("Previous (←)"), onclick: () => load(cur - 1) }, icon('skipB')), h('button', { class: 'ibtn', title: t("Next (→)"), onclick: () => load(cur + 1) }, icon('skipF')))
   root.append(bar, h('div', { class: 'novel' }, scroll), nbar)
   apply()
   const persistPos = () => api('progress:set', { key: posKey, value: { chapter: cur, scroll: pct() } }).catch(() => {})
@@ -514,7 +515,7 @@ export async function openNovelReader({ path, title, remote }) {
     else if (e.key === '-' || e.key === '_') nZoom(-10)
     else if (e.key === '0') update({ zoom: 100 })
   }
-  const nZoom = (d) => { const z = Math.max(60, Math.min(220, (prefs.zoom || 100) + d)); update({ zoom: z }); toast(`Zoom ${z}%`) }
+  const nZoom = (d) => { const z = Math.max(60, Math.min(220, (prefs.zoom || 100) + d)); update({ zoom: z }); toast(`${t("Zoom")} ${z}%`) }
   scroll.addEventListener('wheel', (e) => { if (e.ctrlKey) { e.preventDefault(); nZoom(e.deltaY > 0 ? -10 : 10) } }, { passive: false })
   window.addEventListener('keydown', key)
   root.addEventListener('mousedown', (e) => { if (qs && !qs.contains(e.target) && !e.target.closest('[data-qs]')) closeQS() })
@@ -535,7 +536,7 @@ const lset = (k, v) => { try { localStorage.setItem(k, v) } catch {} }
 const heightOf = (v) => Number(/(\d{3,4})\s*p/i.exec(`${v.quality} ${v.title}`)?.[1]) || 0
 // Remembered target height; otherwise the best the source offers.
 export function pickVideo(videos) {
-  const pq = S.settings.player?.quality, want = pq && pq !== 'auto' ? Number(pq) : Number(ls('ds.quality', '0'))
+  const pq = S.settings.player?.quality, want = pq && pq !== 'auto' ? Number(pq) : Number(ls(t("ds.quality"), '0'))
   // Audio preset (Sub / Dub): when the source offers streams for it, only those are considered.
   const audio = S.settings.player?.audio === 'dub' ? /dub/i : /^(?!.*dub)/i
   const pool = videos.map((v, i) => i).filter((i) => audio.test(`${videos[i].title} ${videos[i].quality}`))
@@ -552,7 +553,7 @@ export function pickVideo(videos) {
 }
 let hlsLoading
 const loadHls = () => window.Hls ? Promise.resolve() : (hlsLoading ||= new Promise((res, rej) => {
-  const el = document.createElement('script'); el.src = 'vendor/hls.min.js'; el.onload = res; el.onerror = () => rej(new Error('Could not load the video library'))
+  const el = document.createElement('script'); el.src = 'vendor/hls.min.js'; el.onload = res; el.onerror = () => rej(new Error(t("Could not load the video library")))
   document.head.append(el)
 }))
 
@@ -565,10 +566,10 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
   video.addEventListener('play', () => liveVideos.forEach((v) => v !== video && !v.paused && v.pause()))
   const sub = h('span')
   const root = h('div', { class: 'reader player' + (inline ? ' inline' : '') })
-  const idle = h('div', { class: 'p-idle hidden', style: poster ? { backgroundImage: `url("${poster}")` } : null }, h('div', { class: 'p-idle-in' }, h('button', { class: 'p-big', onclick: () => load(Math.max(0, startAt)), 'aria-label': 'Play' }, icon('play', 34)), h('h3', null, 'Waiting for Episode to be picked'), h('p', null, 'Choose an episode to begin watching')))
+  const idle = h('div', { class: 'p-idle hidden', style: poster ? { backgroundImage: `url(t("${poster}"))` } : null }, h('div', { class: 'p-idle-in' }, h('button', { class: 'p-big', onclick: () => load(Math.max(0, startAt)), 'aria-label': t("Play") }, icon('play', 34)), h('h3', null, t("Waiting for Episode to be picked")), h('p', null, t("Choose an episode to begin watching"))))
   let startAt = 0
   const err = h('div', { class: 'perr hidden' })
-  const quality = h('select', { class: 'input hidden', 'aria-label': 'Quality', style: { width: 'auto', height: '34px' } })
+  const quality = h('select', { class: 'input hidden', 'aria-label': t("Quality"), style: { width: 'auto', height: '34px' } })
   // ---- sound that is not inside the video stream ---------------------------------------------------------------------------------
   // Some sources send picture and sound as two links (Mangayomi `audios`, Aniyomi `audioTracks`). A <video> only plays the first, so those
   // episodes were silent. The extra track plays in a hidden <audio> that is kept in step with the video.
@@ -597,7 +598,7 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
   aud.addEventListener('error', () => {
     note('separate audio element error')
     if (audList.length > 1 && audIdx >= 0) { const j = (audIdx + 1) % audList.length; if (j !== audIdx && !aud.dataset.retried) { aud.dataset.retried = '1'; return audUse(j, token) } }
-    toast('The separate audio track failed to load', true)
+    toast(t("The separate audio track failed to load"), true)
   })
   const audSync = () => { if (audIdx < 0) return; aud.playbackRate = video.playbackRate; aud.volume = video.volume; aud.muted = video.muted }
   video.addEventListener('volumechange', audSync); video.addEventListener('ratechange', audSync)
@@ -615,28 +616,28 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
     const v = vids[vi] || {}, el = audIdx >= 0 ? aud : video
     const host = (() => { try { return new URL(v.url).host } catch { return '?' } })()
     const txt = [
-      `Episode: ${title} · ${files[cur]?.name || ''}`,
-      `Stream: ${v.quality || v.title || '?'} · ${host} · ${streamInfo?.hls ? 'HLS' : 'direct file'}`,
-      `Separate audio tracks from the source: ${audList.length}`,
-      `Fields the extension sent for this stream: ${v.fields || 'unknown'}`,
+      `${t("Episode:")} ${title} · ${files[cur]?.name || ''}`,
+      `${t("Stream:")} ${v.quality || v.title || '?'} · ${host} · ${streamInfo?.hls ? 'HLS' : 'direct file'}`,
+      `${t("Separate audio tracks from the source:")} ${audList.length}`,
+      `${t("Fields the extension sent for this stream:")} ${v.fields || 'unknown'}`,
       `originalUrl: ${v.originalUrl ? (v.originalUrl === v.url ? 'same as url' : 'differs from url (' + (() => { try { return new URL(v.originalUrl).host } catch { return '?' } })() + ')') : 'none'}`,
-      `HLS audio tracks: ${(hls?.audioTracks || []).map((t) => t.name || t.lang).join(', ') || 'none'} (selected ${hls ? hls.audioTrack : '-'})`,
-      `Codecs: ${diag.codecs || 'unknown'}`,
-      `Audio bytes decoded: ${el.webkitAudioDecodedByteCount ?? 'n/a'}`,
-      `Errors: ${diag.errors.join(' | ') || 'none'}`,
+      `${t("HLS audio tracks:")} ${(hls?.audioTracks || []).map((t) => t.name || t.lang).join(', ') || 'none'} (selected ${hls ? hls.audioTrack : '-'})`,
+      `${t("Codecs:")} ${diag.codecs || 'unknown'}`,
+      `${t("Audio bytes decoded:")} ${el.webkitAudioDecodedByteCount ?? 'n/a'}`,
+      `${t("Errors:")} ${diag.errors.join(' | ') || 'none'}`,
       'Proxy log:', ...log.map((l) => `  ${l.note ? 'playlist' : l.status ?? 'ERR'} ${l.host} ${l.note || l.type || l.error || ''}${l.ranged ? ' (range)' : ''}`),
     ].join('\n')
-    try { await navigator.clipboard.writeText(txt); toast('Details copied') } catch { toast('Could not copy', true) }
+    try { await navigator.clipboard.writeText(txt); toast(t("Details copied")) } catch { toast(t("Could not copy"), true) }
   }
   const showNoSound = () => {
     const unsupported = /ac-?3|ec-?3|dts|truehd/i.test(diag.codecs)
     nosound.replaceChildren(
-      h('b', null, 'No sound from this stream'),
+      h('b', null, t("No sound from this stream")),
       h('span', null, (unsupported ? 'Its audio format is one the built-in player cannot decode' : 'Its audio could not be decoded or loaded') + (diag.codecs ? ` (${diag.codecs}).` : '.')),
-      h('button', { class: 'btn sm primary', onclick: () => (nosound.classList.add('hidden'), mpv()) }, 'Play in mpv'),
-      vids.length > 1 ? h('button', { class: 'btn sm', onclick: () => (nosound.classList.add('hidden'), tryNext(true)) }, 'Try another stream') : null,
-      h('button', { class: 'btn sm', onclick: copyDiag }, 'Copy details'),
-      h('button', { class: 'ibtn', 'aria-label': 'Dismiss', onclick: () => nosound.classList.add('hidden') }, icon('x', 16)))
+      h('button', { class: 'btn sm primary', onclick: () => (nosound.classList.add('hidden'), mpv()) }, t("Play in mpv")),
+      vids.length > 1 ? h('button', { class: 'btn sm', onclick: () => (nosound.classList.add('hidden'), tryNext(true)) }, t("Try another stream")) : null,
+      h('button', { class: 'btn sm', onclick: copyDiag }, t("Copy details")),
+      h('button', { class: 'ibtn', 'aria-label': t("Dismiss"), onclick: () => nosound.classList.add('hidden') }, icon('x', 16)))
     nosound.classList.remove('hidden')
   }
   video.addEventListener('playing', () => {
@@ -651,12 +652,12 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
     video.pause()
     const f = files[cur]
     const r = f.videos ? await api('ext:mpv', { url: vids[vi]?.url, headers: vids[vi]?.headers, subtitles: vids[vi]?.subtitles, audios: vids[vi]?.audios, title: `${title} · ${f.name}` }) : await api('player:mpv', { file: f.path })
-    r.error ? toast(r.error, true) : toast('Opened in mpv')
+    r.error ? toast(r.error, true) : toast(t("Opened in mpv"))
   }
   // ---- desktop version of the Android player extras: speed, subtitles, audio, resize, PiP, lock, notes, gestures, shortcuts ----
   const lsj = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d } catch { return d } }
   const lsw = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} }
-  const pp = { speed: lsj('ds.p.speed', 1), fit: lsj('ds.p.fit', 'contain'), locked: false }
+  const pp = { speed: lsj(t("ds.p.speed"), 1), fit: lsj(t("ds.p.fit"), 'contain'), locked: false }
   const applyLook = () => { video.playbackRate = pp.speed; video.style.objectFit = pp.fit }
   video.addEventListener('loadedmetadata', applyLook); video.addEventListener('loadeddata', applyLook)
   const tried = new Set()
@@ -664,12 +665,12 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
   const say = (t) => { flash.textContent = t; flash.classList.remove('hidden'); clearTimeout(flashT); flashT = setTimeout(() => flash.classList.add('hidden'), 900) }
   const seek = (d) => { if (video.duration) { video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + d)); say((d > 0 ? '+' : '') + d + ' s') } }
   const tick = (on) => (on ? 'check' : null)
-  const setSpeed = (v) => { pp.speed = Math.max(0.25, Math.min(3, Math.round(v * 100) / 100)); lsw('ds.p.speed', pp.speed); applyLook(); say(pp.speed + '×') }
+  const setSpeed = (v) => { pp.speed = Math.max(0.25, Math.min(3, Math.round(v * 100) / 100)); lsw(t("ds.p.speed"), pp.speed); applyLook(); say(pp.speed + '×') }
   const extSubs = () => [...video.querySelectorAll('track')].map((t) => t.track)
   // Every subtitle track of the current stream: <track> files from the source, plus tracks inside an HLS playlist.
   const subList = () => [
-    ...extSubs().map((t, i) => ({ kind: 'ext', i, label: t.label || `Subtitles ${i + 1}`, lang: t.language || '' })),
-    ...(hls?.subtitleTracks || []).map((t, i) => ({ kind: 'hls', i, label: t.name || t.lang || `Subtitles ${i + 1}`, lang: t.lang || '' })),
+    ...extSubs().map((t, i) => ({ kind: 'ext', i, label: t.label || `${t("Subtitles")} ${i + 1}`, lang: t.language || '' })),
+    ...(hls?.subtitleTracks || []).map((t, i) => ({ kind: 'hls', i, label: t.name || t.lang || `${t("Subtitles")} ${i + 1}`, lang: t.lang || '' })),
   ]
   const showSub = (it) => {
     extSubs().forEach((t) => (t.mode = 'disabled'))
@@ -697,35 +698,35 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
   video.textTracks.addEventListener('change', () => { if (Date.now() < autoUntil && autoRuns++ < 10) autoSubs() })
   const subsMenu = (e) => {
     const list = subList()
-    if (!list.length) return say('No subtitle tracks in this stream')
+    if (!list.length) return say(t("No subtitle tracks in this stream"))
     const items = [{ label: 'Off', icon: tick(!list.some(subOn)), run: () => ((autoUntil = 0), (pp.subPick = 'off'), showSub(null)) }]
     list.forEach((it) => items.push({ label: it.label, icon: tick(subOn(it)), run: () => ((autoUntil = 0), (pp.subPick = it.label), showSub(it)) }))
     menu(e.currentTarget, items)
   }
   const audioMenu = (e) => {
-    if (audList.length > 1) return menu(e.currentTarget, audList.map((t, i) => ({ label: t.label || `Audio ${i + 1}`, icon: tick(audIdx === i), run: () => { aud.dataset.retried = ''; audUse(i, token) } })))
+    if (audList.length > 1) return menu(e.currentTarget, audList.map((t, i) => ({ label: t.label || `${t("Audio")} ${i + 1}`, icon: tick(audIdx === i), run: () => { aud.dataset.retried = ''; audUse(i, token) } })))
     const as = hls?.audioTracks || []
-    if (as.length < 2) return say('This stream has a single audio track')
-    menu(e.currentTarget, as.map((t, i) => ({ label: t.name || t.lang || `Audio ${i + 1}`, icon: tick(hls.audioTrack === i), run: () => (hls.audioTrack = i) })))
+    if (as.length < 2) return say(t("This stream has a single audio track"))
+    menu(e.currentTarget, as.map((t, i) => ({ label: t.name || t.lang || `${t("Audio")} ${i + 1}`, icon: tick(hls.audioTrack === i), run: () => (hls.audioTrack = i) })))
   }
   const fits = [['contain', 'Fit'], ['cover', 'Fill (crop)'], ['fill', 'Stretch']]
-  const cycleFit = () => { const i = fits.findIndex((f) => f[0] === pp.fit); pp.fit = fits[(i + 1) % fits.length][0]; lsw('ds.p.fit', pp.fit); applyLook(); say(fits.find((f) => f[0] === pp.fit)[1]) }
-  const pip = async () => { try { document.pictureInPictureElement ? await document.exitPictureInPicture() : await video.requestPictureInPicture() } catch { toast('Picture in picture is not available for this video', true) } }
-  const lockBtn = h('button', { class: 'ibtn p-lock hidden', title: 'Unlock controls', onclick: () => setLock(false) }, icon('eyeoff', 20))
+  const cycleFit = () => { const i = fits.findIndex((f) => f[0] === pp.fit); pp.fit = fits[(i + 1) % fits.length][0]; lsw(t("ds.p.fit"), pp.fit); applyLook(); say(fits.find((f) => f[0] === pp.fit)[1]) }
+  const pip = async () => { try { document.pictureInPictureElement ? await document.exitPictureInPicture() : await video.requestPictureInPicture() } catch { toast(t("Picture in picture is not available for this video"), true) } }
+  const lockBtn = h('button', { class: 'ibtn p-lock hidden', title: t("Unlock controls"), onclick: () => setLock(false) }, icon('eyeoff', 20))
   const setLock = (v) => { pp.locked = v; root.classList.toggle('locked', v); lockBtn.classList.toggle('hidden', !v); say(v ? 'Controls locked' : 'Unlocked') }
   const noteKey = () => 'ds.notes:' + norm(title)
   const notesSheet = () => {
     if (document.fullscreenElement) document.exitFullscreen?.()
     const all = () => lsj(noteKey(), [])
-    const list = h('div'), ta = h('textarea', { class: 'input', rows: 3, placeholder: 'Write a note…', style: { width: '100%' } })
+    const list = h('div'), ta = h('textarea', { class: 'input', rows: 3, placeholder: t("Write a note…"), style: { width: '100%' } })
     const clock = (s) => (s == null ? 'General' : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`)
     const drawN = () => list.replaceChildren(...all().map((n, i) => h('div', { class: 's-row' },
       h('div', { style: { minWidth: 0 } }, h('b', null, `${clock(n.t)}${n.ep ? ' · ' + n.ep : ''}`), h('div', { class: 'd', style: { whiteSpace: 'pre-wrap' } }, n.text)),
-      h('div', { style: { display: 'flex', gap: '6px' } }, n.t != null && h('button', { class: 'btn sm', onclick: () => ((video.currentTime = n.t), say(clock(n.t))) }, 'Jump'),
-        h('button', { class: 'ibtn', title: 'Delete', onclick: () => (lsw(noteKey(), all().filter((_, k) => k !== i)), drawN()) }, icon('trash', 16))))))
+      h('div', { style: { display: 'flex', gap: '6px' } }, n.t != null && h('button', { class: 'btn sm', onclick: () => ((video.currentTime = n.t), say(clock(n.t))) }, t("Jump")),
+        h('button', { class: 'ibtn', title: t("Delete"), onclick: () => (lsw(noteKey(), all().filter((_, k) => k !== i)), drawN()) }, icon('trash', 16))))))
     const add = (stamped) => { const text = ta.value.trim(); if (!text) return; lsw(noteKey(), [...all(), { t: stamped ? video.currentTime : null, ep: sub.textContent, text }]); ta.value = ''; drawN() }
     drawN()
-    sheet({ title: 'Notes', body: h('div', null, ta, h('div', { style: { display: 'flex', gap: '8px', margin: '10px 0 16px' } }, h('button', { class: 'btn primary', onclick: () => add(true) }, `Add at ${clock(video.currentTime || 0)}`), h('button', { class: 'btn', onclick: () => add(false) }, 'Add general note')), list) })
+    sheet({ title: t("Notes"), body: h('div', null, ta, h('div', { style: { display: 'flex', gap: '8px', margin: '10px 0 16px' } }, h('button', { class: 'btn primary', onclick: () => add(true) }, `${t("Add at")} ${clock(video.currentTime || 0)}`), h('button', { class: 'btn', onclick: () => add(false) }, t("Add general note"))), list) })
   }
   // double-click: left third back 10 s, right third forward 10 s, middle fullscreen
   video.addEventListener('dblclick', (e) => {
@@ -784,7 +785,7 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
     else if (act === 'skip') seek(S.settings.player?.skipSeconds || 85)
     else if (act === 'speedUp') setSpeed(pp.speed + 0.25); else if (act === 'speedDown') setSpeed(pp.speed - 0.25)
     else if (act === 'fit') cycleFit()
-    else if (act === 'subs') { const list = subList(); if (!list.length) say('No subtitle tracks in this stream'); else { const on = list.findIndex(subOn), nx = list[on + 1] || null; autoUntil = 0; pp.subPick = nx ? nx.label : 'off'; showSub(nx); say(nx ? nx.label : 'Subtitles off') } }
+    else if (act === 'subs') { const list = subList(); if (!list.length) say(t("No subtitle tracks in this stream")); else { const on = list.findIndex(subOn), nx = list[on + 1] || null; autoUntil = 0; pp.subPick = nx ? nx.label : 'off'; showSub(nx); say(nx ? nx.label : 'Subtitles off') } }
   }
   document.addEventListener('keydown', onKey, true)
   // Space on a focused button would otherwise also click it when released, toggling play twice.
@@ -797,12 +798,12 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
     const rest = vids.map((v, i) => i).filter((i) => !tried.has(i)).sort((a, b) => Math.abs(heightOf(vids[a]) - heightOf(vids[vi])) - Math.abs(heightOf(vids[b]) - heightOf(vids[vi])))
     if (!rest.length) return false
     vi = rest[0]; quality.value = String(vi); toast(`${force ? 'Trying' : 'That stream failed, trying'} ${vids[vi].quality || vids[vi].title}`)
-    playStream(vids[vi], video.currentTime).catch((e) => fail('Could not start playback', e.message)); return true
+    playStream(vids[vi], video.currentTime).catch((e) => fail(t("Could not start playback"), e.message)); return true
   }
   // ================= streaming-style controls (custom UI, replaces the native <video> bar) =================
   const fmt = (t) => { t = Math.max(0, Math.floor(isFinite(t) ? t : 0)); const hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = String(t % 60).padStart(2, '0'); return hh ? `${hh}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}` }
   const btn = (ic, tip, fn, { cls = '', size = 26, badge } = {}) => h('button', { class: 'pc-btn ' + cls, title: tip, 'aria-label': tip, onclick: fn }, icon(ic, size), badge && h('span', { class: 'n10' }, badge))
-  const vol0 = lsj('ds.p.vol', { v: 1, m: false }); video.volume = vol0.v; video.muted = vol0.m
+  const vol0 = lsj(t("ds.p.vol"), { v: 1, m: false }); video.volume = vol0.v; video.muted = vol0.m
   let streamInfo = null, dragging = false, dragT = 0, raf = 0, wasConn = false, hideT = 0, quietUntil = 0
 
   // seek bar: buffered + played + knob, hover tooltip with a frame preview (like the reference), click/drag to seek
@@ -810,7 +811,7 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
   const track = h('div', { class: 'pc-track' }, bufI, playedI, knob)
   const pv = h('video', { class: 'hidden', preload: 'auto', playsInline: true }); pv.muted = true
   const tipTime = h('span'), tip = h('div', { class: 'pc-tip hidden' }, pv, tipTime)
-  const seekEl = h('div', { class: 'pc-seek', role: 'slider', 'aria-label': 'Seek' }, track, tip)
+  const seekEl = h('div', { class: 'pc-seek', role: 'slider', 'aria-label': t("Seek") }, track, tip)
   const remain = h('span', { class: 'pc-remain' }, '--:--')
   let pvHls = null, pvFor = null, pvT = 0
   const pvReset = () => { clearTimeout(pvT); pvHls?.destroy(); pvHls = null; pvFor = null; pv.classList.add('hidden'); pv.removeAttribute('src'); pv.load() }
@@ -849,21 +850,21 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
   seekEl.addEventListener('pointerup', endDrag); seekEl.addEventListener('pointercancel', endDrag)
 
   // buttons
-  const playBtn = btn('playFill', 'Play / pause (K)', () => (video.paused ? video.play() : video.pause()), { cls: 'fill', size: 30 })
+  const playBtn = btn('playFill', t("Play / pause (K)"), () => (video.paused ? video.play() : video.pause()), { cls: 'fill', size: 30 })
   const syncPlay = () => playBtn.replaceChildren(icon(video.paused ? 'playFill' : 'pauseFill', 30))
-  const muteBtn = btn('volume', 'Mute (M)', () => (video.muted = !video.muted), { size: 24 })
-  const volEl = h('input', { class: 'pc-range', type: 'range', min: 0, max: 1, step: 0.02, 'aria-label': 'Volume', oninput: (e) => { video.muted = false; video.volume = Number(e.target.value) } })
+  const muteBtn = btn('volume', t("Mute (M)"), () => (video.muted = !video.muted), { size: 24 })
+  const volEl = h('input', { class: 'pc-range', type: 'range', min: 0, max: 1, step: 0.02, 'aria-label': t("Volume"), oninput: (e) => { video.muted = false; video.volume = Number(e.target.value) } })
   const syncVol = () => {
     const v = video.muted ? 0 : video.volume
     volEl.value = v; volEl.style.setProperty('--v', v * 100 + '%')
-    muteBtn.replaceChildren(icon(v === 0 ? 'mute' : v < 0.5 ? 'volumeLow' : 'volume', 24)); lsw('ds.p.vol', { v: video.volume, m: video.muted })
+    muteBtn.replaceChildren(icon(v === 0 ? 'mute' : v < 0.5 ? 'volumeLow' : 'volume', 24)); lsw(t("ds.p.vol"), { v: video.volume, m: video.muted })
   }
   video.addEventListener('volumechange', syncVol); syncVol()
-  const fsBtn = btn('fullscreen', 'Fullscreen (F)', () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.()))
+  const fsBtn = btn('fullscreen', t("Fullscreen (F)"), () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.()))
   const onFs = () => fsBtn.replaceChildren(icon(document.fullscreenElement === root ? 'fsExit' : 'fullscreen', 26))
   document.addEventListener('fullscreenchange', onFs)
   const speedMenu = (a) => menu(a, [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => ({ label: v + '×', icon: tick(pp.speed === v), run: () => setSpeed(v) })))
-  const qualityMenu = (a) => menu(a, vids.map((v, k) => ({ label: v.quality || v.title || `Source ${k + 1}`, icon: tick(k === vi), run: () => { quality.value = String(k); quality.onchange() } })))
+  const qualityMenu = (a) => menu(a, vids.map((v, k) => ({ label: v.quality || v.title || `${t("Source")} ${k + 1}`, icon: tick(k === vi), run: () => { quality.value = String(k); quality.onchange() } })))
   const rt = (t) => h('span', { style: { color: 'var(--muted)', fontSize: '13px' } }, t)
   const gearMenu = (e) => {
     const a = e.currentTarget
@@ -878,17 +879,17 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
     ].filter(Boolean))
   }
   const skipSecs = () => S.settings.player?.skipSeconds || 85
-  const skipBtn = h('button', { class: 'pc-skip', title: 'Skip ahead (S)', onclick: () => seek(skipSecs()) }, `Skip ${skipSecs()}s`, icon('skipF', 18))
+  const skipBtn = h('button', { class: 'pc-skip', title: t("Skip ahead (S)"), onclick: () => seek(skipSecs()) }, `${t("Skip")} ${skipSecs()}s`, icon('skipF', 18))
   const spin = h('div', { class: 'pc-spin hidden' })
   const ui = h('div', { class: 'pc-ui' },
-    h('div', { class: 'pc-top' }, !inline ? btn('back', 'Back', () => onClose?.()) : h('span'), h('span', { class: 'pc-top-r' }, btn('eyeoff', 'Lock controls', () => setLock(true), { size: 22 }), btn('external', 'Open in mpv', mpv, { size: 22 }))),
+    h('div', { class: 'pc-top' }, !inline ? btn('back', t("Back"), () => onClose?.()) : h('span'), h('span', { class: 'pc-top-r' }, btn('eyeoff', t("Lock controls"), () => setLock(true), { size: 22 }), btn('external', t("Open in mpv"), mpv, { size: 22 }))),
     skipBtn,
     h('div', { class: 'pc-bottom' },
       h('div', { class: 'pc-seekrow' }, seekEl, remain),
       h('div', { class: 'pc-row' },
-        h('div', { class: 'pc-l' }, playBtn, btn('replay10', 'Back 10 s (J)', () => seek(-10), { badge: '10' }), btn('fwd10', 'Forward 10 s (L)', () => seek(10), { badge: '10' }), h('div', { class: 'pc-vol' }, muteBtn, volEl)),
+        h('div', { class: 'pc-l' }, playBtn, btn('replay10', t("Back 10 s (J)"), () => seek(-10), { badge: '10' }), btn('fwd10', t("Forward 10 s (L)"), () => seek(10), { badge: '10' }), h('div', { class: 'pc-vol' }, muteBtn, volEl)),
         h('div', { class: 'pc-mid' }, h('b', null, title), sub),
-        h('div', { class: 'pc-r' }, btn('skipB', 'Previous episode (P)', () => load(cur - 1), { size: 22 }), btn('skipF', 'Next episode (N)', () => load(cur + 1), { size: 22 }), btn('text', 'Subtitles (C)', subsMenu), btn('layers', 'Audio track', audioMenu), btn('gear', 'Settings', gearMenu), fsBtn))))
+        h('div', { class: 'pc-r' }, btn('skipB', t("Previous episode (P)"), () => load(cur - 1), { size: 22 }), btn('skipF', t("Next episode (N)"), () => load(cur + 1), { size: 22 }), btn('text', t("Subtitles (C)"), subsMenu), btn('layers', t("Audio track"), audioMenu), btn('gear', t("Settings"), gearMenu), fsBtn))))
   root.append(video, aud, spin, err, nosound, idle, ui, flash, lockBtn)
 
   // auto-hide: controls fade after a moment of no activity while playing; mouse move shows them; a click on the picture shows / hides them
@@ -917,7 +918,7 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
   for (const ev of ['playing', 'canplay', 'seeked', 'error', 'emptied']) video.addEventListener(ev, () => ev !== 'emptied' && spin.classList.add('hidden'))
   video.addEventListener('loadstart', () => spin.classList.remove('hidden'))
   const fail = (headline, detail) => {
-    err.replaceChildren(h('div', null, h('h3', null, headline), h('p', { class: 'note', style: { margin: '8px 0 18px' } }, detail), h('div', { style: { display: 'flex', gap: '10px', justifyContent: 'center' } }, h('button', { class: 'btn primary', onclick: mpv }, icon('external', 16), 'Open in mpv'), h('button', { class: 'btn', onclick: copyDiag }, 'Copy details'))))
+    err.replaceChildren(h('div', null, h('h3', null, headline), h('p', { class: 'note', style: { margin: '8px 0 18px' } }, detail), h('div', { style: { display: 'flex', gap: '10px', justifyContent: 'center' } }, h('button', { class: 'btn primary', onclick: mpv }, icon('external', 16), t("Open in mpv")), h('button', { class: 'btn', onclick: copyDiag }, t("Copy details")))))
     err.classList.remove('hidden')
   }
   const teardown = () => { hls?.destroy(); hls = null; audStop(); clearTimeout(silenceT); nosound.classList.add('hidden'); diag.codecs = ''; diag.errors = []; pvReset(); streamInfo = null; video.querySelectorAll('track').forEach((t) => t.remove()) }
@@ -928,7 +929,7 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
     if (my !== token) return
     video.crossOrigin = 'anonymous' // our stream proxy sends CORS headers; needed for subtitle tracks
     streamInfo = { url: s.url, hls: !!s.hls }
-    s.subtitles.forEach((t, i) => video.append(h('track', { kind: 'subtitles', src: t.url, label: t.label || `Subtitles ${i + 1}` })))
+    s.subtitles.forEach((t, i) => video.append(h('track', { kind: 'subtitles', src: t.url, label: t.label || `${t("Subtitles")} ${i + 1}` })))
     // No srclang/default on purpose, so Chromium has less reason to pick a track itself.
     armAuto()
     if (start > 5) video.addEventListener('loadedmetadata', () => (video.currentTime = start), { once: true })
@@ -956,7 +957,7 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
             if (j >= 0) { hls.audioTrack = j; return }
           }
           if (d.fatal && d.type === window.Hls.ErrorTypes.MEDIA_ERROR && !recovered) { recovered = true; hls.recoverMediaError(); return }
-          if (d.fatal && !tryNext()) fail('This stream failed to load', `${d.details || 'Playback error'}${code}. The source may have blocked the request or the link expired; try another quality or mpv.`)
+          if (d.fatal && !tryNext()) fail(t("This stream failed to load"), `${d.details || 'Playback error'}${code}${t(". The source may have blocked the request or the link expired; try another quality or mpv.")}`)
         })
         hls.loadSource(s.url); hls.attachMedia(video)
         return
@@ -969,23 +970,23 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
     cur = i; reported = false; tried.clear(); liveVideos.add(video); teardown(); idle.classList.add('hidden'); root.classList.remove('idle-on'); startLoop(); show(); video.classList.remove('hidden'); onIndex?.(i)
     err.classList.add('hidden')
     const f = files[i]
-    sub.textContent = f.episode != null ? `Episode ${f.episode}` : f.name
+    sub.textContent = f.episode != null ? `${t("Episode")} ${f.episode}` : f.name
     const pos = resume ? (await api('progress:list'))[f.key || 'file:' + f.path]?.position : 0
     if (!f.videos) { quality.classList.add('hidden'); vids = []; video.removeAttribute('crossorigin'); video.src = mediaUrl(f.path); streamInfo = { url: video.src, hls: false }; if (pos > 5) video.addEventListener('loadedmetadata', () => (video.currentTime = pos), { once: true }); return }
     video.removeAttribute('src'); video.load()
     sub.textContent += ' · loading…'
-    try { vids = await f.videos() } catch (e) { sub.textContent = sub.textContent.replace(' · loading…', ''); return fail('Could not get this episode', e.message) }
+    try { vids = await f.videos() } catch (e) { sub.textContent = sub.textContent.replace(' · loading…', ''); return fail(t("Could not get this episode"), e.message) }
     sub.textContent = sub.textContent.replace(' · loading…', '')
-    if (!vids.length) return fail('No playable links', 'The source returned nothing for this episode.')
+    if (!vids.length) return fail(t("No playable links"), t("The source returned nothing for this episode."))
     vi = pickVideo(vids)
     quality.replaceChildren(...vids.map((v, k) => h('option', { value: k, selected: k === vi }, v.quality || v.title)))
     quality.classList.toggle('hidden', vids.length < 2)
-    await playStream(vids[vi], pos).catch((e) => fail('Could not start playback', e.message))
+    await playStream(vids[vi], pos).catch((e) => fail(t("Could not start playback"), e.message))
   }
   quality.onchange = () => {
     vi = Number(quality.value)
-    const h0 = heightOf(vids[vi]); if (h0) lset('ds.quality', String(h0))
-    playStream(vids[vi], video.currentTime).catch((e) => fail('Could not start playback', e.message))
+    const h0 = heightOf(vids[vi]); if (h0) lset(t("ds.quality"), String(h0))
+    playStream(vids[vi], video.currentTime).catch((e) => fail(t("Could not start playback"), e.message))
   }
   video.addEventListener('timeupdate', () => {
     const f = files[cur]
@@ -996,7 +997,7 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
   video.addEventListener('error', () => {
     if (hls) return // hls.js reports its own errors
     if (files[cur].videos && tryNext()) return
-    fail('The built-in player can’t play this', files[cur].videos ? 'The stream may need a different quality, or use a codec Chromium lacks. mpv plays everything.' : 'Chromium doesn’t support every codec (for example HEVC or some audio tracks). mpv plays everything.')
+    fail(t("The built-in player can’t play this"), files[cur].videos ? 'The stream may need a different quality, or use a codec Chromium lacks. mpv plays everything.' : 'Chromium doesn’t support every codec (for example HEVC or some audio tracks). mpv plays everything.')
   })
   // stop = silence and reset the stream, keep the player usable (idle screen). destroy = the player is gone for good.
   const stop = () => (cancelAnimationFrame(raf), (raf = 0), clearTimeout(hideT), token++, teardown(), video.pause(), video.removeAttribute('src'), video.load())
@@ -1010,8 +1011,8 @@ export function openPlayer(opts) {
   const { title, files, index = 0 } = opts
   if (S.settings.player.mode === 'mpv') {
     const f = files[index]
-    if (f.videos) f.videos().then((vs) => { const v = vs[pickVideo(vs)]; return v ? api('ext:mpv', { url: v.url, headers: v.headers, subtitles: v.subtitles, title: `${title} · ${f.name}` }) : { error: 'No playable links found' } }).then((r) => (r.error ? toast(r.error, true) : toast('Opened in mpv. Progress is not tracked automatically.'))).catch((e) => toast(e.message, true))
-    else api('player:mpv', { file: f.path }).then((r) => (r.error ? toast(r.error, true) : toast('Opened in mpv. Progress is not tracked automatically.')))
+    if (f.videos) f.videos().then((vs) => { const v = vs[pickVideo(vs)]; return v ? api('ext:mpv', { url: v.url, headers: v.headers, subtitles: v.subtitles, title: `${title} · ${f.name}` }) : { error: 'No playable links found' } }).then((r) => (r.error ? toast(r.error, true) : toast(t("Opened in mpv. Progress is not tracked automatically.")))).catch((e) => toast(e.message, true))
+    else api('player:mpv', { file: f.path }).then((r) => (r.error ? toast(r.error, true) : toast(t("Opened in mpv. Progress is not tracked automatically."))))
     return () => {}
   }
   // Sheets that are already open (the episode list this was started from) would sit on top of the player (z-index) and swallow
@@ -1027,19 +1028,19 @@ export function openPlayer(opts) {
 export function openLocalSheet(entry, { matched, onLinked } = {}) {
   const body = h('div')
   const mode = entry.type
-  if (matched) body.append(h('div', { style: { marginBottom: '14px' } }, h('button', { class: 'btn primary', onclick: () => go(`/media/${mode}/${matched.id}`) }, 'Open details page')))
+  if (matched) body.append(h('div', { style: { marginBottom: '14px' } }, h('button', { class: 'btn primary', onclick: () => go(`/media/${mode}/${matched.id}`) }, t("Open details page"))))
   if (mode === 'anime') {
     const files = entry.files.filter((f) => f.episode != null)
     entry.files.forEach((f) => body.append(h('div', { class: 'ep-row', onclick: () => openPlayer({ title: entry.title, files: entry.files.some((x) => x.episode == null) ? entry.files : files, index: (entry.files.some((x) => x.episode == null) ? entry.files : files).indexOf(f), onWatched: (ff) => matched && ff.episode != null && api('track:progress', { mode: 'anime', mediaId: matched.id, progress: ff.episode, total: totalOf(matched) }) }) },
-      h('div', { class: 'th' }, f.episode ?? '▶'), h('div', { class: 'tx' }, h('b', null, f.episode != null ? `Episode ${f.episode}` : f.name), h('span', null, f.name)))))
+      h('div', { class: 'th' }, f.episode ?? '▶'), h('div', { class: 'tx' }, h('b', null, f.episode != null ? `${t("Episode")} ${f.episode}` : f.name), h('span', null, f.name)))))
   } else if (mode === 'manga') {
-    const chs = entry.files.map((f) => ({ number: f.chapter, label: `Chapter ${f.chapter}`, sub: f.name, load: () => api('library:pages', { file: f }) }))
+    const chs = entry.files.map((f) => ({ number: f.chapter, label: `${t("Chapter")} ${f.chapter}`, sub: f.name, load: () => api('library:pages', { file: f }) }))
     chs.forEach((c, i) => body.append(h('div', { class: 'ep-row', onclick: () => openMangaReader({ title: entry.title, chapters: chs, index: i, onRead: (ch) => matched && api('track:progress', { mode: 'manga', mediaId: matched.id, progress: Math.floor(ch.number), total: totalOf(matched) }) }) },
       h('div', { class: 'th' }, c.number), h('div', { class: 'tx' }, h('b', null, c.label), h('span', null, c.sub)))))
   } else entry.files.forEach((f) => body.append(h('div', { class: 'ep-row', onclick: () => openNovelReader({ path: f.path, title: entry.title }) }, h('div', { class: 'th' }, icon('book', 22)), h('div', { class: 'tx' }, h('b', null, entry.title), h('span', null, entry.author || f.name)))))
 
   // Link to a different AniList entry when the automatic match is missing or wrong.
-  const q = h('input', { class: 'input', placeholder: 'Search AniList…', value: entry.title })
+  const q = h('input', { class: 'input', placeholder: t("Search AniList…"), value: entry.title })
   const res = h('div', { style: { marginTop: '8px' } })
   const search = async () => {
     const items = (await data('anilist:browse', { mode, search: q.value, sort: 'SEARCH_MATCH', perPage: 6 })).items
@@ -1047,6 +1048,6 @@ export function openLocalSheet(entry, { matched, onLinked } = {}) {
       h('div', { class: 'th', style: { width: '46px', aspectRatio: '2/3' } }, h('img', { src: coverOf(m), alt: '' })), h('div', { class: 'tx' }, h('b', null, titleOf(m)), h('span', null, [m.format, m.seasonYear].filter(Boolean).join(' · '))))))
   }
   q.onkeydown = (e) => e.key === 'Enter' && search()
-  body.append(h('div', { class: 'h3' }, matched ? 'Linked to ' + titleOf(matched) : 'Link to AniList'), h('div', { style: { display: 'flex', gap: '8px' } }, q, h('button', { class: 'btn', onclick: search }, 'Search')), res)
+  body.append(h('div', { class: 'h3' }, matched ? 'Linked to ' + titleOf(matched) : 'Link to AniList'), h('div', { style: { display: 'flex', gap: '8px' } }, q, h('button', { class: 'btn', onclick: search }, t("Search"))), res)
   const close = sheet({ title: entry.title, body })
 }
