@@ -72,7 +72,7 @@ export function mangaQuickSettings({ prefs, update, act, onClose }) {
       h('button', { class: 'qs-wide', onclick: () => root.show('advanced') }, icon('gear', 20), h('div', null, h('b', null, t("Advanced reader options")), h('span', null, t("Gaps, fit, width, gestures & background"))), icon('chevR', 18))) },
     more: { label: 'More', icon: 'grid', render: () => {
       const chs = act.chapters()
-      const sel = h('select', { class: 'input', onchange: () => act.jump(+sel.value) }, chs.map((c, i) => h('option', { value: i, selected: i === act.cur() }, c.label)))
+      const sel = h('select', { class: 'input', onchange: () => act.jump(+sel.value) }, chs.map((c, i) => h('option', { value: i, selected: i === act.cur() }, t(c.label))))
       return h('div', null,
         group(t("Chapter"), sel, h('div', { class: 'qs-pair' }, h('button', { class: 'btn', onclick: act.prev }, icon('skipB', 16), t("Previous")), h('button', { class: 'btn', onclick: act.next }, t("Next"), icon('skipF', 16)))),
         group(t("Page"), slider(`${t("Page")} ${act.page() + 1} of ${act.pages()}`, 1, Math.max(1, act.pages()), 1, act.page() + 1, (v) => v, (v) => act.goPage(v - 1))),

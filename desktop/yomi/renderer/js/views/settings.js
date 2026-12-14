@@ -20,7 +20,7 @@ const PANES = [
 ]
 const row = (title, desc, control) => h('div', { class: 's-row' }, h('div', null, h('b', null, title), desc && h('div', { class: 'd' }, desc)), control)
 const sel = (value, opts, onChange) => {
-  const el = h('select', { class: 'input', style: { width: 'auto', minWidth: 150 } }, opts.map(([v, l]) => h('option', { value: v, selected: v === value }, l)))
+  const el = h('select', { class: 'input', style: { width: 'auto', minWidth: 150 } }, opts.map(([v, l]) => h('option', { value: v, selected: v === value }, t(l))))
   el.onchange = () => onChange(el.value)
   return el
 }
@@ -37,13 +37,13 @@ function shortcutsEditor() {
       if (!box.isConnected) return stop()
       if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return // wait for the real key
       e.preventDefault(); e.stopImmediatePropagation()
-      const t = tokenOf(e)
+      const key = tokenOf(e)
       stop()
-      if (t === 'escape') return draw()
+      if (key === 'escape') return draw()
       if (e.ctrlKey || e.metaKey || e.altKey) return (toast(t("Shortcuts can’t use Ctrl, Alt or ⌘"), true), draw())
-      if (!isBindable(t)) return (toast(/^[0-9]$/.test(t) ? 'Number keys are reserved for jumping to 0-90 % of the video' : 'That key can’t be used', true), draw())
-      const { map, stolen } = assign(S.settings.player.keys, id, t)
-      if (stolen) toast(`${labelOf(t)} moved here from “${PLAYER_ACTIONS.find((a) => a[0] === stolen)[1]}”`)
+      if (!isBindable(key)) return (toast(/^[0-9]$/.test(key) ? 'Number keys are reserved for jumping to 0-90 % of the video' : 'That key can’t be used', true), draw())
+      const { map, stolen } = assign(S.settings.player.keys, id, key)
+      if (stolen) toast(`${labelOf(key)} moved here from “${PLAYER_ACTIONS.find((a) => a[0] === stolen)[1]}”`)
       save(map)
     }
     document.addEventListener('keydown', onKey, true)
@@ -55,9 +55,9 @@ function shortcutsEditor() {
     box.replaceChildren(
       ...PLAYER_ACTIONS.map(([id, name]) => h('div', { class: 's-row ks-row' }, h('b', null, name),
         h('div', { class: 'ks-keys' },
-          ...map[id].map((t) => h('span', { class: 'ks-chip' }, h('kbd', null, labelOf(t)), h('button', { class: 'ks-x', title: t("Remove this key"), 'aria-label': t("Remove ") + labelOf(t), onclick: () => save(unassign(S.settings.player.keys, id, t)) }, '×'))),
+          ...map[id].map((key) => h('span', { class: 'ks-chip' }, h('kbd', null, labelOf(key)), h('button', { class: 'ks-x', title: t("Remove this key"), 'aria-label': t("Remove ") + labelOf(key), onclick: () => save(unassign(S.settings.player.keys, id, key)) }, '×'))),
           !map[id].length && h('span', { class: 'd' }, t("No key")),
-          h('button', { class: 'btn sm' + (capturing === id ? ' primary' : ''), onclick: () => (capturing === id ? (stop?.(), draw()) : listen(id)) }, capturing === id ? 'Press a key… (Esc cancels)' : '+ Add key')))),
+          h('button', { class: 'btn sm' + (capturing === id ? ' primary' : ''), onclick: () => (capturing === id ? (stop?.(), draw()) : listen(id)) }, capturing === id ? t("Press a key… (Esc cancels)") : t("+ Add key"))))),
       h('div', { style: { display: 'flex', gap: 12, alignItems: 'center', margin: '4px 0 6px' } },
         h('button', { class: 'btn', disabled: !custom, onclick: () => { stop?.(); save(defaultKeys()) } }, t("Reset to defaults")),
         h('span', { class: 'note' }, t("Number keys 0-9 (jump to 0-90 %) and Esc stay fixed. A key does one thing, so adding one that’s taken moves it."))))
@@ -85,7 +85,7 @@ const panes = {
     drawThemes()
     const styles = [['spotlight', 'Spotlight', 'Full-width banner', 'pv-sp'], ['card', 'Card', 'Contained card with poster', 'pv-card'], ['panels', 'Panels', 'Tilted panel collage', 'pv-pan']]
     const grid = h('div', { class: 'style-cards' }, styles.map(([k, n, d, cls]) => h('div', { class: 'style-card' + (S.settings.bannerStyle === k ? ' on' : ''), onclick: async () => { await saveSettings({ bannerStyle: k }); grid.querySelectorAll('.style-card').forEach((c, i) => c.classList.toggle('on', styles[i][0] === k)) } },
-      h('div', { class: 'pv ' + (k === 'panels' ? '' : cls) }, k === 'card' ? [h('i'), h('em')] : k === 'panels' ? h('div', { class: 'pv-pan' }, [h('i'), h('i'), h('i'), h('i')]) : null), h('b', null, n), h('span', null, d))))
+      h('div', { class: 'pv ' + (k === 'panels' ? '' : cls) }, k === 'card' ? [h('i'), h('em')] : k === 'panels' ? h('div', { class: 'pv-pan' }, [h('i'), h('i'), h('i'), h('i')]) : null), h('b', null, t(n)), h('span', null, t(d)))))
     return [
       row(t("Color mode"), t("Dark, light, or follow Windows"), segmented(MODES, S.settings.colorMode || 'system', async (v) => { await setTheme({ colorMode: v }); drawThemes() })),
       row(t("AMOLED black"), t("Pure black background in dark mode"), switchEl(!!S.settings.amoled, (v) => setTheme({ amoled: v }))),
@@ -129,10 +129,10 @@ const panes = {
   home() {
     const hidden = new Set(S.settings.hiddenCarousels)
     return [h('p', { class: 'note', style: { marginBottom: 14 } }, t("Switch Home rows on or off. Changes apply the next time you open Home.")),
-      ...CAROUSELS.map(([k, n, d]) => row(n, d, switchEl(!hidden.has(k), async (v) => { v ? hidden.delete(k) : hidden.add(k); await saveSettings({ hiddenCarousels: [...hidden] }) })))]
+      ...CAROUSELS.map(([k, n, d]) => row(t(n), t(d), switchEl(!hidden.has(k), async (v) => { v ? hidden.delete(k) : hidden.add(k); await saveSettings({ hiddenCarousels: [...hidden] }) })))]
   },
   trackers() {
-    const t = S.settings.trackers.anilist
+    const anilist = S.settings.trackers.anilist
     const box = h('div')
     const draw = () => {
       box.replaceChildren()
@@ -140,7 +140,7 @@ const panes = {
         box.append(row(S.user.name, t("Connected to AniList. Progress is synced when you finish an episode or chapter."), h('button', { class: 'btn danger', onclick: async () => { await api('anilist:logout'); S.user = null; window.dispatchEvent(new Event('ds:user')); draw() } }, t("Sign out"))))
         return
       }
-      const cid = h('input', { class: 'input', placeholder: t("AniList client ID"), value: t.clientId || '', onchange: () => api('anilist:login', { clientId: cid.value.trim() }) })
+      const cid = h('input', { class: 'input', placeholder: t("AniList client ID"), value: anilist.clientId || '', onchange: () => api('anilist:login', { clientId: cid.value.trim() }) })
       const tok = h('input', { class: 'input', placeholder: t("Paste access token"), type: 'password' })
       box.append(h('div', { class: 'card' },
         h('p', { class: 'note' }, t("1. Create a client at "), h('a', { href: '#', onclick: (e) => (e.preventDefault(), window.open('https://anilist.co/settings/developer')) }, t("anilist.co/settings/developer")), t(" with the redirect URL "), h('code', null, 'https://anilist.co/api/v2/oauth/pin'), '.', h('br'), t("2. Enter its client ID, open the login page and approve access."), h('br'), t("3. Paste the token AniList shows you here.")),
@@ -201,7 +201,7 @@ const panes = {
     const out = h('div')
     const result = h('div', { class: 'note', style: { marginTop: 10 } })
     const draw = () => {
-      out.replaceChildren(...[['anime', 'Anime', 'Video files (.mkv .mp4 .webm …) grouped by series'], ['manga', 'Manga', '.cbz/.zip files or folders of images'], ['novel', 'Novels', '.epub files']].map(([k, n, d]) => {
+      out.replaceChildren(...[['anime', t("Anime"), t("Video files (.mkv .mp4 .webm …) grouped by series")], ['manga', t("Manga"), t(".cbz/.zip files or folders of images")], ['novel', t("Novels"), t(".epub files")]].map(([k, n, d]) => {
         const input = h('input', { class: 'input', placeholder: '/path/to/' + k })
         const add = async (p) => { p = (p || '').trim(); if (!p) return; const cur = S.settings.libraryPaths[k]; if (!cur.includes(p)) await saveSettings({ libraryPaths: { [k]: [...cur, p] } }); draw() }
         return h('div', { style: { marginBottom: 22 } }, h('div', { class: 'h3', style: { margin: '0 0 4px' } }, n), h('div', { class: 'note' }, d),
@@ -222,7 +222,7 @@ const panes = {
       row(t("Volume keys and scroll"), t("System changes the real system volume, so it can go louder than the player alone. Player only changes the video’s own level, which is scaled by the system volume. The volume slider always changes the player’s level."), sel(S.settings.player.volumeScope || 'system', [['system', 'System volume'], ['player', 'Player only']], (v) => saveSettings({ player: { volumeScope: v } }))),
       row(t("Skip button length"), t("Seconds the Skip button jumps ahead (intro or recap)"), sel(String(S.settings.player.skipSeconds || 85), [['30', '30 s'], ['60', '60 s'], ['85', '85 s'], ['90', '90 s'], ['120', '120 s']], (v) => saveSettings({ player: { skipSeconds: Number(v) } }))),
       h('div', { class: 'h3' }, t("Keyboard shortcuts")), shortcutsEditor(),
-      row('mpv command', t("Name or full path of the mpv executable"), h('input', { class: 'input', style: { width: 220 }, value: S.settings.player.mpvPath, onchange: (e) => saveSettings({ player: { mpvPath: e.target.value.trim() || 'mpv' } }) })),
+      row(t("mpv command"), t("Name or full path of the mpv executable"), h('input', { class: 'input', style: { width: 220 }, value: S.settings.player.mpvPath, onchange: (e) => saveSettings({ player: { mpvPath: e.target.value.trim() || 'mpv' } }) })),
       WIN ? h('p', { class: 'note' }, t("Install mpv from "), h('a', { href: '#', onclick: (e) => (e.preventDefault(), window.open('https://mpv.io/installation/')) }, t("mpv.io")), ' or with ', h('code', null, 'choco install mpv'), ' / ', h('code', null, 'scoop install mpv'), t(". Yomi also looks in the usual install folders.")) : h('p', { class: 'note' }, t("Install mpv on Arch with "), h('code', null, t("sudo pacman -S mpv")), t(", on Debian/Ubuntu with "), h('code', null, 'sudo apt install mpv'), '.')]
   },
   content() {
@@ -253,7 +253,7 @@ const panes = {
 
 export async function settings({ params }) {
   const tab = params.tab || 'appearance'
-  const menu = h('div', { class: 's-menu' }, PANES.map(([k, n, d, ic]) => h('div', { class: 's-item' + (k === tab ? ' on' : ''), 'data-k': k, onclick: () => go('/settings/' + k) }, h('div', { class: 'ib' }, icon(ic, 18)), h('div', null, n, h('small', null, d)))))
-  const title = PANES.find((p) => p[0] === tab)?.[1] || 'Settings'
+  const menu = h('div', { class: 's-menu' }, PANES.map(([k, n, d, ic]) => h('div', { class: 's-item' + (k === tab ? ' on' : ''), 'data-k': k, onclick: () => go('/settings/' + k) }, h('div', { class: 'ib' }, icon(ic, 18)), h('div', null, t(n), h('small', null, t(d))))))
+  const title = t(PANES.find((p) => p[0] === tab)?.[1] || 'Settings')
   return h('div', { class: 'settings' }, menu, h('div', { class: 's-pane' }, h('h2', null, title), ...(panes[tab] || panes.appearance)()))
 }

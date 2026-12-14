@@ -8,10 +8,10 @@ export async function stats() {
   const d = await api('stats:get')
   const days = Array.from({ length: 30 }, (_, i) => { const t = new Date(Date.now() - (29 - i) * 86400000); const k = t.toISOString().slice(0, 10); return { k, n: d.byDay[k] || 0, t } })
   const max = Math.max(1, ...days.map((x) => x.n))
-  const modes = [['anime', 'Episodes watched'], ['manga', 'Manga chapters read'], ['novel', 'Novel chapters read']]
+  const modes = [['anime', t("Episodes watched")], ['manga', t("Manga chapters read")], ['novel', t("Novel chapters read")]]
   const mTotal = Math.max(1, d.byMode.anime + d.byMode.manga + d.byMode.novel)
   return h('div', { class: 'page' }, h('h1', { class: 'page-title' }, t("Stats")),
-    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '14px' } }, card(t("Finished"), d.total, 'chapters and episodes'), card(t("Streak"), `${d.streak} day${d.streak === 1 ? '' : 's'}`, 'in a row'), card(t("Titles"), d.titles, 'in your history'), card(t("Favourites"), d.favourites)),
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '14px' } }, card(t("Finished"), d.total, t("chapters and episodes")), card(t("Streak"), `${d.streak} ${d.streak === 1 ? t("day") : t("days")}`, t("in a row")), card(t("Titles"), d.titles, t("in your history")), card(t("Favourites"), d.favourites)),
     h('div', { class: 'card', style: { marginTop: '14px' } }, h('div', { class: 'h3', style: { marginTop: 0 } }, t("Last 30 days")),
       h('div', { style: { display: 'flex', alignItems: 'flex-end', gap: '4px', height: '120px' } }, days.map((x) => h('div', { title: `${x.t.toLocaleDateString()}: ${x.n}`, style: { flex: 1, height: Math.max(3, (x.n / max) * 100) + '%', borderRadius: '4px', background: x.n ? 'rgb(var(--accent))' : 'var(--surface-3)' } })))),
     h('div', { class: 'card', style: { marginTop: '14px' } }, h('div', { class: 'h3', style: { marginTop: 0 } }, t("By type")),

@@ -4,27 +4,27 @@ import { t } from './i18n/index.js'
 // A binding is the lower-cased `${t("KeyboardEvent.key")}` ("k", " ", "arrowleft", ">"). Number keys 0-9 (jump to 0-90 %) and Esc are fixed.
 
 export const PLAYER_ACTIONS = [
-  ['playPause', 'Play / pause', [' ', 'k']],
-  ['back5', 'Back 5 s', ['arrowleft']],
-  ['fwd5', 'Forward 5 s', ['arrowright']],
-  ['back10', 'Back 10 s', ['j']],
-  ['fwd10', 'Forward 10 s', ['l']],
-  ['skip', 'Skip intro (Skip button length)', ['s']],
-  ['volUp', 'Volume up', ['arrowup']],
-  ['volDown', 'Volume down', ['arrowdown']],
-  ['mute', 'Mute', ['m']],
-  ['fullscreen', 'Fullscreen', ['f']],
-  ['nextEp', 'Next episode', ['n']],
-  ['prevEp', 'Previous episode', ['p']],
-  ['speedUp', 'Faster', ['>', '.']],
-  ['speedDown', 'Slower', ['<', ',']],
-  ['fit', 'Fit / fill / stretch', ['r']],
-  ['subs', 'Cycle subtitles', ['c']],
+  ['playPause', t("Play / pause"), [' ', 'k']],
+  ['back5', t("Back 5 s"), ['arrowleft']],
+  ['fwd5', t("Forward 5 s"), ['arrowright']],
+  ['back10', t("Back 10 s"), ['j']],
+  ['fwd10', t("Forward 10 s"), ['l']],
+  ['skip', t("Skip intro (Skip button length)"), ['s']],
+  ['volUp', t("Volume up"), ['arrowup']],
+  ['volDown', t("Volume down"), ['arrowdown']],
+  ['mute', t("Mute"), ['m']],
+  ['fullscreen', t("Fullscreen"), ['f']],
+  ['nextEp', t("Next episode"), ['n']],
+  ['prevEp', t("Previous episode"), ['p']],
+  ['speedUp', t("Faster"), ['>', '.']],
+  ['speedDown', t("Slower"), ['<', ',']],
+  ['fit', t("Fit / fill / stretch"), ['r']],
+  ['subs', t("Cycle subtitles"), ['c']],
 ]
 
 export const defaultKeys = () => Object.fromEntries(PLAYER_ACTIONS.map(([id, , keys]) => [id, [...keys]]))
 
-const RESERVED = new Set(['escape', 'tab', 'enter', 'shift', 'control', 'alt', 'meta', 'capslock', 'dead', 'unidentified', 'contextmenu'])
+const RESERVED = new Set(['escape', t("tab"), 'enter', 'shift', 'control', 'alt', 'meta', 'capslock', 'dead', 'unidentified', 'contextmenu'])
 export const isBindable = (token) => !!token && !RESERVED.has(token) && !/^[0-9]$/.test(token)
 
 // What the user saved wins per action; anything missing or malformed falls back to the default.

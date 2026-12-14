@@ -3,10 +3,10 @@ import { t } from './i18n/index.js'
 import { h, icon, S, api, saveSettings, switchEl, toast } from './core.js'
 
 export const SYNC_PROVIDERS = [
-  { id: 'github', name: 'GitHub', desc: 'A private repository, created for you. Easiest to set up.', tag: '' },
-  { id: 'dropbox', name: 'Dropbox', desc: 'Stored in the app’s own folder.', tag: '' },
-  { id: 'onedrive', name: 'OneDrive', desc: 'Personal Microsoft accounts.', tag: '' },
-  { id: 'webdav', name: 'WebDAV', desc: 'Nextcloud, ownCloud, a NAS.', tag: 'Self-hosted' },
+  { id: 'github', name: 'GitHub', desc: t("A private repository, created for you. Easiest to set up."), tag: '' },
+  { id: 'dropbox', name: 'Dropbox', desc: t("Stored in the app’s own folder."), tag: '' },
+  { id: 'onedrive', name: 'OneDrive', desc: t("Personal Microsoft accounts."), tag: '' },
+  { id: 'webdav', name: 'WebDAV', desc: t("Nextcloud, ownCloud, a NAS."), tag: t("Self-hosted") },
 ]
 const ago = (t) => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago` }
 const open = (url) => window.open(url)
@@ -67,7 +67,7 @@ export function providerList({ onConnected } = {}) {
     box.replaceChildren(...SYNC_PROVIDERS.map((p) => h('div', null,
       h('div', { class: 's-row', style: { cursor: 'pointer' }, onclick: () => { openId = openId === p.id ? null : p.id; draw(st) } },
         h('div', null, h('b', null, p.name, p.tag && h('span', { class: 'chip', style: { marginLeft: 8 } }, p.tag)), h('div', { class: 'd' }, p.desc)),
-        h('span', { class: 'btn sm' }, openId === p.id ? 'Close' : 'Connect')),
+        h('span', { class: 'btn sm' }, openId === p.id ? t("Close") : t("Connect"))),
       openId === p.id && form(p, st))))
     if (st.pending) watch()
   }
@@ -102,7 +102,7 @@ export function syncPane() {
       h('div', { style: { height: 10 } }),
       h('div', { class: 's-row' }, h('div', null, h('b', null, t("Sync automatically")), h('div', { class: 'd' }, t("In the background while the app is open"))), switchEl(cfg.auto !== false, async (v) => { await saveSettings({ sync: { auto: v } }); await api('sync:reschedule') })),
       h('div', { class: 's-row' }, h('div', null, h('b', null, t("Every")), h('div', { class: 'd' }, t("Minutes between background syncs"))),
-        (() => { const s = h('select', { class: 'input', style: { width: 'auto', minWidth: 120 } }, [5, 15, 30, 60].map((m) => h('option', { value: m, selected: m === (cfg.intervalMin || 15) }, `${m} min`))); s.onchange = async () => { await saveSettings({ sync: { intervalMin: Number(s.value) } }); await api('sync:reschedule') }; return s })()),
+        (() => { const s = h('select', { class: 'input', style: { width: 'auto', minWidth: 120 } }, [5, 15, 30, 60].map((m) => h('option', { value: m, selected: m === (cfg.intervalMin || 15) }, t(`${m} min`)))); s.onchange = async () => { await saveSettings({ sync: { intervalMin: Number(s.value) } }); await api('sync:reschedule') }; return s })()),
       h('p', { class: 'note', style: { marginTop: 10 } }, t("Each device writes only its own file and merges the others, newest change per item wins, deletions are remembered. Tokens are kept in the system keyring when there is one.")))
     if (st.syncing) { clearTimeout(timer); timer = setTimeout(() => box.isConnected && draw(), 1500) }
   }

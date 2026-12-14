@@ -979,7 +979,7 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
     sub.textContent = sub.textContent.replace(' · loading…', '')
     if (!vids.length) return fail(t("No playable links"), t("The source returned nothing for this episode."))
     vi = pickVideo(vids)
-    quality.replaceChildren(...vids.map((v, k) => h('option', { value: k, selected: k === vi }, v.quality || v.title)))
+    quality.replaceChildren(...vids.map((v, k) => h('option', { value: k, selected: k === vi }, t(v.quality || v.title))))
     quality.classList.toggle('hidden', vids.length < 2)
     await playStream(vids[vi], pos).catch((e) => fail(t("Could not start playback"), e.message))
   }

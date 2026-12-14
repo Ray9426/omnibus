@@ -24,3 +24,8 @@ html[data-splash='off'] #splash { display: none; }
 #splash.done .sp-ring { animation: sp-pop .32s cubic-bezier(.1, .9, .2, 1); }
 @keyframes sp-pop { 40% { transform: scale(1.16); } }
 .sp-skip { position: absolute; right: 22px; bottom: 20px; font-size: 12px; color: rgb(255 255 255 / .28); opacity: 0; animation: sp-c .4s ease 1.2s forwards; transform: none; }
+/* 中文本地化：启动画面的跳过提示由 CSS 伪元素给出。index.html 里是英文字面量，
+   而首帧前能跑的只有 <head> 里的普通脚本（那时 <body> 还没解析），JS 方案赶不上。
+   用 font-size:0 藏掉原文，再用 ::after 显示中文。 */
+.sp-skip { font-size: 0; }
+.sp-skip::after { content: "按任意键跳过"; font-size: 12px; }

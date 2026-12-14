@@ -289,7 +289,7 @@ export const switchEl = (on, onChange) => {
 export const segmented = (options, value, onChange) => {
   const el = h('div', { class: 'seg' })
   for (const [v, label] of options) {
-    const b = h('button', { class: v === value ? 'on' : '', onclick: () => { el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); onChange(v) } }, label)
+    const b = h('button', { class: v === value ? 'on' : '', onclick: () => { el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); onChange(v) } }, t(label))
     el.append(b)
   }
   return el

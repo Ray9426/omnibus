@@ -13,7 +13,7 @@ export async function history() {
   let items = await api('history:list')
   const body = h('div')
   const draw = () => {
-    if (!items.length) return body.replaceChildren(h('div', { class: 'empty' }, h('h3', null, t("No history yet")), h('p', null, S.settings.incognito ? 'Incognito is on, so nothing is being recorded.' : 'Chapters you read and episodes you watch from a source show up here.')))
+    if (!items.length) return body.replaceChildren(h('div', { class: 'empty' }, h('h3', null, t("No history yet")), h('p', null, S.settings.incognito ? t("Incognito is on, so nothing is being recorded.") : t("Chapters you read and episodes you watch from a source show up here."))))
     const groups = new Map()
     for (const e of items) { const k = dayLabel(e.at); (groups.get(k) || groups.set(k, []).get(k)).push(e) }
     body.replaceChildren(...[...groups.entries()].map(([day, list]) => h('div', null, h('h3', { class: 'h3' }, day),

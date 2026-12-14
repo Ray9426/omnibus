@@ -5,7 +5,7 @@ import { srcLabel } from '../ext-ui.js'
 const mb = (n) => (n / 1048576).toFixed(0) + ' MB'
 const TYPE_LABEL = { manga: 'Manga', anime: 'Anime', novel: 'Novel' }
 const RUNTIME_LABEL = { mangayomi: 'Mangayomi', lnreader: 'LNReader', aniyomi: 'Aniyomi/Mihon' }
-const TABS = [['installed', 'Installed'], ['manga', 'Manga'], ['anime', 'Anime'], ['novel', 'Novel'], ['repos', 'Repos'], ['builtin', 'Built-in']]
+const TABS = [['installed', t("Installed")], ['manga', t("Manga")], ['anime', t("Anime")], ['novel', t("Novel")], ['repos', t("Repos")], ['builtin', t("Built-in")]]
 
 export async function extensions({ query }) {
   const tab = query.tab || 'installed'
@@ -75,7 +75,7 @@ export async function extensions({ query }) {
     for (const s of list) (groups.get(s.pkgName) || groups.set(s.pkgName, []).get(s.pkgName)).push(s)
     const q = h('input', { class: 'input', placeholder: t("Filter installed…"), style: { maxWidth: '240px' } })
     const kinds = [['', 'All'], ['manga', 'Manga'], ['anime', 'Anime'], ['novel', 'Novel']]
-    const kind = h('select', { class: 'input', style: { maxWidth: '130px' } }, kinds.map(([v, l]) => h('option', { value: v }, l)))
+    const kind = h('select', { class: 'input', style: { maxWidth: '130px' } }, kinds.map(([v, l]) => h('option', { value: v }, t(l))))
     const runs = [...new Set(list.map((s) => s.runtime || 'aniyomi'))]
     const runtime = h('select', { class: 'input', style: { maxWidth: '170px' } }, h('option', { value: '' }, t("All types")), runs.map((k) => h('option', { value: k }, RUNTIME_LABEL[k] || k)))
     const rows = h('div')

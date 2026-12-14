@@ -94,7 +94,7 @@ export function scroller(track, extra = '') {
 export function carousel(title, items, { more, render = (x) => posterCard(x) } = {}) {
   const track = h('div', { class: 'track' }, items.map(render))
   return h('section', { class: 'section' },
-    h('div', { class: 'section-head' }, h('h2', null, title), more && h('a', { class: 'more', onclick: more }, t("See all"), icon('chevR', 16))),
+    h('div', { class: 'section-head' }, h('h2', null, t(title)), more && h('a', { class: 'more', onclick: more }, t("See all"), icon('chevR', 16))),
     scroller(track))
 }
 
@@ -246,4 +246,4 @@ export function prefsMenu(anchor) {
   ])
 }
 
-export const modeSeg = (onChange) => segmented([['anime', 'Anime'], ['manga', 'Manga'], ['novel', 'Novel']], S.mode, async (v) => { S.mode = v; await saveSettings({ mode: v }); onChange(v) })
+export const modeSeg = (onChange) => segmented([['anime', 'Anime'], ['manga', 'Manga'], ['novel', 'Novel']].map(([v, l]) => [v, t(l)]), S.mode, async (v) => { S.mode = v; await saveSettings({ mode: v }); onChange(v) })

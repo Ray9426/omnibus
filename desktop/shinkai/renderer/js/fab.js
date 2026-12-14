@@ -31,7 +31,7 @@ export function mountFab() {
   const amb = h('i', { class: 'fan-glow amb' }), spot = h('i', { class: 'fan-glow spot' }) // drifting light + a light that follows the highlighted mode
   const blob = h('div', { class: 'fan-blob' }, amb, spot) // frosted quarter disc: a div, because SVG can't blur what is behind it
   const sector = svg('svg', { class: 'fan-sector' }) // only holds the highlight line
-  const nodes = Object.fromEntries(MODES.map((m) => [m, h('button', { class: 'fan-node', 'data-mode': m, role: 'menuitem', onclick: () => choose(m) }, icon(ICON[m], 28), h('b', null, MODE_NAMES[m]), h('i', { class: 'cur' }))]))
+  const nodes = Object.fromEntries(MODES.map((m) => [m, h('button', { class: 'fan-node', 'data-mode': m, role: 'menuitem', onclick: () => choose(m) }, icon(ICON[m], 28), h('b', null, t(MODE_NAMES[m])), h('i', { class: 'cur' }))]))
   const pillMode = h('div', { class: 'fan-mode' })
   const pill = h('div', { class: 'fan-pill' }, h('small', null, t("SWITCH MODE")), pillMode, h('span', null, t("Release to switch · Hold the button for details")))
   const fan = h('div', { class: 'fan', role: 'menu', 'aria-label': t("Switch mode") }, dim, blob, sector, ...Object.values(nodes), pill)
@@ -156,7 +156,7 @@ export function mountFab() {
   const sync = () => {
     glyph.replaceChildren(icon(ICON[S.mode], 28))
     glyph.classList.remove('swap'); void glyph.offsetWidth; glyph.classList.add('swap')
-    const tipText = `${MODE_NAMES[S.mode]} · tap to continue, drag to switch mode, hold for details`
+    const tipText = `${MODE_NAMES[S.mode]} · ${t("Tap to continue, drag to switch mode, hold for details")}`
     tip.textContent = tipText
     main.setAttribute('aria-label', `${t("Switch mode (now")} ${MODE_NAMES[S.mode]}${t("). Tap to continue, hold for details")}`)
     if (fanOpen) light()

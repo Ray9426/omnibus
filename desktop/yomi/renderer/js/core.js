@@ -289,7 +289,9 @@ export const switchEl = (on, onChange) => {
 export const segmented = (options, value, onChange) => {
   const el = h('div', { class: 'seg' })
   for (const [v, label] of options) {
-    const b = h('button', { class: v === value ? 'on' : '', onclick: () => { el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); onChange(v) } }, label)
+    // 分段控件的标签统一在这里过 t()：调用点遍布各视图，逐个包容易漏，
+    // 而 t() 对未收录的键会原样返回英文，不会误伤数据。
+    const b = h('button', { class: v === value ? 'on' : '', onclick: () => { el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); onChange(v) } }, t(label))
     el.append(b)
   }
   return el

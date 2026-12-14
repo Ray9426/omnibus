@@ -53,7 +53,7 @@ export async function home(ctx) {
   safe(heroBox, async () => {
     const trending = await trendingP
     const from = (await trendingRow).from
-    const items = trending.slice(0, 8).map((media, i) => ({ media, label: `#${i + 1} ${from === 'sources' ? 'Popular' : 'Trending'} on ${providerLabel(from)}` }))
+    const items = trending.slice(0, 8).map((media, i) => ({ media, label: `#${i + 1} ${from === 'sources' ? t("Popular") : t("Trending")} ${t("on")} ${providerLabel(from)}` }))
     if (!items.length) return heroBox.replaceChildren(h('div', { class: 'empty', style: { paddingTop: '120px' } }, h('h3', null, t("Nothing here yet")), h('p', null, t("No titles could be loaded.")), h('div', { style: { marginTop: 16 } }, tools)))
     if (on('banner')) heroBox.replaceChildren(hero(items, { style: S.settings.bannerStyle, autoRotate: S.settings.autoRotate, tools }))
     else heroBox.replaceChildren(h('div', { class: 'page', style: { paddingBottom: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' } }, h('h1', { class: 'page-title', style: { margin: 0 } }, t("Home")), h('div', { style: { display: 'flex', gap: 8 } }, tools)))

@@ -5,7 +5,7 @@ import { srcLabel } from '../ext-ui.js'
 const mb = (n) => (n / 1048576).toFixed(0) + ' MB'
 const TYPE_LABEL = { manga: 'Manga', anime: 'Anime', novel: 'Novel' }
 const RUNTIME_LABEL = { mangayomi: 'Mangayomi', lnreader: 'LNReader', aniyomi: 'Aniyomi/Mihon' }
-const TABS = [['installed', 'Installed'], ['manga', 'Manga'], ['anime', 'Anime'], ['novel', 'Novel'], ['repos', 'Repos'], ['builtin', 'Built-in']]
+const TABS = [['installed', t("Installed")], ['manga', t("Manga")], ['anime', t("Anime")], ['novel', t("Novel")], ['repos', t("Repos")], ['builtin', t("Built-in")]]
 
 export async function extensions({ query }) {
   const tab = query.tab || 'installed'
@@ -23,7 +23,7 @@ export async function extensions({ query }) {
     const ok = rstat.java.found && rstat.bridge.installed
     const java = h('input', { class: 'input', placeholder: window.deepsync.platform === 'win32' ? 'C:\\Program Files\\Eclipse Adoptium\\jdk-17\\bin\\java.exe' : '/usr/lib/jvm/default/bin/java', value: S.settings.extensions?.javaPath || '', style: { maxWidth: '320px' } })
     const status = h('div', { class: 'note' })
-    const btn = h('button', { class: 'btn primary' }, ok ? 'Update runtime' : 'Set up runtime')
+    const btn = h('button', { class: 'btn primary' }, ok ? t("Update runtime") : t("Set up runtime"))
     btn.onclick = async () => {
       btn.disabled = true
       const poll = setInterval(async () => { const p = await api('ext:progress').catch(() => null); if (p) status.textContent = p.label ? `${p.label}${p.progress ? ` (${Math.round(p.progress * 100)}%)` : ''}` : '' }, 400)
@@ -33,7 +33,7 @@ export async function extensions({ query }) {
     }
     rt.replaceChildren(h('div', { class: 'card' },
       h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '16px', alignItems: 'center' } },
-        h('div', null, h('b', null, t("Extension runtime")), h('span', { class: 'chip ' + (ok ? 'acc' : ''), style: { marginLeft: '10px' } }, ok ? 'Ready' : 'Not set up')),
+        h('div', null, h('b', null, t("Extension runtime")), h('span', { class: 'chip ' + (ok ? 'acc' : ''), style: { marginLeft: '10px' } }, ok ? t("Ready") : t("Not set up"))),
         h('div', { style: { display: 'flex', gap: '8px' } }, btn, ok && h('button', { class: 'btn', onclick: async () => (await api('ext:stop'), toast(t("Runtime stopped; it restarts when needed"))) }, t("Stop")))),
       h('p', { class: 'note', style: { margin: '10px 0 4px' } }, t("Aniyomi and Mihon extensions are Android programs. Yomi runs them with the AnymeX desktop bridge, a separate Java process it starts for you.")),
       h('p', { class: 'note', style: { margin: '0 0 4px' } },
@@ -66,7 +66,7 @@ export async function extensions({ query }) {
     for (const s of list) (groups.get(s.pkgName) || groups.set(s.pkgName, []).get(s.pkgName)).push(s)
     const q = h('input', { class: 'input', placeholder: t("Filter installed…"), style: { maxWidth: '240px' } })
     const kinds = [['', 'All'], ['manga', 'Manga'], ['anime', 'Anime'], ['novel', 'Novel']]
-    const kind = h('select', { class: 'input', style: { maxWidth: '130px' } }, kinds.map(([v, l]) => h('option', { value: v }, l)))
+    const kind = h('select', { class: 'input', style: { maxWidth: '130px' } }, kinds.map(([v, l]) => h('option', { value: v }, t(l))))
     const runs = [...new Set(list.map((s) => s.runtime || 'aniyomi'))]
     const runtime = h('select', { class: 'input', style: { maxWidth: '170px' } }, h('option', { value: '' }, t("All types")), runs.map((k) => h('option', { value: k }, RUNTIME_LABEL[k] || k)))
     const rows = h('div')
@@ -96,8 +96,8 @@ export async function extensions({ query }) {
     const lang = h('select', { class: 'input', style: { maxWidth: '190px' } }, h('option', { value: 'auto' }, t("English + multi-language")), h('option', { value: '' }, t("All languages")), langs.map((l) => h('option', { value: l }, l)))
     const runs = [...new Set(r.list.map((e) => e.runtime || 'aniyomi'))]
     const runtime = h('select', { class: 'input', style: { maxWidth: '170px' } }, h('option', { value: '' }, t("All types")), runs.map((k) => h('option', { value: k }, RUNTIME_LABEL[k] || k)))
-    const state = h('select', { class: 'input', style: { maxWidth: '160px' } }, [['', 'Any status'], ['new', 'Not installed'], ['installed', 'Installed'], ['update', 'Updates']].map(([v, l]) => h('option', { value: v }, l)))
-    const adult = h('select', { class: 'input', style: { maxWidth: '150px' } }, [['hide', 'Hide 18+'], ['show', 'Show 18+']].map(([v, l]) => h('option', { value: v }, l)))
+    const state = h('select', { class: 'input', style: { maxWidth: '160px' } }, [['', 'Any status'], ['new', 'Not installed'], ['installed', 'Installed'], ['update', 'Updates']].map(([v, l]) => h('option', { value: v }, t(l))))
+    const adult = h('select', { class: 'input', style: { maxWidth: '150px' } }, [['hide', 'Hide 18+'], ['show', 'Show 18+']].map(([v, l]) => h('option', { value: v }, t(l))))
     const out = h('div')
     let shown = 50
     const draw1 = () => {

@@ -14,7 +14,7 @@ export async function discover({ params }) {
   const mode = params.mode
   const page = h('div', { class: 'page', style: { paddingLeft: 0, paddingRight: 0 } })
   const head = h('div', { style: { padding: '0 var(--pad)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 } },
-    h('h1', { class: 'page-title', style: { margin: 0 } }, mode === 'anime' ? 'Discover' : mode === 'manga' ? 'Manga' : 'Light novels'),
+    h('h1', { class: 'page-title', style: { margin: 0 } }, t(mode === 'anime' ? "Discover" : mode === 'manga' ? "Manga" : "Light novels")),
     h('div', { style: { display: 'flex', gap: 10 } }, segmented(MODES, mode, (m) => setMode(m)), h('button', { class: 'btn', onclick: () => go(`/search?mode=${mode}`) }, icon('search', 18), t("Search & filter"))))
   const defs = [
     ['Trending', { sort: 'TRENDING_DESC' }], [mode === 'anime' ? 'Airing now' : 'Releasing now', { sort: 'POPULARITY_DESC', status: 'RELEASING' }],
@@ -41,13 +41,15 @@ export async function search({ query }) {
   const more = h('div', { style: { textAlign: 'center', margin: '26px 0' } })
   const state = h('div', { class: 'note', style: { marginBottom: 14 } })
   const sel = (key, opts, any) => {
-    const el = h('select', { class: 'input', 'aria-label': any }, h('option', { value: '' }, any), opts.map(([v, l]) => h('option', { value: v, selected: f[key] === v }, l)))
+    const el = h('select', { class: 'input', 'aria-label': any }, h('option', { value: '' }, t(any)), opts.map(([v, l]) => h('option', { value: v, selected: f[key] === v }, t(l))))
     el.onchange = () => ((f[key] = el.value), run(true))
     return el
   }
   const q = h('input', { class: 'input', placeholder: t("Search titles…"), value: f.q, autofocus: true })
-  let t
-  q.oninput = () => (clearTimeout(t), (t = setTimeout(() => ((f.q = q.value.trim()), f.q && (f.sort = 'SEARCH_MATCH'), run(true)), 350)))
+  // 局部定时器变量不能叫 t：会遮蔽本文件顶部 import 的翻译函数 t，
+  // 上面的 t("Search titles…") 会踩 TDZ（Cannot access 't' before initialization），整个搜索页必崩。
+  let debounceTimer
+  q.oninput = () => (clearTimeout(debounceTimer), (debounceTimer = setTimeout(() => ((f.q = q.value.trim()), f.q && (f.sort = 'SEARCH_MATCH'), run(true)), 350)))
   const filters = h('div', { class: 'filters' }, q, sel('genre', GENRES.map((g) => [g, g]), t("Any genre")),
     FORMATS[f.mode].length ? sel('format', FORMATS[f.mode].map((x) => [x, label(x)]), t("Any format")) : h('div'), sel('status', STATUSES, t("Any status")), sel('sort', SORTS, t("Sort")))
   async function run(reset) {

@@ -1,8 +1,16 @@
 // Startup screen controller. The markup lives in index.html (so it paints on the very first frame); this only decides when to hide it.
+import { t } from './i18n/index.js'
 let el = document.getElementById('splash')
 const t0 = performance.now()
 let timer, gone = false
 if (el && document.documentElement.dataset.splash === 'off') { el.remove(); el = null }
+
+// 跳过提示写在 index.html 里（首帧就要画出来），这里补上中文。
+// theme-boot.js 是 ESM 模块、延后执行，那时 splash 早就画完了，所以只能在这里翻。
+try {
+  const skip = el && el.querySelector('.sp-skip')
+  if (skip) skip.textContent = t("press any key to skip")
+} catch (e) {}
 
 const finish = (quick) => {
   if (!el || gone) return

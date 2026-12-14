@@ -14,19 +14,21 @@ export function showOnboarding() {
   const scrim = h('div', { class: 'scrim center', style: { zIndex: 400 } }, card)
   scrim.dataset.noEsc = '1'
   const dots = () => h('div', { style: { display: 'flex', gap: 6, justifyContent: 'center', padding: '14px 0 4px' } }, STEPS.map((_, i) => h('i', { style: { width: i === step ? 22 : 8, height: 8, borderRadius: 8, background: i === step ? 'rgb(var(--accent))' : 'var(--line)', transition: 'width .2s' } })))
-  const nav = (next = true, nextLabel = 'Continue') => h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 10, padding: '14px 24px 22px' } },
+  const nav = (next = true, nextLabel = t("Continue")) => h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 10, padding: '14px 24px 22px', flex: '0 0 auto' } },
     step === 0 ? h('button', { class: 'btn ghost', onclick: finish }, t("Skip setup")) : h('button', { class: 'btn ghost', onclick: () => (step--, draw()) }, t("Back")),
     next && h('button', { class: 'btn primary', onclick: () => (step === STEPS.length - 1 ? finish() : (step++, draw())) }, nextLabel))
-  const page = (title, sub, ...body) => h('div', { style: { padding: '28px 28px 0', overflow: 'auto', maxHeight: '64vh' } }, h('h2', { style: { fontSize: 26, marginBottom: 6 } }, title), sub && h('p', { class: 'note', style: { marginBottom: 16 } }, sub), ...body)
+  // min-height:0 + flex:1 缺一不可：flex 子项默认 min-height:auto 拒绝收缩，
+  // 内容块撑到 max-height 后把底部导航条顶出 .sheet 的 overflow:hidden，Continue 整条被裁掉（用户看不见也点不到）。
+  const page = (title, sub, ...body) => h('div', { style: { padding: '28px 28px 0', overflow: 'auto', flex: '1 1 auto', minHeight: 0, maxHeight: '64vh' } }, h('h2', { style: { fontSize: 26, marginBottom: 6 } }, title), sub && h('p', { class: 'note', style: { marginBottom: 16 } }, sub), ...body)
 
   const STEPS = [
-    () => [page('Welcome to ' + (document.title.split(' ')[0] || 'the app'), t("Anime, manga and light novels in one place, with tracker and cloud sync. A minute of setup, and you can skip any part of it."),
+    () => [page(t("Welcome to") + ' ' + (document.title.split(' ')[0] || 'the app'), t("Anime, manga and light novels in one place, with tracker and cloud sync. A minute of setup, and you can skip any part of it."),
       h('div', { style: { display: 'flex', justifyContent: 'center', padding: '10px 0 6px' } }, h('img', { src: 'assets/icon.png', width: 96, height: 96, style: { borderRadius: 24 }, alt: '' }))), nav(true, t("Get started"))],
     () => {
       const grid = h('div', { class: 'theme-grid' })
       const drawThemes = () => { const dk = document.documentElement.dataset.mode === 'dark'; grid.replaceChildren(...THEMES.map(([id, name, pd, pl, cd, cl]) => h('button', { class: 'tcard' + (S.settings.theme === id ? ' on' : ''), title: name, onclick: async () => { await saveSettings({ theme: id }); applyTheme(S.settings); drawThemes() } }, h('span', { class: 'tpv', style: { background: dk ? cd : cl } }, h('i', { style: { background: dk ? pd : pl } }), h('em', { style: { background: dk ? pd : pl } })), h('b', null, name)))) }
       drawThemes()
-      const modes = h('div', { style: { display: 'flex', gap: 8, margin: '4px 0 18px' } }, ['dark', 'light', 'system'].map((m) => h('button', { class: 'btn' + ((S.settings.colorMode || 'dark') === m ? ' primary' : ''), onclick: async () => { await saveSettings({ colorMode: m }); applyTheme(S.settings); draw() } }, m[0].toUpperCase() + m.slice(1))))
+      const modes = h('div', { style: { display: 'flex', gap: 8, margin: '4px 0 18px' } }, ['dark', 'light', 'system'].map((m) => h('button', { class: 'btn' + ((S.settings.colorMode || 'dark') === m ? ' primary' : ''), onclick: async () => { await saveSettings({ colorMode: m }); applyTheme(S.settings); draw() } }, t(m === 'dark' ? "Dark" : m === 'light' ? "Light" : "System"))))
       return [page(t("Pick a look"), t("The same colour themes as the Android app. You can change this any time in Settings → Appearance."), modes, grid), nav()]
     },
     () => {

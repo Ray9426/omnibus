@@ -14,7 +14,7 @@ export async function favourites() {
   const draw = () => {
     if (!d.categories.some((c) => c.id === cat)) cat = d.categories[0].id
     const count = (id) => d.items.filter((i) => i.cats.includes(id) && (mode === 'all' || i.mode === mode)).length
-    tabs.replaceChildren(...d.categories.map((c) => h('div', { class: 'tab' + (c.id === cat ? ' on' : ''), onclick: () => ((cat = c.id), draw()) }, `${c.name} (${count(c.id)})`)))
+    tabs.replaceChildren(...d.categories.map((c) => h('div', { class: 'tab' + (c.id === cat ? ' on' : ''), onclick: () => ((cat = c.id), draw()) }, `${t(c.name)} (${count(c.id)})`)))
     const items = d.items.filter((i) => i.cats.includes(cat) && (mode === 'all' || i.mode === mode)).sort((a, b) => b.at - a.at)
     clear(grid)
     if (!items.length) return grid.replaceChildren(h('div', { class: 'empty', style: { gridColumn: '1/-1' } }, h('h3', null, t("Nothing here yet")), h('p', null, t("Tap the heart on a title’s page to add it to this category."))))
