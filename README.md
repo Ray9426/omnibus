@@ -18,7 +18,7 @@
 Omnibus 是 [Yomi](https://github.com/Project-DeepSync/Yugen) / [DeepSync](https://github.com/Project-DeepSync/Yugen) 的**中文化分支**——一个追番 / 追漫 / 追轻小说的阅读器。
 
 上游界面全英文，Omnibus 把**界面文字整层换成简体中文**，功能逻辑一行没动。
-到 v0.1.2 为止，**界面与作品数据都是中文的**——不只是按钮，作品名、简介、题材、章节名全部走中文。
+到 v0.1.3 为止，**界面与作品数据都是中文的**——不只是按钮，作品名、简介、题材、章节名全部走中文。
 
 | 平台 | 上游叫 | Omnibus 状态 |
 |---|---|---|
@@ -109,7 +109,7 @@ Omnibus 是 [Yomi](https://github.com/Project-DeepSync/Yugen) / [DeepSync](https
 
 **方式一 · 安装版（推荐）**
 
-下载 `Omnibus-W-Setup-0.1.2-x64.exe`，双击安装：
+下载 `Omnibus-W-Setup-0.1.3-x64.exe`，双击安装：
 
 1. 中文界面，选「仅为当前用户安装」（不弹 UAC）
 2. 「选定安装位置」页可点「浏览…」自选目录
@@ -119,7 +119,7 @@ Omnibus 是 [Yomi](https://github.com/Project-DeepSync/Yugen) / [DeepSync](https
 
 **方式二 · 便携版**
 
-下载 `Omnibus-W-Portable-0.1.2-x64.zip` 解压到任意目录，双击 `Omnibus-W.exe`。
+下载 `Omnibus-W-Portable-0.1.3-x64.zip` 解压到任意目录，双击 `Omnibus-W.exe`。
 
 - 目录里的 `.portable` 是便携开关：数据存**同级 `Omnibus-W-Data\`**，不碰 `%APPDATA%`
 - 整个文件夹（含数据）随便搬走；删掉整个文件夹 = 彻底卸载，系统不留痕迹

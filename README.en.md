@@ -18,7 +18,7 @@
 Omnibus is a **Simplified Chinese localisation** of [Yomi](https://github.com/Project-DeepSync/Yugen) / [DeepSync](https://github.com/Project-DeepSync/Yugen) — an anime, manga and light-novel reader with tracker sync (AniList, MyAnimeList, MangaBaka).
 
 Upstream ships an all-English UI. Omnibus replaces **every UI string** with Simplified Chinese. No application logic was changed.
-As of v0.1.2 the **data is Chinese too** — not just buttons, but titles, synopses, genres and chapter names.
+As of v0.1.3 the **data is Chinese too** — not just buttons, but titles, synopses, genres and chapter names.
 
 | Platform | Upstream name | Omnibus status |
 |---|---|---|
@@ -109,7 +109,7 @@ Download `Omnibus-A-v0.1.2-arm64.apk`, copy it to your phone and tap to install.
 
 **Option 1 · Installer (recommended)**
 
-Download `Omnibus-W-Setup-0.1.2-x64.exe` and run it:
+Download `Omnibus-W-Setup-0.1.3-x64.exe` and run it:
 
 1. Chinese UI; pick "install for me only" (no UAC prompt)
 2. On the "Select install location" page press "Browse…" to choose a folder
@@ -119,7 +119,7 @@ Data lives in `%APPDATA%\Yomi`.
 
 **Option 2 · Portable**
 
-Download `Omnibus-W-Portable-0.1.2-x64.zip`, unpack it anywhere (desktop, USB stick, D: drive), and run `Omnibus-W.exe`.
+Download `Omnibus-W-Portable-0.1.3-x64.zip`, unpack it anywhere (desktop, USB stick, D: drive), and run `Omnibus-W.exe`.
 
 - The `.portable` file next to the exe is the portable switch: data goes into **`Omnibus-W-Data\` in the same folder**, never into `%APPDATA%`
 - Move the whole folder (data included) anywhere; deleting the folder is a complete uninstall and leaves nothing behind
