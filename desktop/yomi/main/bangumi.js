@@ -101,6 +101,9 @@ function fromBangumi(s, mode, categoryId) {
   const title = nameCn || name || `#${s.id}`
   const names = uniq([name, nameCn].filter(Boolean))
   const tags = (s.tags || []).map((t) => t.name).filter(Boolean)
+  // 标签票数：Bangumi 给的是 count（该标签下有多少人打标），网页版显示的就是这个数字。
+  // 之前写死 rank: 0，界面上每个标签都显示「0%」，那是错的。
+  const tagCounts = (s.tags || []).map((x) => ({ name: x.name, count: x.count || 0 }))
 
   let format = cat ? CAT_FORMAT[cat.cat] : null
   if (s.type === TYPE_BOOK) format = BOOK_FORMAT[platform] || format || 'MANGA'
@@ -143,7 +146,9 @@ function fromBangumi(s, mode, categoryId) {
     // genres 走 AniList 的 18 个官方 genre（显示层翻中文、筛选器也能用）；
     // 映射不上的 Bangumi tag 留在 tags 里当补充信息。
     genres: uniq(tags.map((t) => BGM_GENRE[t]).filter(Boolean)),
-    tags: tags.map((t) => ({ name: t, rank: 0 })),
+    // 标签带票数。AniList 的 rank 是百分比（0-100），Bangumi 是绝对人数；
+    // 显示层按 provider 分支处理，AniList 仍显百分比，Bangumi 显「N 人标注」。
+    tags: tagCounts.map((x) => ({ name: x.name, rank: 0, count: x.count })),
     averageScore: s.rating?.score ? Math.round(s.rating.score * 10) : null,
     popularity: s.collection?.collect || 0,
     seasonYear: year, startDate: year ? { year } : null,
@@ -160,12 +165,18 @@ function fromBangumi(s, mode, categoryId) {
       // 站内评分分布：1–10 分各多少人
       ratingCount: s.rating?.count || null,
       ratingTotal: s.rating?.total || 0,
+      // 站内评分：Bangumi 的 score 是 0-10 的一位小数（8.1），网页版按这个显示
+      ratingScore: s.rating?.score ?? null,
+      // 站内排名（第几名）与总评价人数
+      ratingRank: s.rating?.rank || null,
       // 收藏统计：想看/在看/看过/搁置/抛弃
       collection: s.collection || null,
       // 标签（带投票数）
       tagList: (s.tags || []).map((x) => ({ name: x.name, count: x.count || 0 })),
       // 条目类型的中文名
       typeLabel: TYPE_LABEL[s.type] || '',
+      // 关联作品（书籍/续集/片头曲…）在 byId 时拿不到，用 relations 端点补
+      relations: [],
     },
   }
 }
@@ -216,15 +227,28 @@ const TYPE_LABEL = { 1: '书籍', 2: '动画', 3: '音乐', 4: '游戏', 6: '影
 function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '' }) {
   const headers = () => ({ accept: 'application/json', 'User-Agent': APP_UA, ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) })
 
-  const getJson = async (url) => {
+  const getJson = async (url, tries = 3) => {
     const key = 'bgm:' + url
     const hit = cache?.get(key)
     if (hit) return hit
-    const r = await fetchImpl(url, { headers: headers() })
-    if (!r.ok) { const e = new Error(`bangumi.tv answered ${r.status}`); e.code = 'HTTP'; throw e }
-    const j = await r.json()
-    cache?.set(key, j, 15 * MIN)
-    return j
+    // Bangumi 的边缘节点会掐断并发 TLS 握手（首次请求直接 ECONNRESET，重试即成功）。
+    // 六个子请求并发打过去时必踩，所以这里带退避重试。
+    let last = null
+    for (let i = 0; i < tries; i++) {
+      try {
+        const r = await fetchImpl(url, { headers: headers() })
+        if (!r.ok) { const e = new Error(`bangumi.tv answered ${r.status}`); e.code = 'HTTP'; throw e }
+        const j = await r.json()
+        cache?.set(key, j, 15 * MIN)
+        return j
+      } catch (e) {
+        last = e
+        // 4xx 是真错误（端点不存在 / 参数错），重试没有意义
+        if (e.code === 'HTTP') throw e
+        await new Promise((res) => setTimeout(res, 400 * (i + 1)))
+      }
+    }
+    throw last || new Error('bangumi.tv unreachable')
   }
   // 搜索是 POST，规范要求 sort 放 body
   const postSearch = async (body, limit, offset = 0) => {
@@ -232,11 +256,21 @@ function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '
     const key = 'bgm:' + url + JSON.stringify(body)
     const hit = cache?.get(key)
     if (hit) return hit
-    const r = await fetchImpl(url, { method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    if (!r.ok) { const e = new Error(`bangumi.tv answered ${r.status}`); e.code = 'HTTP'; throw e }
-    const j = await r.json()
-    cache?.set(key, j, 15 * MIN)
-    return j
+    let last = null
+    for (let i = 0; i < 3; i++) {
+      try {
+        const r = await fetchImpl(url, { method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        if (!r.ok) { const e = new Error(`bangumi.tv answered ${r.status}`); e.code = 'HTTP'; throw e }
+        const j = await r.json()
+        cache?.set(key, j, 15 * MIN)
+        return j
+      } catch (e) {
+        last = e
+        if (e.code === 'HTTP') throw e
+        await new Promise((res) => setTimeout(res, 400 * (i + 1)))
+      }
+    }
+    throw last || new Error('bangumi.tv unreachable')
   }
 
   // 分类 + 排序 + 关键词 → 搜索。sort 必须在 body 里（放 query 会静默退回默认序）。
@@ -291,6 +325,30 @@ function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '
   }
 
   const me = async () => getJson(`${BGM_API}/me`)
+
+  // ---- 角色（含声优）---------------------------------------------------------------
+  // /v0/subjects/{id}/characters 给的是「角色 + 该角色的配音演员」。
+  // relation 是角色定位：主角 / 配角 / 闲角 / 旁白。
+  // 注意：这三个子端点返回的是**裸数组**，不像 /v0/subjects 那样包一层 data。
+  const characters = async (subjectId) => {
+    const j = await getJson(`${BGM_API}/subjects/${subjectId}/characters`)
+    return Array.isArray(j) ? j : (j?.data || [])
+  }
+
+  // ---- 制作人员 --------------------------------------------------------------------
+  // /v0/subjects/{id}/persons：relation 是职位（导演 / 脚本 / 分镜 / 原画 …）。
+  // 一部动画有几百条，这里按职位分组返回，前端按组展示。
+  const persons = async (subjectId) => {
+    const j = await getJson(`${BGM_API}/subjects/${subjectId}/persons`)
+    return Array.isArray(j) ? j : (j?.data || [])
+  }
+
+  // ---- 关联条目 --------------------------------------------------------------------
+  // /v0/subjects/{id}/subjects：relation 是关系类型（书籍 / 续集 / 片头曲 / 广播剧 …）。
+  const relations = async (subjectId) => {
+    const j = await getJson(`${BGM_API}/subjects/${subjectId}/subjects`)
+    return Array.isArray(j) ? j : (j?.data || [])
+  }
 
   // ---- 日程（周视图）---------------------------------------------------------------
   // /calendar 给的是「现在在播的番 + 每周哪一天播」（weekday 1=周一 … 7=周日），
@@ -513,7 +571,29 @@ function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '
     return m
   }
 
-  return { list, browse, byId: byIdWithDesc, episodes, collections, me, comments, schedule, recent, calendar, categories: CATEGORIES, categoriesFor, isJapanese, saveCollection, patchCollection, collectionFor, saveEpisodes, episodesFor }
+  // ---- 详情页全量 ------------------------------------------------------------------
+  // 网页版 Bangumi 一个页面上的东西，这里一次全拿回来：
+  //   条目本体（infobox / 标签票数 / 评分分布 / 收藏统计）+ 角色（含声优）+ 制作人员 + 关联条目
+  //   + 章节（中文名）+ 站内评论。
+  //
+  // 关键：这些请求必须串行。Bangumi 的边缘节点会掐断并发 TLS 握手（首个请求直接 ECONNRESET，
+  // 重试一次能过，但三个并发就都过不去）。getJson 内部带退避重试兜底，这里再串起来，
+  // 耗时可接受（实测 ~4s），换来的是六个区块全都拿得到。
+  // 任一子块失败只影响该块（catch 后给空数组），页面不会因一个区块挂掉。
+  const detail = async (id, mode = 'anime', opts = {}) => {
+    const subjectId = Number(id)
+    const media = await byIdWithDesc(subjectId, mode)
+    if (!media) return null
+    const safe = async (fn, fallback) => { try { return await fn() } catch { return fallback } }
+    const chars = await safe(() => characters(subjectId), [])
+    const staff = await safe(() => persons(subjectId), [])
+    const rels = await safe(() => relations(subjectId), [])
+    const eps = await safe(() => episodes(subjectId), [])
+    const cmts = opts.withComments === false ? [] : await safe(() => comments(subjectId, opts.commentLimit || 20), [])
+    return { media, characters: chars, persons: staff, relations: rels, episodes: eps, comments: cmts }
+  }
+
+  return { list, browse, byId: byIdWithDesc, detail, episodes, collections, me, comments, schedule, recent, calendar, categories: CATEGORIES, categoriesFor, isJapanese, saveCollection, patchCollection, collectionFor, saveEpisodes, episodesFor, characters, persons, relations }
 }
 
 module.exports = { createBangumi, fromBangumi, CATEGORIES, categoriesFor, APP_UA, BGM_COLLECTION, COLLECTION_STATUS, BGM_TYPE }

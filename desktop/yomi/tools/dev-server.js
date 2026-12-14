@@ -18,7 +18,21 @@ const store = new Store(dataDir)
 const env = (k) => (process.env[k] ? [process.env[k]] : [])
 if (env('DEEPSYNC_LIB_ANIME').length || env('DEEPSYNC_LIB_MANGA').length || env('DEEPSYNC_LIB_NOVEL').length)
   store.patchSettings({ libraryPaths: { anime: env('DEEPSYNC_LIB_ANIME'), manga: env('DEEPSYNC_LIB_MANGA'), novel: env('DEEPSYNC_LIB_NOVEL') } })
-const api = createApi({ store, zipUrl: (f, e) => `/zip?p=${b64(f)}&e=${encodeURIComponent(e)}`, dialogs: {}, proxyUrl: proxyUrlFor('/proxy'), streamUrl: streamUrlFor('/stream') })
+// Node 的 fetch（undici）不读 HTTP_PROXY —— 走代理时要手动装 dispatcher。
+// 开发机上排查「Bangumi 连不上」时用：BGM_PROXY=http://127.0.0.1:7890 node tools/dev-server.js
+let fetchImpl = globalThis.fetch
+if (process.env.BGM_PROXY) {
+  try {
+    const { ProxyAgent, setGlobalDispatcher } = require('undici')
+    setGlobalDispatcher(new ProxyAgent(process.env.BGM_PROXY))
+    fetchImpl = (...args) => globalThis.fetch(...args)
+    console.log(`dev server: 通过代理 ${process.env.BGM_PROXY} 出网`)
+  } catch (e) {
+    console.log('dev server: 代理不可用（undici 缺失），直连', e.message)
+  }
+}
+
+const api = createApi({ store, zipUrl: (f, e) => `/zip?p=${b64(f)}&e=${encodeURIComponent(e)}`, dialogs: {}, proxyUrl: proxyUrlFor('/proxy'), streamUrl: streamUrlFor('/stream'), fetchImpl })
 process.on('exit', () => api.shutdown())
 process.on('SIGINT', () => process.exit(0))
 

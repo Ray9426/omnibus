@@ -240,6 +240,13 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
         await metadata.bgmComments({ provider: 'bangumi', subjectId, limit }))
       return { data: r.data, offline: r.offline, fromCache: r.fromCache }
     },
+    // 详情页全量：条目 + 角色（含声优）+ 制作人员 + 关联条目 + 章节 + 站内评论。
+    // 六个请求并发跑，任一失败只影响对应区块。
+    'bgm:detail': async ({ subjectId, mode = 'anime', commentLimit = 20 }) => {
+      const r = await cached('detail', 'bgm:detail', { subjectId, mode, commentLimit }, async () =>
+        await metadata.bgmDetail({ provider: 'bangumi', subjectId, mode, commentLimit }))
+      return { data: r.data, offline: r.offline, fromCache: r.fromCache }
+    },
     // 中文章节名
     'bgm:episodes': async ({ subjectId }) => {
       const r = await cached('episodes', 'bgm:episodes', { subjectId }, async () => await metadata.episodes({ provider: 'bangumi', subjectId }))

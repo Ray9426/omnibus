@@ -193,6 +193,9 @@ function createMetadata({ fetchImpl = globalThis.fetch, cache, getHideAdult = ()
     bgmSaveEpisodes: ({ provider, ...o }) => (provider === 'bangumi' ? bgm.saveEpisodes(o) : Promise.reject(new Error('not bangumi'))),
     // Bangumi 站内评论（吐槽）：网页端解析
     bgmComments: ({ provider, subjectId, limit = 20 }) => (provider === 'bangumi' ? bgm.comments(subjectId, limit) : Promise.resolve([])),
+    // Bangumi 详情页全量：条目 + 角色（含声优）+ 制作人员 + 关联条目 + 章节 + 评论
+    bgmDetail: ({ provider, subjectId, mode = 'anime', commentLimit = 20 }) =>
+      (provider === 'bangumi' ? bgm.detail(Number(subjectId), mode, { commentLimit }) : Promise.resolve(null)),
     // Bangumi 日程（周视图）与最近更新
     bgmSchedule: ({ provider, ...o }) => (provider === 'bangumi' ? bgm.schedule(o) : Promise.resolve([])),
     bgmRecent: ({ provider }) => (provider === 'bangumi' ? bgm.recent() : Promise.resolve([])),

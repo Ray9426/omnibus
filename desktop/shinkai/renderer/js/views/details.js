@@ -16,13 +16,23 @@ import { novelChaptersPage } from './novel-chapters.js'
 export { findLocal }
 
 // ---- Bangumi 专属区块 --------------------------------------------------------------
-// 用户要求「该作品里写了什么就全部弄过来」：infobox 的全部字段（导演/制作/放送…）、
-// 站内评分分布（1–10 分各多少人）、收藏统计（想看/在看/看过/搁置/抛弃）、以及站内评论。
+// 网页版 Bangumi 一个作品页上的东西，这里都拿过来：
+//   infobox（全部字段）· 站内评分分布 + 排名 · 收藏统计分布条 · 标签票数
+//   角色（含声优）· 制作人员（按职位分组）· 关联条目 · 中文章节表 · 站内评论
+const BGM_COLLECTION_LABELS = () => [
+  [t("Collected"), 'collect'], [t("Watching"), 'doing'], [t("Wishlist"), 'wish'],
+  [t("On hold"), 'on_hold'], [t("Dropped"), 'dropped'],
+]
+
 function bgmInfoBox(bgm) {
   if (!bgm?.infobox?.length) return null
+  // 别名单独一行放前面（网页版也把它排在最前），其余字段按原顺序。
+  const alias = bgm.infobox.find((i) => i.key === '别名')
+  const rest = bgm.infobox.filter((i) => i !== alias)
+  const rows = [...(alias ? [alias] : []), ...rest]
   return h('div', { class: 'card' },
     h('div', { class: 'h3', style: { marginTop: 0 } }, t("All information on Bangumi")),
-    h('dl', { class: 'kv' }, bgm.infobox.flatMap((i) => [
+    h('dl', { class: 'kv' }, rows.flatMap((i) => [
       h('dt', null, i.key),
       h('dd', null, i.values.join(' · ') || '—'),
     ])))
@@ -33,14 +43,18 @@ function bgmRatingBox(bgm, score) {
   if (!dist) return null
   const rows = []
   for (let i = 10; i >= 1; i--) {
-    const n = dist[String(i)] || 0
+    const n = dist[String(i)] || dist[i] || 0
     if (!n) continue
     rows.push([i, n])
   }
   const max = Math.max(1, ...rows.map((r) => r[1]))
   const total = rows.reduce((n, r) => n + r[1], 0)
+  // 站内分用 Bangumi 自己的 ratingScore（0-10）；拿不到时回落到 averageScore（0-100）。
+  const s = bgm?.ratingScore != null ? bgm.ratingScore : score ? score / 10 : null
   return h('div', { class: 'card' },
-    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Rating on Bangumi"), h('span', { class: 'chip' }, `★ ${score ? (score / 10).toFixed(1) : '—'}`), h('span', { class: 'chip' }, `${total.toLocaleString()} ${t("ratings")}`)),
+    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Rating on Bangumi"),
+      h('span', { class: 'chip' }, `★ ${s != null ? s.toFixed(1) : '—'}`), h('span', { class: 'chip' }, `${total.toLocaleString()} ${t("ratings")}`),
+      bgm.ratingRank ? h('span', { class: 'chip' }, `${t("Rank")} #${bgm.ratingRank}`) : null),
     h('div', { style: { display: 'grid', gap: '4px', marginTop: 10 } }, rows.map(([star, n]) => h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: '12px' } },
       h('span', { style: { width: 26, textAlign: 'right', color: 'var(--muted)' } }, `${star} ★`),
       h('div', { style: { flex: 1, height: '8px', borderRadius: '99px', background: 'var(--surface-3)', overflow: 'hidden' } },
@@ -48,17 +62,107 @@ function bgmRatingBox(bgm, score) {
       h('span', { style: { width: 58, textAlign: 'right', color: 'var(--muted)' } }, n.toLocaleString())))))
 }
 
+// 收藏统计：网页版是一条按比例分段的长条（想看/看过/在看/搁置/抛弃），下面列各状态人数。
 function bgmCollectionBox(bgm) {
   const c = bgm?.collection
   if (!c) return null
-  const items = [
-    [t("Collected"), c.collect], [t("Watching"), c.doing], [t("Wishlist"), c.wish],
-    [t("On hold"), c.on_hold], [t("Dropped"), c.dropped],
-  ].filter(([, n]) => n)
-  if (!items.length) return null
+  const items = BGM_COLLECTION_LABELS().map(([label, key]) => [label, c[key] || 0])
+  const total = items.reduce((n, [, v]) => n + v, 0)
+  if (!total) return null
+  const colors = ['rgb(var(--accent))', '#4c9be8', '#e8a33c', '#9b7fe0', '#8a9099']
   return h('div', { class: 'card' },
-    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Collection counts on Bangumi")),
-    h('div', { class: 'd-chips', style: { marginTop: 8 } }, items.map(([k, n]) => h('span', { class: 'chip' }, `${k} ${n.toLocaleString()}`))))
+    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Collection counts on Bangumi"),
+      h('span', { class: 'chip' }, `${total.toLocaleString()} ${t("in total")}`)),
+    h('div', { class: 'bgm-bar' }, items.filter(([, v]) => v).map(([, v], i) =>
+      h('i', { style: { width: (v / total) * 100 + '%', background: colors[i % colors.length] }, title: `${items[i][0]} ${v}` }))),
+    h('div', { class: 'd-chips', style: { marginTop: 10 } }, items.map(([label, v], i) =>
+      h('span', { class: 'chip' }, h('i', { class: 'dot', style: { background: colors[i % colors.length] } }), `${label} ${v.toLocaleString()}`))))
+}
+
+// 角色（含声优）：网页版每个角色一张头像 + 角色名 + 职位 + 声优。
+// 一部动画有几十个角色（实测 34），主角优先、闲角垫后，超过上限的折叠起来。
+function bgmCharactersBox(chars) {
+  if (!chars?.length) return null
+  const ORDER = { '主角': 0, '主要角色': 0, '配角': 1, '次要角色': 1, '闲角': 2, '路人': 3, '旁白': 4 }
+  const sorted = [...chars].sort((a, b) => (ORDER[a.relation] ?? 1) - (ORDER[b.relation] ?? 1))
+  const MAX = 18
+  const show = sorted.slice(0, MAX)
+  const rest = sorted.length - MAX
+  const card = (c) => h('div', { class: 'bc' },
+    h('img', { src: c.images?.medium || c.images?.large || '', alt: '', loading: 'lazy' }),
+    h('div', { class: 'n' }, c.name),
+    h('div', { class: 'r' }, c.relation || ''),
+    c.actors?.length ? h('div', { class: 'a' }, c.actors.map((a) => a.name).join(' / ')) : null)
+  const grid = h('div', { class: 'bgm-chars' }, show.map(card))
+  if (rest > 0) {
+    grid.appendChild(h('button', {
+      class: 'btn sm', style: { gridColumn: '1 / -1' },
+      onclick: (e) => { e.currentTarget.remove(); sorted.slice(MAX).forEach((c) => grid.appendChild(card(c))) },
+    }, t("Show all") + ` (+${rest})`))
+  }
+  return h('div', { class: 'card bgm-wide' },
+    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Characters"), h('span', { class: 'chip' }, `${chars.length}`)),
+    grid)
+}
+
+// 制作人员：按职位分组（导演 / 脚本 / 分镜 / 原画 …），每组一行。
+// 一部动画有几百条（实测 426），全列出来没法看：关键职位在前，每组最多 12 人，
+// 每组超过 12 人时折叠成一个「展开」的按钮。
+function bgmStaffBox(persons) {
+  if (!persons?.length) return null
+  const groups = new Map()
+  for (const p of persons) {
+    const role = p.relation || t("Other")
+    if (!groups.has(role)) groups.set(role, [])
+    groups.get(role).push(p.name)
+  }
+  // 关键职位排前面：导演/系列构成/脚本/原作/制作这些是读者最先想看的。
+  const PRIORITY = ['导演', '監督', '系列构成', '脚本', '原作', '製作', '制作', '企划', '企画', '摄影监督', '作画监督']
+  const entries = [...groups.entries()].sort((a, b) => {
+    const pa = PRIORITY.indexOf(a[0]), pb = PRIORITY.indexOf(b[0])
+    if (pa !== -1 && pb !== -1) return pa - pb
+    if (pa !== -1) return -1
+    if (pb !== -1) return 1
+    return a[0].localeCompare(b[0], 'zh')
+  })
+  const MAX = 12
+  const rows = entries.map(([role, names]) => {
+    const shown = names.slice(0, MAX).join('、')
+    const rest = names.length - MAX
+    const dd = h('dd', null, shown + (rest > 0 ? ` … +${rest}` : ''))
+    if (rest > 0) {
+      dd.appendChild(h('button', {
+        class: 'btn sm', style: { marginLeft: '8px' },
+        onclick: () => { dd.textContent = names.join('、'); dd.querySelector('button')?.remove() },
+      }, t("Show all")))
+    }
+    return [h('dt', null, role), dd]
+  })
+  return h('div', { class: 'card bgm-wide' },
+    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Staff"), h('span', { class: 'chip' }, `${persons.length}`)),
+    h('dl', { class: 'kv' }, rows))
+}
+
+// 关联条目：书籍 / 续集 / 片头曲 / 广播剧 …（网页版的「关联条目」栏）。
+function bgmRelationsBox(rels) {
+  if (!rels?.length) return null
+  return h('div', { class: 'card' },
+    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Related works")),
+    h('div', { class: 'd-chips', style: { marginTop: 8 } }, rels.map((r) => h('a', {
+      class: 'chip btn-like', href: '#', target: '_blank', rel: 'noreferrer',
+      onclick: (e) => { e.preventDefault(); window.open(`https://bgm.tv/subject/${r.id}`) },
+    }, h('b', null, r.name_cn || r.name), r.relation ? h('span', { style: { opacity: 0.65, marginLeft: 6 } }, r.relation) : null))))
+}
+
+// 章节表：Bangumi 的章节名是中文的（网页版那一栏），带放送日期与每集简介。
+function bgmEpisodesBox(eps) {
+  if (!eps?.length) return null
+  return h('div', { class: 'card bgm-wide' },
+    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Episodes on Bangumi"), h('span', { class: 'chip' }, `${eps.length}`)),
+    h('div', { class: 'bgm-eps' }, eps.map((e) => h('div', { class: 'be' },
+      h('div', { class: 'n' }, e.name_cn || e.name),
+      h('div', { class: 'm' }, `EP ${e.ep}` + (e.airdate ? ` · ${e.airdate}` : '') + (e.comment ? ` · ${e.comment} ${t("comments")}` : '')),
+      e.desc ? h('div', { class: 'd' }, e.desc.replace(/\r/g, '').split('\n')[0].slice(0, 160)) : null))))
 }
 
 function bgmCommentsBox(comments, siteUrl) {
@@ -205,12 +309,15 @@ function classic({ media, mode, entry, local, cacheKey }) {
   const recs = (media.recommendations?.nodes || []).map((n) => n.mediaRecommendation).filter(Boolean)
   const rel = media.relations?.edges || []
   const chars = media.characters?.edges || []
-  const tags = (media.tags || []).filter((t) => !t.isMediaSpoiler).slice(0, 10)
+  const isBgm = media.meta?.provider === 'bangumi'
+  const tags = (media.tags || []).filter((t) => !t.isMediaSpoiler).slice(0, isBgm ? 24 : 10)
   const genresBox = h('div', { class: 'd-chips', style: { marginTop: 16 } })
   const tagsBox = h('div', { class: 'd-chips', style: { marginTop: 10 } })
   const scoreBox = h('span', { class: 'chip' })
   const fillGenres = (list) => genresBox.replaceChildren(...(list || []).map((g) => h('span', { class: 'chip btn-like', onclick: () => go(`/search?mode=${mode}&genre=${encodeURIComponent(g)}`) }, zhGenre(g))))
-  const fillTags = (list) => tagsBox.replaceChildren(...(list || []).map((x) => h('span', { class: 'chip', style: { opacity: 0.7 } }, `${zhTag(x.name)} ${x.rank}%`)))
+  // AniList 的标签带百分比（rank），Bangumi 的标签带打标人数（count）—— 两者不能混。
+  const fillTags = (list) => tagsBox.replaceChildren(...(list || []).map((x) => h('span', { class: 'chip', style: { opacity: 0.7 } },
+    isBgm ? `${zhTag(x.name)} ${(x.count || 0).toLocaleString()} ${t("marked")}` : `${zhTag(x.name)} ${x.rank}%`)))
   fillGenres(media.genres)
   fillTags(tags)
   scoreBox.replaceChildren(icon('star', 14), (media.averageScore / 10).toFixed(1))
@@ -228,26 +335,57 @@ function classic({ media, mode, entry, local, cacheKey }) {
       more.style.display = stripHtml(t2).length > 380 ? '' : 'none'
       scoreBox.replaceChildren(icon('star', 14), media.averageScore ? (media.averageScore / 10).toFixed(1) : '')
       fillGenres(media.genres)
-      fillTags((media.tags || []).filter((x) => !x.isMediaSpoiler).slice(0, 10))
+      fillTags((media.tags || []).filter((x) => !x.isMediaSpoiler).slice(0, isBgm ? 24 : 10))
       window.dispatchEvent(new Event('ds:title'))
     } catch {}
   })
 
-  // Bangumi 专属区块：只在条目来自 Bangumi 时出现
-  const bgm = media.bgm || null
-  // 站内评论异步加载（网页端解析，稍后填充）
-  const commentsBox = h('div')
-  if (bgm && media.meta?.id) {
-    api('bgm:comments', { subjectId: media.meta.id, limit: 15 })
-      .then((r) => { const box = bgmCommentsBox(r?.data || [], media.siteUrl); if (box) commentsBox.replaceChildren(box) })
-      .catch(() => {})
+  // ---- Bangumi 专属区块：只在条目来自 Bangumi 时出现 --------------------------------
+  // 一次请求拿全：条目本体 + 角色（含声优）+ 制作人员 + 关联条目 + 章节 + 站内评论。
+  // 已有条目本体（meta:byId）先画出来，其余区块随数据到达逐块填。
+  const bgmHost = isBgm ? h('div', { class: 'd-body', style: { display: 'block' } }) : null
+  if (bgmHost) {
+    // 三个容器：infobox（整行）、评分+收藏（并排两列）、其余（整行块）
+    const infoRow = h('div', { class: 'bgm-grid' })
+    const grid = h('div', { class: 'bgm-grid' })
+    const lower = h('div', { class: 'bgm-grid' })
+    // 用已有数据画第一版；bgm:detail 到达后整体替换（replaceChildren，不会重复插卡）。
+    const paintBase = (m) => {
+      const b = m?.bgm
+      infoRow.replaceChildren(bgmInfoBox(b) || h('div'))
+      grid.replaceChildren(
+        bgmRatingBox(b, m?.averageScore),
+        bgmCollectionBox(b),
+      )
+    }
+    paintBase(media)
+    bgmHost.append(infoRow, grid, lower)
+
+    if (media.meta?.id) {
+      api('bgm:detail', { subjectId: media.meta.id, mode, commentLimit: 20 })
+        .then((r) => {
+          const d = r?.data
+          if (!d) return
+          paintBase(d.media || media)
+          // 角色（含声优）
+          const ch = bgmCharactersBox(d.characters)
+          if (ch) grid.append(ch)
+          // 制作人员
+          const st = bgmStaffBox(d.persons)
+          if (st) lower.append(st)
+          // 关联条目
+          const rl = bgmRelationsBox(d.relations)
+          if (rl) lower.append(rl)
+          // 中文章节表
+          const ep = bgmEpisodesBox(d.episodes)
+          if (ep) lower.append(ep)
+          // 站内评论
+          const cm = bgmCommentsBox(d.comments, media.siteUrl)
+          if (cm) lower.append(cm)
+        })
+        .catch(() => {})
+    }
   }
-  const bgmBlocks = bgm ? h('div', { class: 'd-body', style: { display: 'block' } },
-    bgmInfoBox(bgm),
-    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 } },
-      bgmRatingBox(bgm, media.averageScore),
-      bgmCollectionBox(bgm)),
-    commentsBox) : null
 
   return h('div', { class: 'd-page' },
     h('div', { class: 'd-hero' },
@@ -263,7 +401,7 @@ function classic({ media, mode, entry, local, cacheKey }) {
           genresBox, tagsBox),
         chars.length ? [h('div', { class: 'h3' }, t("Characters")), h('div', { class: 'chars' }, chars.map((c) => h('div', { class: 'c' }, h('img', { src: c.node.image?.large || '', alt: '', loading: 'lazy' }), h('div', null, c.node.name.userPreferred))))] : null),
       h('div', { class: 'd-side' }, infoGrid(media, mode, total), altTitles(media))),
-    bgmBlocks,
+    bgmHost,
     rel.length ? carousel(t("Related"), rel, { render: (e) => posterCard(e.node, { sub: pretty(e.relationType) }) }) : null,
     recs.length ? carousel(t("Recommended"), recs) : null,
     h('div', { style: { height: 90 } }), fab)

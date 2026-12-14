@@ -327,6 +327,7 @@ export const ZH = {
   "Episode": "集",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/ext-ui.js, R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Episode:": "第几集：",
   "Episodes": "剧集",  // views/details.js, views/shared.js
+  "Episodes on Bangumi": "Bangumi 章节表",
   "Episodes watched": "看过的剧集",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js, views/stats.js
   "Eps": "集",  // views/watch.js
   "Errors:": "错误：",
@@ -646,6 +647,7 @@ export const ZH = {
   "Opens Yomi when you sign in (hidden in the tray ": "登录时打开 Yomi（隐藏在托盘中 ",
   "Opens Yomi when you sign in (hidden in the tray when the close button hides to tray).": "登录 Windows 时启动 Yomi（关闭按钮设为隐藏到托盘时会在托盘运行）。",
   "Original": "原文",
+  "Other": "其他",
   "Other services": "其他服务",  // views/settings.js
   "Ova": "OVA",
   "P.": "P.",  // views/chapters.js
@@ -722,6 +724,7 @@ export const ZH = {
   "Quick settings (S)": "快速设置（S）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "RECENT": "",  // views/home.js
   "RELEASING": "",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js
+  "Rank": "排名",
   "Rankings and search, no sign-in needed": "排行榜与搜索，无需登录",
   "Rating on Bangumi": "Bangumi 站内评分",
   "Re-check the source": "重新检查源",  // views/chapters.js, views/details.js
@@ -741,6 +744,7 @@ export const ZH = {
   "Register an Entra app for personal accounts as a public client, redirect URI http://localhost (Mobile and desktop), permissions Files.ReadWrite.AppFolder, User.Read, offline_access.": "为个人账号注册一个 Entra 公共客户端应用，回调地址填 http://localhost（移动和桌面），权限 Files.ReadWrite.AppFolder、User.Read、offline_access。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/sync-ui.js
   "Reinstall bridge": "重装桥接",  // views/extensions.js
   "Related": "相关作品",  // views/details.js, views/watch.js
+  "Related works": "关联条目",
   "Release Date": "发布日期",  // views/chapters.js, views/novel-chapters.js
   "Release to switch · Hold the button for details": "松开切换 · 长按查看详情",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/fab.js
   "Released under the GPL-3.0 licence. Built on the open source of Project-DeepSync/Yugen.": "基于 GPL-3.0 许可发布。构建于开源项目 Project-DeepSync/Yugen 之上。",
@@ -788,6 +792,7 @@ export const ZH = {
   "Schedule": "日程",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js, views/lists.js
   "Score": "评分",  // views/shared.js
   "Score (0–10)": "评分（0–10）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
+  "Score on Bangumi": "Bangumi 站内评分",
   "Screen": "屏幕",
   "Scroll": "滚动",
   "Scroll left": "向左滚动",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js
@@ -828,6 +833,7 @@ export const ZH = {
   "Shortcuts can’t use Ctrl, Alt or ⌘": "快捷键不能使用 Ctrl、Alt 或 ⌘",  // views/settings.js
   "Show 18+": "显示 18+",
   "Show adult content": "显示成人内容",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js
+  "Show all": "展开全部",
   "Show installed source lists in Home": "在主页显示已安装源的列表",
   "Show more (": "显示更多（",  // views/extensions.js
   "Show or hide this group": "显示或隐藏此分组",  // views/chapters.js
@@ -870,6 +876,7 @@ export const ZH = {
   "Speech failed (": "语音失败（",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Speed": "速度",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Spotlight": "聚光灯",
+  "Staff": "制作人员",
   "Standard": "标准",
   "Start": "开始",  // views/details.js
   "Start Reading Ch. 1": "开始阅读第 1 章",  // views/chapters.js, views/novel-chapters.js
@@ -1046,6 +1053,7 @@ export const ZH = {
   "chapters": "章",
   "chapters and episodes": "章与集",
   "color-mix(in srgb,": "",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js
+  "comments": "条评论",
   "contrast(": "",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "could not be searched (": "",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/ext-ui.js
   "d": "天",
@@ -1075,6 +1083,7 @@ export const ZH = {
   "h ago": "小时前",
   "has no chapters or episodes for this series.": "没有该作品的章节或剧集。",  // views/shared.js
   "in a row": "连续",
+  "in total": "总计",
   "in your history": "在你的历史里",
   "is too old; version": "版本过旧，需要",  // views/extensions.js
   "items": "条",
@@ -1085,6 +1094,7 @@ export const ZH = {
   "local": "本地",
   "m": "分钟",
   "m ago": "分钟前",
+  "marked": "人标注",
   "matched automatically": "自动匹配",
   "min read •": "分钟阅读 ·",  // views/novel-chapters.js
   "mode": "模式",

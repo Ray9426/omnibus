@@ -5,6 +5,7 @@ const fs = require('fs')
 const { Readable } = require('stream')
 const { Store } = require('./store')
 const { createApi } = require('./api')
+const { createNet } = require('./net')
 const { fileResponse, zipResponse, proxyResponse, proxyUrlFor, streamResponse, streamUrlFor, mime, b64, unb64 } = require('./serve')
 
 const isWin = process.platform === 'win32'
@@ -101,8 +102,12 @@ const fromApp = (e) => !!e.senderFrame && e.senderFrame.url.startsWith('deepsync
 
 if (gotLock) app.whenReady().then(() => {
   store = new Store(app.getPath('userData'))
+  // 主进程的网络出口走 Electron 的 net.fetch（Chromium 网络栈），这样系统代理开着就自动走代理，
+  // 跟渲染层 <img> 一致；Node 的 undici fetch 完全不认系统代理，遇到被污染的 DNS 会直接超时。
+  const net = createNet(require('electron').net)
   api = createApi({
     store, safeStorage, openExternal: (u) => (/^https?:\/\//.test(u) ? shell.openExternal(u) : undefined), zipUrl, proxyUrl: proxyUrlFor('deepsync://proxy/'), streamUrl: streamUrlFor('deepsync://stream/'),
+    fetchImpl: net.fetch,
     // 内容缓存后台刷完，推给渲染层更新已显示的数据
     onFreshData: (bucket, prefix, args, value) => { if (win && !win.isDestroyed()) win.webContents.send('ds:fresh', { bucket, prefix, args, value }) },
     dialogs: {

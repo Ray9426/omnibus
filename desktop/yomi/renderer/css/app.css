@@ -182,6 +182,31 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .h3 { font-size: 18px; font-weight: 700; margin: 24px 0 12px; }
 .chars { display: grid; grid-auto-flow: column; grid-auto-columns: 100px; gap: 14px; overflow-x: auto; padding-bottom: 8px; } .chars .c img { width: 100px; height: 100px; border-radius: 50%; object-fit: cover; } .chars .c div { font-size: 12.5px; text-align: center; margin-top: 6px; color: var(--muted); }
 
+/* ---- Bangumi 详情页区块 ------------------------------------------------------------------------------- */
+/* 三列网格：左边窄（评分/收藏），右边宽（角色/章节/评论）。
+   用 grid-template-columns 让角色卡那列能占 2 格，章节表和评论不至于挤成一条。 */
+.bgm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.bgm-grid > .card { margin: 0; }
+/* 宽块（制作人员 / 章节表 / 评论）单独占满一行 */
+.bgm-wide { grid-column: 1 / -1; }
+/* 收藏分布条：按比例分段的一整条，下面列各状态人数 */
+.bgm-bar { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: var(--surface-3); margin-top: 12px; }
+.bgm-bar > i { display: block; height: 100%; min-width: 2px; }
+.bgm-bar + .d-chips .chip .dot { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-right: 6px; vertical-align: middle; }
+/* 角色卡：头像 + 角色名 + 职位 + 声优 */
+.bgm-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 16px; margin-top: 12px; }
+.bgm-chars .bc { text-align: center; }
+.bgm-chars .bc img { width: 100%; aspect-ratio: 1; border-radius: 50%; object-fit: cover; background: var(--surface-3); }
+.bgm-chars .bc .n { font-size: 13px; font-weight: 600; margin-top: 8px; line-height: 1.35; }
+.bgm-chars .bc .r { font-size: 11.5px; color: rgb(var(--accent)); margin-top: 2px; }
+.bgm-chars .bc .a { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+/* 中文章节表 */
+.bgm-eps { display: grid; gap: 10px; margin-top: 12px; max-height: 640px; overflow-y: auto; padding-right: 4px; }
+.bgm-eps .be { padding: 12px 14px; border-radius: 12px; background: var(--surface-3); }
+.bgm-eps .be .n { font-size: 13.5px; font-weight: 600; }
+.bgm-eps .be .m { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.bgm-eps .be .d { font-size: 12px; color: var(--muted); line-height: 1.55; margin-top: 6px; }
+
 /* ---- sheets / overlays ----------------------------------------------------------------------------------------- */
 #overlay { position: fixed; inset: 0; z-index: 100; pointer-events: none; } #overlay > * { pointer-events: auto; }
 .scrim { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.62); backdrop-filter: blur(3px); animation: fadein .2s; display: flex; }
