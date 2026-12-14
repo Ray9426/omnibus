@@ -18,7 +18,7 @@
 Omnibus is a **Simplified Chinese localisation** of [Yomi](https://github.com/Project-DeepSync/Yugen) / [DeepSync](https://github.com/Project-DeepSync/Yugen) — an anime, manga and light-novel reader with tracker sync (AniList, MyAnimeList, MangaBaka).
 
 Upstream ships an all-English UI. Omnibus replaces **every UI string** with Simplified Chinese. No application logic was changed.
-As of v0.1.3 the **data is Chinese too** — not just buttons, but titles, synopses, genres and chapter names.
+As of v0.1.4 the **data is Chinese too** — not just buttons, but titles, synopses, genres and chapter names.
 
 | Platform | Upstream name | Omnibus status |
 |---|---|---|
@@ -62,12 +62,17 @@ Tracking (status, progress, score) follows the active metadata source: switch to
 
 ### Full Bangumi detail pages
 
-Whatever the entry says on Bangumi, it shows up here:
+Whatever the entry says on Bangumi, it shows up here — block for block with bangumi.tv:
 
-- **The complete infobox** — Chinese title, aliases, episode count, broadcast date, director, music, studio, theme songs… (42 fields measured)
-- **Rating distribution** — how many people gave each score from 1 to 10
-- **Collection counts** — wish / doing / collected / on hold / dropped
+- **The complete infobox** — Chinese title, aliases, episode count, broadcast start/end/day, TV stations, director, series composition, scripts, storyboards, episode direction, character design, production, planning, music, OP·ED storyboards… (28 fields measured)
+- **Site rating** — how many people gave each score from 1 to 10 (bar chart), the average, the site's own rank and the total number of ratings
+- **Collection counts** — wish / doing / collected / on hold / dropped, as one proportional bar with a legend
+- **Characters with voice actors** — portrait, Chinese name, role (lead / supporting / cameo / narrator) and who voices them
+- **Staff** — grouped by job (director, series composition, scripts, key animation, animation director…), key roles first, each group expandable
+- **Related entries** — novels, tankōbon, sequels, opening and ending themes, soundtracks, drama CDs
+- **Chinese episode table** — every episode's Chinese title, air date, comment count and synopsis
 - **User comments** — author, score, status, timestamp, text
+- **Real tag counts** — how many people tagged each item (not AniList's percentages)
 
 ### Other
 
@@ -109,7 +114,7 @@ Download `Omnibus-A-v0.1.2-arm64.apk`, copy it to your phone and tap to install.
 
 **Option 1 · Installer (recommended)**
 
-Download `Omnibus-W-Setup-0.1.3-x64.exe` and run it:
+Download `Omnibus-W-Setup-0.1.4-x64.exe` and run it:
 
 1. Chinese UI; pick "install for me only" (no UAC prompt)
 2. On the "Select install location" page press "Browse…" to choose a folder
@@ -119,7 +124,7 @@ Data lives in `%APPDATA%\Yomi`.
 
 **Option 2 · Portable**
 
-Download `Omnibus-W-Portable-0.1.3-x64.zip`, unpack it anywhere (desktop, USB stick, D: drive), and run `Omnibus-W.exe`.
+Download `Omnibus-W-Portable-0.1.4-x64.zip`, unpack it anywhere (desktop, USB stick, D: drive), and run `Omnibus-W.exe`.
 
 - The `.portable` file next to the exe is the portable switch: data goes into **`Omnibus-W-Data\` in the same folder**, never into `%APPDATA%`
 - Move the whole folder (data included) anywhere; deleting the folder is a complete uninstall and leaves nothing behind
@@ -146,6 +151,7 @@ Settings → Trackers → Bangumi:
 - **The Windows build is unsigned** — SmartScreen will say "More info → Run anyway"
 - **The Android build uses a debug key** — it cannot upgrade an upstream release-signed install (uninstall first)
 - **Writing Bangumi collections needs the `write:collection` scope** — Bangumi's OAuth has not opened up the scope parameter yet; reading the collection box works, writing depends on what the account is granted
+- **Bangumi's edge nodes reset concurrent connections** — the first TLS handshake is dropped when too many requests land at once; the client now goes serial with backoff, which costs about 3–4 seconds on a detail page's first load
 - **Linux is localised but not packaged** — this machine has no WSL / Docker, so it ships from CI
 - **Existing installs still show romaji titles** — change it in Settings; fresh installs default to Chinese
 
