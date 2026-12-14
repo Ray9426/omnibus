@@ -6,17 +6,21 @@ import { t } from './i18n/index.js'
 import { h, icon, S, api, data, go, sheet, toast, saveSettings, switchEl, norm, modeOf } from './core.js'
 import { installedSources, srcLabel } from './ext-ui.js'
 import { srcId, openSourceTitle } from './srcmedia.js'
+import { zhGenre } from './i18n/zh-title.js'
 
 export const PROVIDERS = {
   anilist: { name: 'AniList', short: 'AL', desc: 'Browse and your list, signed out or in' },
   mal: { name: 'MyAnimeList', short: 'MAL', desc: 'Rankings and search, no sign-in needed' },
   mangabaka: { name: 'MangaBaka', short: 'MB', desc: 'Comics and novels catalogue' },
+  bangumi: { name: 'Bangumi', short: 'BGM', desc: '中文标题、中文简介与分类浏览' },
 }
 export const MODE_NAMES = { anime: 'Anime', manga: 'Manga', novel: 'Novel' }
 
-export const supports = (provider, mode) => provider === 'anilist' || provider === 'mal' || (provider === 'mangabaka' && mode !== 'anime')
+export const supports = (provider, mode) => provider === 'anilist' || provider === 'mal' || (provider === 'mangabaka' && mode !== 'anime') || provider === 'bangumi'
 // The tracker actually in use for [mode]: the chosen one, or AniList when the chosen one has nothing for this mode (MangaBaka has no anime).
 export const activeProvider = (mode = S.mode) => (supports(S.settings.metadata, mode) ? S.settings.metadata : 'anilist')
+// The platform's own sub-category (Bangumi: anime-tv / book-manga / …). AniList has none.
+export const activeCategory = () => (activeProvider() === 'bangumi' ? (S.settings.category || '') : '')
 export const catalogueOn = () => !!S.settings.catalogue
 export const fromTracker = () => S.settings.fromTracker !== false
 export const catalogueSource = (mode = S.mode) => S.settings.catalogueSource?.[mode] || ''
@@ -76,11 +80,11 @@ export async function homeRow(kind, mode, limit = 20) {
   const provider = activeProvider(mode)
   if (provider === 'anilist' && mode === 'anime' && kind === 'RECENT' && !f.include.length && !f.exclude.length)
     return { items: (await data('anilist:recent')).map((x) => x.media).slice(0, limit), from: provider }
-  let items = await data('meta:list', { provider, kind, mode, perPage: limit, include: f.include, exclude: f.exclude }).catch(() => [])
+  let items = await data('meta:list', { provider, kind, mode, perPage: limit, include: f.include, exclude: f.exclude, category: activeCategory() }).catch(() => [])
   if (!items.length && provider !== 'anilist') {
     items = await catalogueItems(kind, mode, limit).catch(() => [])
     if (items.length) return { items, from: 'sources' }
-    items = await data('meta:list', { provider: 'anilist', kind, mode, perPage: limit, include: f.include, exclude: f.exclude }).catch(() => [])
+    items = await data('meta:list', { provider: 'anilist', kind, mode, perPage: limit, include: f.include, exclude: f.exclude, category: '' }).catch(() => [])
     return { items, from: 'anilist' }
   }
   return { items, from: provider }
@@ -154,7 +158,8 @@ export function openFiltersSheet() {
   const draw = () => chips.replaceChildren(...GENRES.map((g) => h('button', {
     class: 'md-chip' + (inc.has(g) ? ' inc' : exc.has(g) ? ' exc' : ''), title: inc.has(g) ? 'Included (click to exclude)' : exc.has(g) ? 'Excluded (click to clear)' : 'Click to include',
     onclick: () => { inc.has(g) ? (inc.delete(g), exc.add(g)) : exc.has(g) ? exc.delete(g) : inc.add(g); draw() },
-  }, inc.has(g) ? '+ ' + g : exc.has(g) ? '− ' + g : g)))
+  // 题材筛选器：显示中文，inc/exc 集合里存英文原值（那是 AniList 的 genre_in 参数）
+  }, inc.has(g) ? '+ ' + zhGenre(g) : exc.has(g) ? '− ' + zhGenre(g) : zhGenre(g))))
   draw()
   const adult = switchRow({ lead: icon('eye', 24), title: t("Show adult content"), sub: 'Includes adult titles in Home and search', on: !S.settings.hideAdult, onChange: (v) => saveSettings({ hideAdult: !v }) })
   const body = h('div', { class: 'md-list' },

@@ -1,6 +1,7 @@
 // Pieces shared by the two details layouts (classic + YouTube-style anime page).
 import { t } from '../i18n/index.js'
 import { h, icon, norm, pretty, titleOf } from '../core.js'
+import { zhFormat, zhStatus, zhSeason, zhSource, zhTitleOf } from '../i18n/zh-title.js'
 
 export function findLocal(lib, media, mode) {
   const items = lib?.[mode] || []
@@ -32,9 +33,11 @@ export function waveBar(pct) {
 }
 
 export function infoGrid(media, mode, total) {
+  // format / status / season / source 是 AniList 的枚举值（TV_SHORT / RELEASING / WINTER / LIGHT_NOVEL），
+  // 走数据字典翻成中文；这些值同时是查询参数，但这里只用于显示，不影响查询。
   const rows = [
-    media.seasonYear && [t("Season"), `${pretty(media.season)} ${media.seasonYear}`.trim()], [t("Status"), t(pretty(media.status))], [t("Format"), t(pretty(media.format))],
-    media.source && [t("Source"), pretty(media.source)], media.averageScore && [t("Score"), `★ ${(media.averageScore / 10).toFixed(1)}`], media.popularity && [t("Popularity"), media.popularity.toLocaleString()],
+    media.seasonYear && [t("Season"), `${zhSeason(media.season)} ${media.seasonYear}`.trim()], [t("Status"), zhStatus(media.status)], [t("Format"), zhFormat(media.format)],
+    media.source && [t("Source"), zhSource(media.source)], media.averageScore && [t("Score"), `★ ${(media.averageScore / 10).toFixed(1)}`], media.popularity && [t("Popularity"), media.popularity.toLocaleString()],
     media.duration && [t("Duration"), media.duration + ' min'], media.studios?.nodes?.[0] && [t("Studio"), media.studios.nodes[0].name], [mode === 'anime' ? t("Episodes") : t("Chapters"), total || '?'],
   ].filter(Boolean)
   return h('div', { class: 'card info-grid' }, rows.map(([k, v]) => h('div', null, h('span', null, k), h('b', null, String(v)))))
@@ -42,7 +45,13 @@ export function infoGrid(media, mode, total) {
 
 export function altTitles(media) {
   const title = media.title || {}
-  const rows = [[t("Main title"), titleOf(media)], [t("Romaji"), title.romaji], [t("English"), title.english], [t("Native"), title.native], ...(media.synonyms || []).map((s) => [t("Synonym"), s])]
+  // 中文名排最前（社区中文表 / 官方 synonyms），再列官方各语言标题和其余别名。
+  const zh = zhTitleOf(media)
+  const rows = [
+    ...(zh ? [[t("Chinese"), zh]] : []),
+    [t("Main title"), titleOf(media)], [t("Romaji"), title.romaji], [t("English"), title.english], [t("Native"), title.native],
+    ...(media.synonyms || []).map((s) => [t("Synonym"), s]),
+  ]
   const seen = new Set()
   const uniq = rows.filter(([, v]) => v && !(seen.has(v) ? true : (seen.add(v), false)))
   return uniq.length > 1 ? h('div', { class: 'card' }, h('div', { class: 'h3', style: { marginTop: 0 } }, t("Alternative titles")), h('dl', { class: 'kv alt-kv' }, uniq.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]))) : null

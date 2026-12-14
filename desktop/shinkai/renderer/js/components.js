@@ -2,13 +2,14 @@ import { t } from './i18n/index.js'
 import { h, icon, S, api, go, onLeave, titleOf, coverOf, bannerOf, modeOf, unit, totalOf, pretty, menu, switchEl, segmented, saveSettings, currentPath, toast } from './core.js'
 
 import { openMedia, openPrefsSheet } from './metadata.js'
+import { zhFormat, zhGenre, zhStatus } from './i18n/zh-title.js'
 export const mediaLink = (m) => `/media/${modeOf(m)}/${m.id}`
 
 // ---- cards ------------------------------------------------------------------------------------------------------------
 export function posterCard(m, { entry, sub, onclick } = {}) {
   const total = totalOf(m)
   const pct = entry && total ? Math.min(100, (entry.progress / total) * 100) : entry?.progress ? 8 : 0
-  const meta = [pretty(m.format), m.seasonYear || m.startDate?.year].filter(Boolean).join(' · ')
+  const meta = [zhFormat(m.format), m.seasonYear || m.startDate?.year].filter(Boolean).join(' · ')
   // Same card as the Android grid: the title sits on a bottom scrim inside the cover; a line below only when the caller gives one.
   return h('div', { class: 'poster', title: meta, onclick: onclick || (() => openMedia(m)) },
     h('div', { class: 'cover' },
@@ -32,7 +33,7 @@ export function wideCard(entry) {
   const pct = total ? (entry.progress / total) * 100 : 0
   const bannerImg = se?.thumbnail || m.bannerImage
   const cover = coverOf(m)
-  const statusTxt = m.status === 'RELEASING' ? 'Releasing' : pretty(m.format)
+  const statusTxt = m.status === 'RELEASING' ? zhStatus('RELEASING') : zhFormat(m.format)
 
   const thumb = h('div', { class: `thumb cc${bannerImg ? ' has-banner' : ''}` },
     h('img', { class: 'cc-bg', src: bannerImg || cover, alt: '', loading: 'lazy', draggable: false }),
@@ -40,7 +41,7 @@ export function wideCard(entry) {
     h('div', { class: 'cc-copy' }, h('div', { class: 'cc-box' },
       h('div', { class: 'cc-label' }, `${t("Continue ·")} ${unit(mode)} ${next}`, m.averageScore ? h('span', null, `★ ${(m.averageScore / 10).toFixed(1)}`) : null),
       h('div', { class: 'cc-title' }, titleOf(m)),
-      h('div', { class: 'cc-genres' }, (m.genres || []).slice(0, 3).join(' · ')))),
+      h('div', { class: 'cc-genres' }, (m.genres || []).slice(0, 3).map(zhGenre).join(' · ')))),
     h('div', { class: 'bar' }, h('b', { style: { width: pct + '%' } })))
 
   return h('div', { class: 'wide', onclick: () => go(mediaLink(m)) }, thumb,

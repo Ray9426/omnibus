@@ -3,6 +3,7 @@
 // MetadataMatcher). Everything is turned into the same shape AniList returns, so Home, the hero, cards and the details page
 // work on a MyAnimeList or MangaBaka title exactly like on an AniList one. No Electron imports: testable with a fake fetch.
 const { similarity } = require('./anilist')
+const { createBangumi, categoriesFor } = require('./bangumi')
 
 const MAL_API = 'https://api.myanimelist.net/v2'
 const MAL_WEB = 'https://myanimelist.net'
@@ -117,7 +118,7 @@ function bestMatch(profile, candidates) {
 }
 
 // ---- provider client --------------------------------------------------------------------------------------------------------------
-function createMetadata({ fetchImpl = globalThis.fetch, cache, getHideAdult = () => true, getClientId = () => MAL_CLIENT_ID }) {
+function createMetadata({ fetchImpl = globalThis.fetch, cache, getHideAdult = () => true, getClientId = () => MAL_CLIENT_ID, getBangumiToken = () => '' }) {
   const getJson = async (url, headers = {}) => {
     const key = 'meta:' + url
     const hit = cache?.get(key)
@@ -164,10 +165,27 @@ function createMetadata({ fetchImpl = globalThis.fetch, cache, getHideAdult = ()
     return x ? fromMangaBaka(x, mode) : null
   }
 
+  // Bangumi：中文原生数据源。分类按它自己的体系走（见 bangumi.js 的 CATEGORIES）。
+  const bgm = createBangumi({ fetchImpl, cache, getToken: getBangumiToken })
+
+  const bgmList = async ({ kind, mode, limit, search, category }) => {
+    const hideAdult = getHideAdult()
+    const items = await bgm.list({ categoryId: category, kind, mode, limit: Math.min(limit, 20), search })
+    return items.filter((m) => !(hideAdult && m.isAdult))
+  }
+  const bgmById = async (id, mode) => bgm.byId(Number(id), mode)
+  const bgmBrowse = async ({ mode, limit, sort = 'rank', category, year, offset = 0 }) =>
+    bgm.browse({ categoryId: category, mode, limit: Math.min(limit, 100), sort, year, offset })
+
   return {
-    supports: (provider, mode) => provider === 'anilist' || provider === 'mal' || (provider === 'mangabaka' && mode !== 'anime'),
-    list: ({ provider, ...o }) => (provider === 'mal' ? malList(o) : provider === 'mangabaka' ? mbList(o) : Promise.resolve([])),
-    byId: ({ provider, id, mode }) => (provider === 'mal' ? malById(id, mode) : provider === 'mangabaka' ? mbById(id, mode) : Promise.resolve(null)),
+    supports: (provider, mode) => provider === 'anilist' || provider === 'mal' || (provider === 'mangabaka' && mode !== 'anime') || provider === 'bangumi',
+    list: ({ provider, ...o }) => (provider === 'mal' ? malList(o) : provider === 'mangabaka' ? mbList(o) : provider === 'bangumi' ? bgmList(o) : Promise.resolve([])),
+    byId: ({ provider, id, mode }) => (provider === 'mal' ? malById(id, mode) : provider === 'mangabaka' ? mbById(id, mode) : provider === 'bangumi' ? bgmById(id, mode) : Promise.resolve(null)),
+    browse: ({ provider, ...o }) => (provider === 'bangumi' ? bgmBrowse(o) : Promise.resolve([])),
+    categories: ({ provider, mode = 'anime' }) => (provider === 'bangumi' ? categoriesFor(mode) : []),
+    episodes: ({ provider, subjectId }) => (provider === 'bangumi' ? bgm.episodes(Number(subjectId)) : Promise.resolve([])),
+    collections: ({ provider, ...o }) => (provider === 'bangumi' ? bgm.collections(o) : Promise.resolve(null)),
+    me: ({ provider }) => (provider === 'bangumi' ? bgm.me() : Promise.resolve(null)),
   }
 }
 

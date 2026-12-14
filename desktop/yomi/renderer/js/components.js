@@ -2,6 +2,7 @@ import { t } from './i18n/index.js'
 import { h, icon, S, api, go, onLeave, titleOf, coverOf, bannerOf, modeOf, unit, totalOf, pretty, menu, switchEl, segmented, saveSettings, currentPath, toast } from './core.js'
 
 import { openMedia, openPrefsSheet } from './metadata.js'
+import { zhFormat, zhGenre, zhStatus } from './i18n/zh-title.js'
 export const mediaLink = (m) => `/media/${modeOf(m)}/${m.id}`
 
 // ---- cards ------------------------------------------------------------------------------------------------------------
@@ -15,7 +16,7 @@ export function posterCard(m, { entry, sub, onclick } = {}) {
       m.averageScore ? h('div', { class: 'score' }, icon('star', 12), (m.averageScore / 10).toFixed(1)) : null,
       entry ? h('div', { class: 'tag' }, `${entry.progress}${total ? ' / ' + total : ''}`) : m.nextAiringEpisode ? h('div', { class: 'tag' }, 'Ep ' + m.nextAiringEpisode.episode) : null),
     h('div', { class: 'name' }, titleOf(m)),
-    h('div', { class: 'sub' }, sub ?? [pretty(m.format), m.seasonYear || m.startDate?.year].filter(Boolean).join(' · ')))
+    h('div', { class: 'sub' }, sub ?? [zhFormat(m.format), m.seasonYear || m.startDate?.year].filter(Boolean).join(' · ')))
 }
 
 // "Continue" card: next episode/chapter for a tracked title. Every card uses the same layout (poster on the left, text on
@@ -30,7 +31,7 @@ export function wideCard(entry) {
   const pct = total ? (entry.progress / total) * 100 : 0
   const bannerImg = se?.thumbnail || m.bannerImage
   const cover = coverOf(m)
-  const statusTxt = m.status === 'RELEASING' ? 'Releasing' : pretty(m.format)
+  const statusTxt = m.status === 'RELEASING' ? zhStatus('RELEASING') : zhFormat(m.format)
 
   const thumb = h('div', { class: `thumb cc${bannerImg ? ' has-banner' : ''}` },
     h('img', { class: 'cc-bg', src: bannerImg || cover, alt: '', loading: 'lazy', draggable: false }),
@@ -38,7 +39,7 @@ export function wideCard(entry) {
     h('div', { class: 'cc-copy' }, h('div', { class: 'cc-box' },
       h('div', { class: 'cc-label' }, `${t("Continue ·")} ${unit(mode)} ${next}`, m.averageScore ? h('span', null, `★ ${(m.averageScore / 10).toFixed(1)}`) : null),
       h('div', { class: 'cc-title' }, titleOf(m)),
-      h('div', { class: 'cc-genres' }, (m.genres || []).slice(0, 3).join(' · ')))),
+      h('div', { class: 'cc-genres' }, (m.genres || []).slice(0, 3).map(zhGenre).join(' · ')))),
     h('div', { class: 'bar' }, h('b', { style: { width: pct + '%' } })))
 
   return h('div', { class: 'wide', onclick: () => go(mediaLink(m)) }, thumb,
@@ -151,8 +152,8 @@ export function hero(items, { style = 'spotlight', autoRotate = true, tools } = 
     title.textContent = titleOf(m)
     title.onclick = () => openMedia(m)
     meta.replaceChildren(...[
-      m.averageScore ? h('span', null, `★ ${(m.averageScore / 10).toFixed(1)}`) : null, pretty(m.format), m.seasonYear || m.startDate?.year,
-      it.entry ? `${unit(mode)} ${it.entry.progress + 1}${totalOf(m) ? ' of ' + totalOf(m) : ''}` : m.genres?.slice(0, 3).join(' · '),
+      m.averageScore ? h('span', null, `★ ${(m.averageScore / 10).toFixed(1)}`) : null, zhFormat(m.format), m.seasonYear || m.startDate?.year,
+      it.entry ? `${unit(mode)} ${it.entry.progress + 1}${totalOf(m) ? ' of ' + totalOf(m) : ''}` : m.genres?.slice(0, 3).map(zhGenre).join(' · '),
     ].filter(Boolean).flatMap((x, k) => (k ? [h('i', { class: 'sep' }, '•'), x] : [x])).map((x) => (typeof x === 'string' || typeof x === 'number' ? h('span', null, x) : x)))
     dots.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === idx))
   }

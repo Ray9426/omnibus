@@ -45,7 +45,7 @@ export function watchPage({ media, mode, entry, local, autoplay = false }) {
   function drawTitle() {
     const f = files[cur]
     epTitle.textContent = f ? `${titleOf(media)} · ${f.episode != null ? 'Episode ' + f.episode : f.name}` : 'Episode Selection Pending'
-    epSub.replaceChildren(h('span', null, titleOf(media)), ' • ', h('span', null, f?.name && f.name !== `${t("Episode")} ${f.episode}` ? f.name : 'Select an episode to begin playback'))
+    epSub.replaceChildren(h('span', null, titleOf(media)), ' • ', h('span', null, f?.name && f.name !== `Episode ${f.episode}` ? f.name : 'Select an episode to begin playback'))
   }
   const actions = h('div', { class: 'yt-actions' })
   function drawActions() {
@@ -110,7 +110,7 @@ export function watchPage({ media, mode, entry, local, autoplay = false }) {
     if (order === 'desc') rows = rows.reverse()
     list.replaceChildren(...rows.map((x) => h('div', { class: 'yt-ep' + (x.i === cur ? ' now' : '') + (x.n != null && x.n <= prog ? ' done' : ''), onclick: () => play(x.i) },
       thumb(x.n, x.i === cur),
-      h('div', { class: 'yt-ep-tx' }, h('small', null, x.n != null ? `${t("EPISODE")} ${x.n}` : 'EPISODE'), h('b', null, titleOf(media)), h('span', null, [x.name && x.name !== `${t("Episode")} ${x.n}` ? x.name : '', when(x.date)].filter(Boolean).join(' · '))),
+      h('div', { class: 'yt-ep-tx' }, h('small', null, x.n != null ? `${t("EPISODE")} ${x.n}` : 'EPISODE'), h('b', null, titleOf(media)), h('span', null, [x.name && x.name !== `Episode ${x.n}` ? x.name : '', when(x.date)].filter(Boolean).join(' · '))),
       x.n != null && x.n <= prog ? icon('check', 20) : null)))
     list.querySelector('.now')?.scrollIntoView({ block: 'nearest' })
   }

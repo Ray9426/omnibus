@@ -2,13 +2,13 @@ import { t } from '../i18n/index.js'
 import { h, icon, S, data, go, errorBox, segmented, clear, setMode } from '../core.js'
 import { carousel, posterCard } from '../components.js'
 import { homeRow, activeProvider, catalogueOn, providerLabel, PROVIDERS } from '../metadata.js'
+import { zhGenre, zhFormat, zhStatus } from '../i18n/zh-title.js'
 
 const MODES = [['anime', 'Anime'], ['manga', 'Manga'], ['novel', 'Novels']].map(([v, l]) => [v, t(l)])
 const GENRES = ['Action', 'Adventure', 'Comedy', 'Drama', 'Ecchi', 'Fantasy', 'Horror', 'Mahou Shoujo', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller']
 const FORMATS = { anime: ['TV', 'TV_SHORT', 'MOVIE', 'OVA', 'ONA', 'SPECIAL'], manga: ['MANGA', 'ONE_SHOT'], novel: [] }
 const SORTS = [['TRENDING_DESC', 'Trending'], ['POPULARITY_DESC', 'Popularity'], ['SCORE_DESC', 'Score'], ['START_DATE_DESC', 'Newest'], ['SEARCH_MATCH', 'Best match']].map(([v, l]) => [v, t(l)])
 const STATUSES = [['RELEASING', 'Releasing'], ['FINISHED', 'Finished'], ['NOT_YET_RELEASED', 'Upcoming'], ['HIATUS', 'Hiatus']].map(([v, l]) => [v, t(l)])
-const label = (s) => s.replace(/_/g, ' ').replace(/\b(\w)(\w*)/g, (_, a, b) => a + b.toLowerCase())
 
 export async function discover({ params }) {
   const mode = params.mode
@@ -48,8 +48,9 @@ export async function search({ query }) {
   const q = h('input', { class: 'input', placeholder: t("Search titles…"), value: f.q, autofocus: true })
   let debounceTimer
   q.oninput = () => (clearTimeout(debounceTimer), (debounceTimer = setTimeout(() => ((f.q = q.value.trim()), f.q && (f.sort = 'SEARCH_MATCH'), run(true)), 350)))
-  const filters = h('div', { class: 'filters' }, q, sel('genre', GENRES.map((g) => [g, g]), t("Any genre")),
-    FORMATS[f.mode].length ? sel('format', FORMATS[f.mode].map((x) => [x, t(label(x))]), t("Any format")) : h('div'), sel('status', STATUSES, t("Any status")), sel('sort', SORTS, t("Sort")))
+  // 筛选下拉：value 保持 AniList 的英文原值（查询参数），label 显示中文。
+  const filters = h('div', { class: 'filters' }, q, sel('genre', GENRES.map((g) => [g, zhGenre(g)]), t("Any genre")),
+    FORMATS[f.mode].length ? sel('format', FORMATS[f.mode].map((x) => [x, zhFormat(x)]), t("Any format")) : h('div'), sel('status', STATUSES.map(([v]) => [v, zhStatus(v)]), t("Any status")), sel('sort', SORTS, t("Sort")))
   async function run(reset) {
     if (reset) { pageNo = 1; clear(grid); history.replaceState(null, '', '#/search?' + new URLSearchParams(Object.entries(f).filter(([, v]) => v))) }
     state.textContent = t("Loading…")

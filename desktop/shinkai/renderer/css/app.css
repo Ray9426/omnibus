@@ -203,6 +203,12 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .opt-list { display: grid; gap: 8px; } .opt { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); cursor: pointer; font-weight: 600; border: 1px solid transparent; } .opt.on { border-color: rgb(var(--accent) / .7); background: rgb(var(--accent) / .12); color: rgb(var(--accent)); }
 .menu { position: fixed; z-index: 120; min-width: 230px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; padding: 6px; box-shadow: 0 18px 50px rgb(0 0 0 / calc(0.73 * var(--sk))); animation: fadein .15s; }
 .menu .mi { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 9px; cursor: pointer; font-size: 14px; justify-content: space-between; } .menu .mi:hover { background: var(--surface-3); } .menu .mi .l { display: flex; gap: 10px; align-items: center; }
+/* 双列菜单：左列一个平台、右列另一个平台 */
+.menu2 { display: flex; gap: 4px; padding: 6px; min-width: 0; }
+.menu2 .mcol { display: flex; flex-direction: column; gap: 2px; min-width: 168px; }
+.menu2 .mcol + .mcol { border-left: 1px solid var(--line); padding-left: 4px; margin-left: 2px; }
+.menu2 .mhead { font-size: 11px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); padding: 6px 12px 4px; }
+.menu2 .msep { height: 1px; background: var(--line); margin: 4px 8px; }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--surface-3); border: 1px solid var(--line); padding: 11px 18px; border-radius: 12px; z-index: 300; box-shadow: 0 10px 40px rgb(0 0 0 / calc(0.67 * var(--sk))); animation: rise .25s; max-width: 80vw; }
 .toast.err { border-color: rgb(var(--danger) / .5); }
 

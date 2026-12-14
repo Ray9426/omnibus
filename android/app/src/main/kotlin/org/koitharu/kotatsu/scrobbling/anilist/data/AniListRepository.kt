@@ -131,6 +131,7 @@ class AniListRepository @Inject constructor(
 	@ScrobblerType(ScrobblerService.ANILIST) private val okHttp: OkHttpClient,
 	@ScrobblerType(ScrobblerService.ANILIST) private val storage: ScrobblerStorage,
 	private val db: MangaDatabase,
+	private val chineseTitles: AniListChineseTitles,
 ) : ScrobblerRepository {
 
 	private val clientId = context.getString(R.string.anilist_clientId)
@@ -264,6 +265,23 @@ class AniListRepository @Inject constructor(
 		json.optJSONArray("genres")?.let { for (i in 0 until it.length()) out += it.optString(i) }
 		json.optJSONArray("tags")?.let { for (i in 0 until it.length()) it.optJSONObject(i)?.getStringOrNull("name")?.let(out::add) }
 		return out.filter { it.isNotBlank() }
+	}
+
+	/**
+	 * 中文标题：社区对照表 → 官方 synonyms → CN 作品的 native。都没有就返回 null（用官方标题）。
+	 */
+	private suspend fun chineseTitleOf(mediaId: Long, json: JSONObject): String? {
+		chineseTitles.lookup(mediaId)?.let { return it }
+		val synonyms = json.optJSONArray("synonyms")?.let { arr ->
+			(0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+		}.orEmpty()
+		chineseTitles.fromSynonyms(synonyms)?.let { return it }
+		val origin = json.optString("countryOfOrigin")
+		if (origin == "CN") {
+			val native = json.optJSONObject("title")?.optString("native").orEmpty()
+			if (native.isNotBlank()) return chineseTitles.fromSynonyms(listOf(native))
+		}
+		return null
 	}
 
 	private fun namesOf(json: JSONObject): List<String> {
@@ -754,15 +772,17 @@ class AniListRepository @Inject constructor(
 		)
 	}
 
-	private fun metadataOf(json: JSONObject): MetadataTitle {
+	private suspend fun metadataOf(json: JSONObject): MetadataTitle {
 		val genres = json.optJSONArray("genres")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty()
 		val tags = json.optJSONArray("tags")?.let { arr ->
 			(0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.getStringOrNull("name") }
 		}.orEmpty()
 		val cover = json.optJSONObject("coverImage")
+		val mediaId = json.getLong("id")
+		val officialTitle = json.getJSONObject("title").getString("userPreferred")
 		return MetadataTitle(
-			id = json.getLong("id"),
-			title = json.getJSONObject("title").getString("userPreferred"),
+			id = mediaId,
+			title = chineseTitleOf(mediaId, json) ?: officialTitle,
 			names = namesOf(json),
 			coverUrl = cover?.getStringOrNull("extraLarge") ?: cover?.getStringOrNull("large"),
 			bannerUrl = json.getStringOrNull("bannerImage"),

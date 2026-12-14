@@ -10,6 +10,7 @@ import { isSrcId, buildSourceMedia, findOnTracker } from '../srcmedia.js'
 import { isMetaId, buildMetaMedia } from '../metadata.js'
 import { favMenu, isFav } from '../library-data.js'
 import { chaptersPage } from './chapters.js'
+import { zhGenre, zhTag, zhDescription } from '../i18n/zh-title.js'
 import { novelChaptersPage } from './novel-chapters.js'
 
 export { findLocal }
@@ -133,7 +134,9 @@ function classic({ media, mode, entry, local }) {
   const chips = [pretty(media.status) && h('span', { class: 'chip acc' }, t(pretty(media.status))), pretty(media.format) && h('span', { class: 'chip' }, t(pretty(media.format))), media.seasonYear && h('span', { class: 'chip' }, `${pretty(media.season)} ${media.seasonYear}`.trim()),
     media.nextAiringEpisode && h('span', { class: 'chip' }, `Ep ${media.nextAiringEpisode.episode} in ${countdown(media.nextAiringEpisode.airingAt - Date.now() / 1000)}`)].filter(Boolean)
   const byline = [media.studios?.nodes?.[0]?.name, media.title.native].filter(Boolean).join(' · ')
-  const desc = h('div', { class: 'desc clamp' }, stripHtml(media.description) || 'No description.')
+  // Bangumi 的日文原文简介在中文界面下不显示（比空正文更糟）—— 过滤后回落占位文案。
+  const descText = zhDescription(media.description)
+  const desc = h('div', { class: 'desc clamp' }, stripHtml(descText) || 'No description.')
   const more = h('button', { class: 'btn sm', style: { marginTop: 10 }, onclick: () => { desc.classList.toggle('clamp'); more.textContent = desc.classList.contains('clamp') ? 'Read more' : 'Show less' } }, t("Read more"))
   const recs = (media.recommendations?.nodes || []).map((n) => n.mediaRecommendation).filter(Boolean)
   const rel = media.relations?.edges || []
@@ -150,9 +153,9 @@ function classic({ media, mode, entry, local }) {
           h('div', { class: 'd-chips' }, ...chips, sourceChip(session, media)), hero))),
     h('div', { class: 'd-body' },
       h('div', null, progCard,
-        h('div', { class: 'card', style: { marginTop: 14 } }, h('div', { class: 'desc-head' }, h('div', { class: 'h3', style: { margin: 0 } }, t("Description")), media.averageScore ? h('span', { class: 'chip' }, icon('star', 14), (media.averageScore / 10).toFixed(1)) : null), desc, stripHtml(media.description).length > 380 ? more : null,
-          h('div', { class: 'd-chips', style: { marginTop: 16 } }, (media.genres || []).map((g) => h('span', { class: 'chip btn-like', onclick: () => go(`/search?mode=${mode}&genre=${encodeURIComponent(g)}`) }, g))),
-          tags.length ? h('div', { class: 'd-chips', style: { marginTop: 10 } }, tags.map((t) => h('span', { class: 'chip', style: { opacity: 0.7 } }, `${t.name} ${t.rank}%`))) : null),
+        h('div', { class: 'card', style: { marginTop: 14 } }, h('div', { class: 'desc-head' }, h('div', { class: 'h3', style: { margin: 0 } }, t("Description")), media.averageScore ? h('span', { class: 'chip' }, icon('star', 14), (media.averageScore / 10).toFixed(1)) : null), desc, stripHtml(descText).length > 380 ? more : null,
+          h('div', { class: 'd-chips', style: { marginTop: 16 } }, (media.genres || []).map((g) => h('span', { class: 'chip btn-like', onclick: () => go(`/search?mode=${mode}&genre=${encodeURIComponent(g)}`) }, zhGenre(g)))),
+          tags.length ? h('div', { class: 'd-chips', style: { marginTop: 10 } }, tags.map((t) => h('span', { class: 'chip', style: { opacity: 0.7 } }, `${zhTag(t.name)} ${t.rank}%`))) : null),
         chars.length ? [h('div', { class: 'h3' }, t("Characters")), h('div', { class: 'chars' }, chars.map((c) => h('div', { class: 'c' }, h('img', { src: c.node.image?.large || '', alt: '', loading: 'lazy' }), h('div', null, c.node.name.userPreferred))))] : null),
       h('div', { class: 'd-side' }, infoGrid(media, mode, total), altTitles(media))),
     rel.length ? carousel(t("Related"), rel, { render: (e) => posterCard(e.node, { sub: pretty(e.relationType) }) }) : null,

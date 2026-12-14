@@ -88,7 +88,7 @@ const panes = {
       row(t("Auto-rotate banner"), t("Advance to the next title every 8 seconds"), switchEl(S.settings.autoRotate, (v) => saveSettings({ autoRotate: v }))),
       row(t("Metadata source"), `${t("Which tracker drives Home, search and titles opened from a source. Now:")} ${catalogueOn() ? 'Source catalogue' : PROVIDERS[activeProvider()].name}, covers and info from ${fromTracker() ? 'the tracker' : 'the source'}${t(". Same as the floating preferences button.")}`, h('button', { class: 'btn', onclick: () => openMetadataSheet() }, icon('sliders', 18), t("Configure"))),
       row(t("Floating buttons"), t("The preferences and mode buttons in the corner of every page. Tap the mode button to continue, drag it to switch mode, hold it for the last title’s details. Needs a restart of the page."), switchEl(S.settings.floatingButtons !== false, async (v) => { await saveSettings({ floatingButtons: v }); mountFab() })),
-      row(t("Title language"), t("How titles are displayed everywhere"), sel(S.settings.titleLanguage, [['romaji', 'Romaji'], ['english', 'English'], ['native', 'Native']], (v) => saveSettings({ titleLanguage: v }))),
+      row(t("Title language"), t("How titles are displayed everywhere"), sel(S.settings.titleLanguage, [['chinese', 'Chinese'], ['romaji', 'Romaji'], ['english', 'English'], ['native', 'Native']], (v) => saveSettings({ titleLanguage: v }))),
       row(t("Custom title bar"), t("Draw window buttons inside the app. Leave off to use your window manager’s title bar (Hyprland, KDE, GNOME…). Needs a restart."), switchEl(S.settings.customTitlebar, (v) => { saveSettings({ customTitlebar: v }); toast(t("Restart Shinkai to apply")) })),
     ]
   },
@@ -117,7 +117,34 @@ const panes = {
           } }, t("Connect"))))))
     }
     draw()
-    return [h('h3', { class: 'h3', style: { marginTop: 0 } }, t("AniList")), box, h('h3', { class: 'h3' }, t("Other services")),
+
+    // Bangumi：中文元数据源。OAuth 必须走浏览器（官方没有 password grant，网页登录有验证码），
+    // 所以流程是：填 App ID / App Secret → 点连接 → 浏览器里点「授权」→ 本地回调自动收 token。
+    const bgmBox = h('div')
+    const drawBgm = () => {
+      bgmBox.replaceChildren()
+      const b = S.settings.trackers.bangumi || {}
+      if (b.user) {
+        bgmBox.append(row(b.user.name, t("Connected to Bangumi. Your collection box is readable."), h('button', { class: 'btn danger', onclick: async () => { await api('bgm:logout'); window.dispatchEvent(new Event('ds:user')); drawBgm() } }, t("Sign out"))))
+        return
+      }
+      const cid = h('input', { class: 'input', placeholder: t("Bangumi App ID"), value: b.clientId || '' })
+      const sec = h('input', { class: 'input', placeholder: t("Bangumi App Secret"), type: 'password' })
+      bgmBox.append(h('div', { class: 'card' },
+        h('p', { class: 'note' }, t("1. Create an app at "), h('a', { href: '#', onclick: (e) => (e.preventDefault(), window.open('https://bgm.tv/dev/app/create')) }, t("bgm.tv/dev/app/create")), t(" with the callback URL "), h('code', null, 'http://127.0.0.1:0/callback'), t(". Enter the App ID and App Secret it shows."), h('br'), t("2. Click Connect — a browser window opens. Approve the request; the app picks the token up automatically.")),
+        h('div', { style: { display: 'grid', gap: 10, marginTop: 14 } }, cid, sec,
+          h('div', null, h('button', { class: 'btn primary', onclick: async () => {
+            try {
+              const r = await api('bgm:login', { clientId: cid.value.trim(), clientSecret: sec.value.trim() })
+              window.dispatchEvent(new Event('ds:user')); toast('Connected as ' + (r.user?.name || 'Bangumi')); drawBgm()
+            } catch (e) { toast(e.message, true) }
+          } }, icon('external', 16), t("Connect with Bangumi"))))))
+    }
+    drawBgm()
+
+    return [h('h3', { class: 'h3', style: { marginTop: 0 } }, t("AniList")), box,
+      h('h3', { class: 'h3' }, t("Bangumi")), bgmBox,
+      h('h3', { class: 'h3' }, t("Other services")),
       ...['MyAnimeList', 'MangaBaka'].map((n) => row(n, t("Available in the Android app. Not implemented in the desktop version yet."), h('span', { class: 'chip' }, t("Soon"))))]
   },
   reader() {

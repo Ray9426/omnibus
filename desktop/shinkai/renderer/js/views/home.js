@@ -1,8 +1,10 @@
 import { t } from '../i18n/index.js'
-import { h, icon, S, api, data, go, errorBox, verb, unit, coverOf, menu, setMode, MODES } from '../core.js'
+import { h, icon, S, api, data, go, errorBox, verb, unit, coverOf, menu, menu2, setMode, MODES, saveSettings } from '../core.js'
 import { surprise } from './suggestions.js'
 import { hero, wideCard, carousel, scroller, posterCard } from '../components.js'
 import { homeRow, providerLabel, MODE_NAMES } from '../metadata.js'
+import { zhGenre } from '../i18n/zh-title.js'
+import { ANILIST_CATEGORIES, BANGUMI_CATEGORIES } from '../categories.js'
 
 export const CAROUSELS = [
   ['banner', 'Banner', 'Hero slideshow at the top of Home'],
@@ -28,7 +30,34 @@ export async function home(ctx) {
   const refresh = () => window.dispatchEvent(new Event('ds:refresh'))
 
   const MODE_ICON = { anime: 'playCircle', manga: 'manga', novel: 'novel' }
-  const modePill = h('button', { class: 'mode-pill', title: t("Switch mode"), onclick: () => menu(modePill, MODES.map((m) => ({ icon: MODE_ICON[m], label: MODE_NAMES[m], right: m === S.mode ? icon('check', 18) : undefined, run: () => m !== S.mode && setMode(m) }))) },
+  // 下拉改双列：左列 Bangumi、右列 AniList。选哪一列的哪一项，就切到那个平台的对应分类。
+  // 两个平台的分类各按自身内容划分（categories.js）：Bangumi 有 TV/OVA/剧场版/WEB、漫画/小说/轻小说/画集、
+  // 电影/电视剧/综艺，AniList 官方只有 ANIME/MANGA/NOVEL 三种。
+  const activeProvider = () => (S.settings.metadata === 'bangumi' ? 'bangumi' : 'anilist')
+  const activeCategory = () => (activeProvider() === 'bangumi' ? S.settings.category : '')
+  const pickCategory = async (provider, cat) => {
+    await saveSettings({ metadata: provider, category: provider === 'bangumi' ? cat.id : '', mode: cat.mode })
+    if (cat.mode !== S.mode) await setMode(cat.mode)
+    window.dispatchEvent(new Event('ds:refresh'))
+  }
+  const modePill = h('button', { class: 'mode-pill', title: t("Switch mode"), onclick: () => menu2(modePill, [
+    {
+      head: 'Bangumi',
+      items: BANGUMI_CATEGORIES.map((c) => ({
+        icon: c.icon, label: c.label,
+        right: activeProvider() === 'bangumi' && activeCategory() === c.id ? icon('check', 18) : undefined,
+        run: () => pickCategory('bangumi', c),
+      })),
+    },
+    {
+      head: 'AniList',
+      items: ANILIST_CATEGORIES.map((c) => ({
+        icon: c.icon, label: t(c.label),
+        right: activeProvider() === 'anilist' && (activeCategory() === '' || activeCategory() === c.id) && S.mode === c.mode ? icon('check', 18) : undefined,
+        run: () => pickCategory('anilist', c),
+      })),
+    },
+  ]) },
     icon(MODE_ICON[mode], 18), t(MODE_NAMES[mode]), icon('chevD', 16))
   const tools = [
     modePill,
@@ -44,7 +73,10 @@ export async function home(ctx) {
   }
 
   // Rows come from the chosen metadata source (AniList / MyAnimeList / MangaBaka) or the source catalogue, see metadata.js
-  const trendingRow = homeRow(t("TRENDING"), mode, 24)
+  // kind 是数据标识符（'TRENDING' / 'RECENT' / 'POPULAR'），绝不能过 t() —— 翻译后 api.js 的
+  // kind→sort 映射和 metadata.js 的 RECENT 特例全部失配，三行会退化成同一个 TRENDING 查询。
+  // 要显示的行标题在 carousel() 里单独翻（见下），这里只传英文 kind。
+  const trendingRow = homeRow('TRENDING', mode, 24)
   const trendingP = trendingRow.then((r) => r.items)
   const listP = data('anilist:list', { mode }).then((r) => r || [])
   const needsLogin = !S.user && !S.settings.demo
@@ -70,7 +102,8 @@ export async function home(ctx) {
         h('div', { style: { display: 'flex', gap: 8 } }, h('button', { class: 'btn primary', onclick: () => go('/settings/trackers') }, t("Sign in")), h('button', { class: 'btn', onclick: () => go('/settings/library') }, t("Add library"))))))
   })
 
-  if (on('genres')) genreBox.append(h('div', { class: 'chips-row' }, GENRES.map((g) => h('a', { onclick: () => go(`/search?mode=${mode}&genre=${encodeURIComponent(g)}`) }, g))))
+  // genre 快捷入口：显示中文，URL 参数仍是英文原值（AniList 的 genre_in 只认英文）
+  if (on('genres')) genreBox.append(h('div', { class: 'chips-row' }, GENRES.map((g) => h('a', { onclick: () => go(`/search?mode=${mode}&genre=${encodeURIComponent(g)}`) }, zhGenre(g)))))
 
   // 2) rows
   const addRow = (key, node) => slot[key].replaceChildren(node)
@@ -84,14 +117,14 @@ export async function home(ctx) {
     if (items.length) addRow('local', carousel(t("Local library"), items, { more: () => go('/library'), render: (x) => h('div', { class: 'poster', onclick: () => go('/library?tab=' + mode) }, h('div', { class: 'cover', style: { display: 'grid', placeItems: 'center', padding: 12, textAlign: 'center', fontWeight: 700 } }, x.title), h('div', { class: 'name' }, x.title), h('div', { class: 'sub' }, `${x.files.length} file${x.files.length === 1 ? '' : 's'}`)) }))
   }).catch(() => {})
   if (on('recent')) safe(slot.recent, async () => {
-    const { items } = await homeRow(t("RECENT"), mode, 20)
+    const { items } = await homeRow('RECENT', mode, 20)
     if (items.length) addRow('recent', carousel(t("Recently released"), items, { more: () => go('/updates') }))
   })
   trendingP.then((trending) => {
     const skip = on('banner') ? 8 : 0
     if (on('trending') && trending.length > skip) addRow('trending', carousel(t("Trending"), trending.slice(skip), { more: () => go(`/discover/${mode}`) }))
   }).catch(() => {})
-  if (on('popular')) homeRow(t("POPULAR"), mode, 20).then((r) => r.items.length && addRow('popular', carousel(t("Popular"), r.items, { more: () => go(`/search?mode=${mode}${t("&sort=POPULARITY_DESC")}`) }))).catch(() => {})
+  if (on('popular')) homeRow('POPULAR', mode, 20).then((r) => r.items.length && addRow('popular', carousel(t("Popular"), r.items, { more: () => go(`/search?mode=${mode}&sort=POPULARITY_DESC`) }))).catch(() => {})
 
   return page
 }

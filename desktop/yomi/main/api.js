@@ -6,6 +6,7 @@ const path = require('path')
 const { spawn } = require('child_process')
 const { createClient, modeFilter } = require('./anilist')
 const metadataLib = require('./metadata')
+const bgmAuth = require('./bangumi-auth')
 const demo = require('./demo')
 const scanner = require('./scanner')
 const epub = require('./epub')
@@ -16,7 +17,7 @@ const cloudSync = require('./sync')
 
 function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl, openExternal, safeStorage, autoSync = true, syncFetch }) {
   const al = createClient({ getToken: () => store.settings.trackers.anilist.token, cache: store.cache, fetchImpl })
-  const metadata = metadataLib.createMetadata({ fetchImpl, cache: store.cache, getHideAdult: () => store.settings.hideAdult, getClientId: () => store.settings.trackers.mal?.clientId })
+  const metadata = metadataLib.createMetadata({ fetchImpl, cache: store.cache, getHideAdult: () => store.settings.hideAdult, getClientId: () => store.settings.trackers.mal?.clientId, getBangumiToken: () => store.settings.trackers.bangumi?.token || '' })
   const sources = { mangadex: mangadex.create({ fetchImpl, getHideAdult: () => store.settings.hideAdult }) }
   const ext = extensionsManager.create({ dir: store.dir, store, fetchImpl, proxyUrl })
   const cloud = cloudSync.create({ store, fetchImpl: syncFetch, openExternal, safeStorage, autoStart: autoSync })
@@ -57,20 +58,20 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       live(() => al.browse({ ...modeFilter(mode), ...adult(), ...o }), () => demo.browse({ ...modeFilter(mode), ...o })),
     // ---- metadata providers (AniList / MyAnimeList / MangaBaka), the same calls the mobile app makes ---------------------------
     'meta:supports': ({ provider, mode }) => metadata.supports(provider, mode),
-    'meta:list': async ({ provider = 'anilist', kind = 'TRENDING', mode = 'anime', perPage = 20, include = [], exclude = [] }) => {
+    'meta:list': async ({ provider = 'anilist', kind = 'TRENDING', mode = 'anime', perPage = 20, include = [], exclude = [], category }) => {
       if (provider === 'anilist') {
         const sort = kind === 'POPULAR' ? 'POPULARITY_DESC' : kind === 'RECENT' ? 'START_DATE_DESC' : 'TRENDING_DESC'
         const f = { ...modeFilter(mode), ...adult(), sort, perPage, genre_in: include, genre_not_in: exclude, ...(kind === 'RECENT' ? { status: 'RELEASING' } : {}) }
         return live(async () => (await al.browse(f)).items, () => demo.browse({ ...modeFilter(mode), sort, perPage }).items)
       }
       const has = (m, g) => m.genres.some((x) => x.toLowerCase() === g.toLowerCase())
-      const items = (await metadata.list({ provider, kind, mode, limit: perPage * (include.length || exclude.length ? 3 : 1) }))
+      const items = (await metadata.list({ provider, kind, mode, limit: perPage * (include.length || exclude.length ? 3 : 1), category }))
         .filter((m) => include.every((g) => has(m, g)) && !exclude.some((g) => has(m, g))).slice(0, perPage)
       return { data: items, offline: false }
     },
-    'meta:search': async ({ provider = 'anilist', query, mode = 'anime', perPage = 24 }) => {
+    'meta:search': async ({ provider = 'anilist', query, mode = 'anime', perPage = 24, category }) => {
       if (provider === 'anilist') return live(async () => (await al.browse({ ...modeFilter(mode), ...adult(), search: query, sort: 'SEARCH_MATCH', perPage })).items, () => [])
-      return { data: await metadata.list({ provider, mode, limit: perPage, search: query, kind: 'POPULAR' }), offline: false }
+      return { data: await metadata.list({ provider, mode, limit: perPage, search: query, kind: 'POPULAR', category }), offline: false }
     },
     'meta:byId': async ({ provider, id, mode }) => (provider === 'anilist' ? al.details(Number(id)) : metadata.byId({ provider, id, mode })),
     // The tracker's entry for a title (opened from a source or a MAL / MangaBaka list): search by each name, rank by name + kind, null when unsure.
@@ -85,6 +86,44 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
         if (pool.size >= 3 && metadataLib.bestMatch(profile, [...pool.values()])) break
       }
       return metadataLib.bestMatch(profile, [...pool.values()])
+    },
+    // ---- Bangumi ----
+    // 分类列表（双列下拉的左列用）：Bangumi 自己的分类体系。
+    'bgm:categories': ({ mode }) => ({ data: metadata.categories({ provider: 'bangumi', mode }) }),
+    // 分类浏览：/v0/subjects 端点，一页能拿 100 条（搜索端点上限只有 20）。
+    'bgm:browse': async ({ mode = 'anime', category, limit = 50, sort = 'rank', year, offset = 0 }) => {
+      const data = await metadata.browse({ provider: 'bangumi', mode, category, limit, sort, year, offset })
+      return { data, offline: false }
+    },
+    // 中文章节名
+    'bgm:episodes': async ({ subjectId }) => ({ data: await metadata.episodes({ provider: 'bangumi', subjectId }) }),
+    // 收藏盒：公开收藏不需 token，带 token 可见私有收藏
+    'bgm:collections': async ({ username = '-', subjectType, collectionType, limit = 50, offset = 0 }) => {
+      const j = await metadata.collections({ provider: 'bangumi', username, subjectType, collectionType, limit, offset })
+      return { data: j?.data || [], total: j?.total || 0 }
+    },
+    // Bangumi OAuth 登录：本地起回调服务 → 打开系统浏览器 → 用户点「授权」→ 换 token。
+    'bgm:login': async ({ clientId, clientSecret } = {}) => {
+      const t = S().trackers.bangumi || {}
+      const cid = (clientId ?? t.clientId ?? '').trim()
+      const secret = (clientSecret ?? t.clientSecret ?? '').trim()
+      if (!cid) throw new Error('缺少 Bangumi App ID')
+      if (!secret) throw new Error('缺少 Bangumi App Secret')
+      const tok = await bgmAuth.login({ clientId: cid, clientSecret: secret, openExternal, fetchImpl })
+      store.patchSettings({ trackers: { bangumi: { clientId: cid, clientSecret: secret, token: tok.access_token, refreshToken: tok.refresh_token || '', expiresAt: Date.now() + (tok.expires_in || 604800) * 1000, user: null } } })
+      store.cache.clear()
+      const u = await metadata.me({ provider: 'bangumi' }).catch(() => null)
+      if (u) store.patchSettings({ trackers: { bangumi: { user: { id: u.id, name: u.nickname || u.username, avatar: u.avatar?.large || u.avatar?.medium || '' } } } })
+      return { user: (S().trackers.bangumi || {}).user }
+    },
+    'bgm:logout': async () => {
+      store.patchSettings({ trackers: { bangumi: { token: '', refreshToken: '', expiresAt: 0, user: null } } })
+      store.cache.clear()
+      return true
+    },
+    'bgm:me': async () => {
+      const u = await metadata.me({ provider: 'bangumi' })
+      return { user: u ? { id: u.id, name: u.nickname || u.username, avatar: u.avatar?.large || u.avatar?.medium || '' } : null }
     },
     'anilist:details': ({ id }) => live(() => al.details(id), () => demo.details(id)),
     'anilist:schedule': ({ from, to }) => live(() => al.schedule(from, to), () => demo.schedule(from, to)),

@@ -19,10 +19,11 @@ const DEFAULTS = {
   startupAnimation: true, // Yomi splash screen
   bannerStyle: 'spotlight', // spotlight | card | panels  (Yugen "Home layout")
   autoRotate: true,
-  titleLanguage: 'romaji', // romaji | english | native
+  titleLanguage: 'chinese', // chinese | romaji | english | native
   hideAdult: true,
   metaSource: 'tracker', // legacy (tracker | source); fromTracker below wins once it has been set
-  metadata: 'anilist', // anilist | mal | mangabaka: the tracker whose catalogue drives Home, search and titles opened from sources (global, every mode)
+  metadata: 'anilist', // anilist | mal | mangabaka | bangumi: the tracker whose catalogue drives Home, search and titles opened from sources (global, every mode)
+  category: '', // the platform's own sub-category (Bangumi: anime-tv / book-manga / …); empty = the platform default
   fromTracker: true, // covers and info on a title opened from a source come from the tracker (true) or from the source (false)
   catalogue: false, // Home lists what the installed sources offer instead of the tracker's catalogue
   catalogueSource: { anime: '', manga: '', novel: '' }, // the source whose catalogue Home shows, per mode ('' = every installed source of that kind)
@@ -39,6 +40,7 @@ const DEFAULTS = {
     anilist: { clientId: '56845', token: '', user: null }, // the app's own AniList client (redirect: https://anilist.co/api/v2/oauth/pin)
     mal: { token: '' },
     mangabaka: { token: '' },
+    bangumi: { clientId: '', clientSecret: '', token: '', refreshToken: '', expiresAt: 0, user: null }, // Bangumi OAuth 应用凭据与令牌
   },
   sources: { mangadex: true },
   onboarded: false, // first-run welcome flow has been completed or skipped

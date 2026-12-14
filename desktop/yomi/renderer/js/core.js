@@ -1,5 +1,6 @@
 import { t } from './i18n/index.js'
 import { translateError } from './i18n/errors.js'
+import { zhTitleOf } from './i18n/zh-title.js'
 // Core runtime shared by every view. No framework: plain DOM + a tiny hyperscript helper.
 
 // ---- DOM helper ------------------------------------------------------------------------------------------------
@@ -141,9 +142,17 @@ export const mediaUrl = (p) => `${window.deepsync.mediaBase}?p=${b64(p)}`
 export const zipUrl = (p, e) => `${window.deepsync.zipBase}?p=${b64(p)}&e=${encodeURIComponent(e)}`
 export const pageUrl = (ref) => (ref.kind === 'zip' ? zipUrl(ref.path, ref.entry) : ref.kind === 'file' ? mediaUrl(ref.path) : ref.url)
 
+// 标题显示。settings.titleLanguage 决定用哪种语言：
+//   chinese —— 中文优先（社区中文表 + AniList 官方 synonyms 里的中文 + CN 作品的 native）
+//   english / native / romaji —— AniList 官方那三种
+// 查不到中文时逐级回落，绝不显示空标题。
 export function titleOf(m) {
   const titles = m.title || {}
   const lang = S.settings?.titleLanguage
+  if (lang === 'chinese') {
+    const zh = zhTitleOf(m)
+    if (zh) return zh
+  }
   return (lang === 'english' ? titles.english : lang === 'native' ? titles.native : titles.romaji) || titles.userPreferred || titles.romaji || titles.english || 'Untitled'
 }
 export const coverOf = (m) => m.coverImage?.extraLarge || m.coverImage?.large || ''
@@ -291,6 +300,31 @@ export function menu(anchor, items) {
     m.append(h('div', { class: 'mi', onclick: () => { if (!it.keep) close(); it.run?.(m) } }, h('span', { class: 'l' }, it.icon && icon(it.icon, 18), it.label), it.right))
   }
   ;(anchor.closest?.('.player') || document.body).append(m) // inside the player so it is visible in fullscreen
+  const w = m.offsetWidth
+  m.style.top = (r.bottom + 8 + m.offsetHeight > innerHeight - 10 ? Math.max(10, r.top - m.offsetHeight - 8) : r.bottom + 8) + 'px'
+  m.style.left = Math.max(10, Math.min(r.right - w, innerWidth - w - 10)) + 'px'
+  setTimeout(() => document.addEventListener('mousedown', away, true))
+  return close
+}
+
+// 双列菜单：左列一个平台、右列另一个平台，各自按自己的内容分类。
+// columns = [{ head: 'Bangumi', items: [{ icon, label, right, run }] }, { head: 'AniList', items: [...] }]
+export function menu2(anchor, columns) {
+  const r = anchor.getBoundingClientRect()
+  const m = h('div', { class: 'menu menu2' })
+  const close = () => (m.remove(), document.removeEventListener('mousedown', away, true))
+  const away = (e) => !m.contains(e.target) && close()
+  for (const col of columns) {
+    const c = h('div', { class: 'mcol' })
+    if (col.head) c.append(h('div', { class: 'mhead' }, col.head))
+    for (const it of col.items || []) {
+      if (it.sep) { c.append(h('div', { class: 'msep' })); continue }
+      c.append(h('div', { class: 'mi', onclick: () => { if (!it.keep) close(); it.run?.(m) } },
+        h('span', { class: 'l' }, it.icon && icon(it.icon, 18), it.label), it.right))
+    }
+    m.append(c)
+  }
+  ;(anchor.closest?.('.player') || document.body).append(m)
   const w = m.offsetWidth
   m.style.top = (r.bottom + 8 + m.offsetHeight > innerHeight - 10 ? Math.max(10, r.top - m.offsetHeight - 8) : r.bottom + 8) + 'px'
   m.style.left = Math.max(10, Math.min(r.right - w, innerWidth - w - 10)) + 'px'

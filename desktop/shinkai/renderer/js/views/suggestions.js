@@ -2,6 +2,7 @@ import { t } from '../i18n/index.js'
 import { h, icon, S, api, data, go, toast, titleOf, segmented, setMode } from '../core.js'
 import { posterCard } from '../components.js'
 import { isSrcId } from '../srcmedia.js'
+import { zhGenre } from '../i18n/zh-title.js'
 
 // Genres from what you read or watched lately and what you favourited (AniList titles only), most common first.
 async function tasteOf(mode) {
@@ -27,7 +28,8 @@ export async function suggestions({ query }) {
     const taste = await tasteOf(mode)
     const r = await data('anilist:browse', { mode, ...(taste.genres.length ? { genre_in: taste.genres } : {}), sort: taste.genres.length ? 'POPULARITY_DESC' : 'TRENDING_DESC', perPage: 40 })
     const list = r.items.filter((m) => !taste.known.has(m.id))
-    lead.textContent = taste.genres.length ? `${t("Because of")} ${taste.basis.slice(0, 3).join(', ')}: ${taste.genres.join(', ')}.` : t("Read or watch a few things and this gets personal. For now, here is what is trending.")
+    // taste.genres 保持英文原值（要传回 AniList 的 genre_in），只有显示时翻成中文
+    lead.textContent = taste.genres.length ? `${t("Because of")} ${taste.basis.slice(0, 3).join(', ')}: ${taste.genres.map(zhGenre).join(', ')}.` : t("Read or watch a few things and this gets personal. For now, here is what is trending.")
     out.replaceChildren(...list.map((m) => posterCard(m)))
   })().catch((e) => { lead.textContent = e.message })
   return h('div', { class: 'page' },
