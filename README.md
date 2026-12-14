@@ -112,6 +112,8 @@ Omnibus 是 [Yomi](https://github.com/Project-DeepSync/Yugen) / [DeepSync](https
 
 ### Windows
 
+从 [Releases 页](https://github.com/Ray9426/omnibus/releases) 下载最新版本（当前 **v0.1.4**）。
+
 **方式一 · 安装版（推荐）**
 
 下载 `Omnibus-W-Setup-0.1.4-x64.exe`，双击安装：

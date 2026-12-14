@@ -112,6 +112,8 @@ Download `Omnibus-A-v0.1.2-arm64.apk`, copy it to your phone and tap to install.
 
 ### Windows
 
+Grab the latest build from the [Releases page](https://github.com/Ray9426/omnibus/releases) (currently **v0.1.4**).
+
 **Option 1 · Installer (recommended)**
 
 Download `Omnibus-W-Setup-0.1.4-x64.exe` and run it:
