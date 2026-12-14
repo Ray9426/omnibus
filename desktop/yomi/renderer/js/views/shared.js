@@ -36,7 +36,8 @@ export function infoGrid(media, mode, total) {
   // format / status / season / source 是 AniList 的枚举值（TV_SHORT / RELEASING / WINTER / LIGHT_NOVEL），
   // 走数据字典翻成中文；这些值同时是查询参数，但这里只用于显示，不影响查询。
   const rows = [
-    media.seasonYear && [t("Season"), `${zhSeason(media.season)} ${media.seasonYear}`.trim()], [t("Status"), zhStatus(media.status)], [t("Format"), zhFormat(media.format)],
+    // Bangumi 条目没有 season 字段（只有年），所以只有 season 存在时才拼「季度 年」
+    media.seasonYear && [t("Season"), (media.season ? `${zhSeason(media.season)} ${media.seasonYear}` : String(media.seasonYear)).trim()], [t("Status"), zhStatus(media.status)], [t("Format"), zhFormat(media.format)],
     media.source && [t("Source"), zhSource(media.source)], media.averageScore && [t("Score"), `★ ${(media.averageScore / 10).toFixed(1)}`], media.popularity && [t("Popularity"), media.popularity.toLocaleString()],
     media.duration && [t("Duration"), media.duration + ' min'], media.studios?.nodes?.[0] && [t("Studio"), media.studios.nodes[0].name], [mode === 'anime' ? t("Episodes") : t("Chapters"), total || '?'],
   ].filter(Boolean)

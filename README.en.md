@@ -18,27 +18,89 @@
 Omnibus is a **Simplified Chinese localisation** of [Yomi](https://github.com/Project-DeepSync/Yugen) / [DeepSync](https://github.com/Project-DeepSync/Yugen) — an anime, manga and light-novel reader with tracker sync (AniList, MyAnimeList, MangaBaka).
 
 Upstream ships an all-English UI. Omnibus replaces **every UI string** with Simplified Chinese. No application logic was changed.
+As of v0.1.2 the **data is Chinese too** — not just buttons, but titles, synopses, genres and chapter names.
 
 | Platform | Upstream name | Omnibus status |
 |---|---|---|
-| Android | Yugen | ✅ Localised (1183 strings), arm64-v8a |
-| Windows | Yomi | ✅ Localised (612 strings), installer lets you pick the install folder |
+| Android | Yugen | ✅ Localised, arm64-v8a |
+| Windows | Yomi | ✅ Localised + Chinese data source, packaged |
 | Linux | Shinkai | ✅ Localised (same string table as Windows), **no build published yet** |
 
-## What changed in v0.1.0
+---
 
-1. **Full Android localisation** — 1183 Simplified Chinese strings added (strings 1101 + plurals 17 + cloudstream 40 + widget 32 + mode_fan 3); the UI went from "38% Chinese" to fully Chinese
-2. **Full Windows / Linux localisation** — a central `t()` layer in the renderer plus a 612-entry string table, shared by both desktop targets
-3. **Reworked Windows installer** — from one-click to a wizard with **a pickable install folder** and a Chinese UI; if the target folder does not exist you can still press Install and it gets created for you
-4. **The portable build is now genuinely portable** — a new `.portable` marker makes the app keep its data in `Omnibus-W-Data\` next to the executable instead of `%APPDATA%`; you can move the whole folder anywhere
-5. **Java 17 and the extension bridge are bundled** — Aniyomi / Mihon extensions run without a separate Java install
-6. **Version numbering restarted at 0.1.0** — this is the first Omnibus release
+## What this branch adds (not in upstream)
+
+### Chinese metadata
+
+- **Bangumi as a fourth metadata source** — Chinese titles, synopses and tags are native fields (97% coverage measured)
+- **Chinese chapter names** — Bangumi's chapter names are Chinese to begin with (all 36 chapters of *Frieren*)
+- **Traditional → Simplified conversion** applied automatically
+- **Community Chinese title table** for AniList entries
+
+### Two-column category dropdown
+
+The mode dropdown in the top-right of Home is now **two columns**: Bangumi on the left, AniList on the right. Each platform's categories follow its own catalogue structure — they are not forced into one another's taxonomy.
+
+- **Left — Bangumi (11)**: the official `SubjectCategory` enum — TV / OVA / Movie / Web, Manga / Artbook / Novel / Light novel, Film / TV drama / Variety show
+- **Right — AniList (3)**: the official `MediaType` only has Anime / Manga / Novel
+
+### Content cache
+
+Open a page and it **renders from cache immediately**; the network refreshes in the background and swaps the data in when it arrives.
+
+- Bucketed by feature: Home rows / Title details / Search results / Schedule / Collections / Episodes
+- Written to disk, so it survives a restart
+- Settings → Data & backup → Cache management — **each bucket can be cleared on its own**
+
+### Bangumi tracking
+
+Tracking (status, progress, score) follows the active metadata source: switch to Bangumi and your list is written to the Bangumi collection box.
+
+- The five collection states: Wish / Done / Doing / On hold / Dropped
+- Scores and comments come from Bangumi itself
+- Official OAuth runs through the browser (a one-shot local callback server → system browser → press "Authorise" → the token comes back on its own)
+
+### Full Bangumi detail pages
+
+Whatever the entry says on Bangumi, it shows up here:
+
+- **The complete infobox** — Chinese title, aliases, episode count, broadcast date, director, music, studio, theme songs… (42 fields measured)
+- **Rating distribution** — how many people gave each score from 1 to 10
+- **Collection counts** — wish / doing / collected / on hold / dropped
+- **User comments** — author, score, status, timestamp, text
+
+### Other
+
+- **Whole-UI** localisation (1059 string table entries), not a page-by-page machine translation
+- Android: 1183 strings (strings 1101 + plurals 17 + cloudstream 40 + widget 32)
+- Reworked Windows installer with a pickable install folder and a Chinese UI
+- The Windows portable build is genuinely portable: a `.portable` marker keeps data next to the exe, so the whole folder can be moved anywhere
+- Java 17 and the extension bridge are bundled, so Aniyomi / Mihon extensions run out of the box
+
+---
+
+## What upstream already does (kept as-is)
+
+These all come from upstream DeepSync / Yomi; Omnibus did not touch the logic:
+
+- **Multiple metadata sources** — AniList, MyAnimeList, MangaBaka sync
+- **Local library** — point it at folders and it scans anime, manga (cbz, image folders) and novels (epub)
+- **Built-in player + mpv** — subtitles, audio tracks, speed, picture-in-picture, keyboard shortcuts
+- **Manga / novel readers** — themes, fonts, page-turn style, grouping
+- **Extension system** — runs Aniyomi / Mihon / Mangayomi / LNReader extensions
+- **Cloud sync** — GitHub, Dropbox, OneDrive, WebDAV, covering progress, favourites, history and library links
+- **Favourites and categories** — multiple folders, progress tracking, scores
+- **Chapter pages / books** — multi-source chapters, bookmarks, page previews
+- **Windows niceties** — Mica / Acrylic material, system accent colour, tray, taskbar progress, launch at sign-in, quiet updates
+- **Android** — Kotatsu / DropSauce core, extensions, downloads, widgets
+
+---
 
 ## How to use
 
 ### Android
 
-Download `Omnibus-A-v0.1.0-arm64.apk`, copy it to your phone and tap to install.
+Download `Omnibus-A-v0.1.2-arm64.apk`, copy it to your phone and tap to install.
 
 - **arm64-v8a only** (Android 8.0+); arm64 devices only
 - Signed with a **debug key**: it installs fine, but it **cannot upgrade an upstream release-signed install** (you must uninstall upstream first, which loses your data)
@@ -47,41 +109,61 @@ Download `Omnibus-A-v0.1.0-arm64.apk`, copy it to your phone and tap to install.
 
 **Option 1 · Installer (recommended)**
 
-Download `Omnibus-W-Setup-0.1.0-x64.exe` and run it:
+Download `Omnibus-W-Setup-0.1.2-x64.exe` and run it:
 
 1. Chinese UI; pick "install for me only" (no UAC prompt)
-2. On the "Select install location" page press "Browse…" to choose a folder — **the default is `D:\Omnibus\`**
+2. On the "Select install location" page press "Browse…" to choose a folder
 3. If the folder does not exist, Install still works and creates it for you
 
 Data lives in `%APPDATA%\Yomi`.
 
 **Option 2 · Portable**
 
-Download `Omnibus-W-Portable-0.1.0-x64.zip`, unpack it anywhere (desktop, USB stick, D: drive), and run `Omnibus-W.exe`.
+Download `Omnibus-W-Portable-0.1.2-x64.zip`, unpack it anywhere (desktop, USB stick, D: drive), and run `Omnibus-W.exe`.
 
 - The `.portable` file next to the exe is the portable switch: data goes into **`Omnibus-W-Data\` in the same folder**, never into `%APPDATA%`
 - Move the whole folder (data included) anywhere; deleting the folder is a complete uninstall and leaves nothing behind
-- To switch back to normal mode, delete `.portable` and restart — data then returns to `%APPDATA%`
+
+### Switching to the Chinese data source
+
+Bangumi's TV anime is the default. Open the mode dropdown in the top-right and pick from the left column:
+
+- **Bangumi**: TV / OVA / Movie / Web / Manga / Artbook / Novel / Light novel / Film / TV drama / Variety show
+- **AniList**: Anime / Manga / Novel
+
+### Signing in to Bangumi (for tracking)
+
+Settings → Trackers → Bangumi:
+
+1. Create an app at <https://bgm.tv/dev/app/create> with the callback URL `http://127.0.0.1:0/callback`
+2. Enter the App ID and App Secret it shows, then press Connect
+3. A browser window opens — press Authorise and the token comes back automatically
+
+---
 
 ## Known issues
 
 - **The Windows build is unsigned** — SmartScreen will say "More info → Run anyway"
 - **The Android build uses a debug key** — it cannot upgrade an upstream release-signed install (uninstall first)
+- **Writing Bangumi collections needs the `write:collection` scope** — Bangumi's OAuth has not opened up the scope parameter yet; reading the collection box works, writing depends on what the account is granted
 - **Linux is localised but not packaged** — this machine has no WSL / Docker, so it ships from CI
-- **Desktop verification was DOM-stub level plus a dev:web server run** — the real window UI has not been walked through page by page
-- **A few dynamically assembled desktop strings are still English** (e.g. "N chapters", "N episodes")
-- **Upstream sync risk** — upstream wording changes will invalidate some entries; Omnibus ships a mismatch-detection script that lists all of them, and only the string table needs editing
+- **Existing installs still show romaji titles** — change it in Settings; fresh installs default to Chinese
+
+---
 
 ## How this differs from upstream
 
 | | Omnibus | Upstream DeepSync |
 |---|---|---|
 | UI language | Simplified Chinese | English |
+| Title data | Chinese (native from Bangumi, community table for AniList) | English |
 | Package id / protocol | `com.kotatsu.deepsync` / `deepsync://` **fully preserved** | same |
 | Desktop English source strings | kept in code, wrapped in `t('...')` | — |
 | String table keys | the English originals — run the script after an upstream wording change to list mismatches | — |
 
 In other words: **tracking upstream will not lose your data and will not overwrite your customisations**.
+
+---
 
 ## Building
 
@@ -107,11 +189,9 @@ The complete source is included in this repository. Credits go to the original a
 
 The upstream README is preserved at [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md).
 
-## File list
+## Credits
 
-| File | Bytes | Notes |
-|---|---|---|
-| `Omnibus-A-v0.1.0-arm64.apk` | 23,612,613 | Android, arm64-v8a only |
-| `Omnibus-W-Portable-0.1.0-x64.zip` | 195,267,194 | Windows portable |
-| `Omnibus-W-Setup-0.1.0-x64.exe` | 151,971,568 | Windows installer |
-| `SHA256SUMS.txt` | — | Checksums |
+- [Bangumi](https://bgm.tv) — Chinese metadata and user comments
+- [AniList](https://anilist.co) — metadata and tracking
+- [MangaDex](https://mangadex.org) — manga chapters
+- [Project-DeepSync](https://github.com/Project-DeepSync/Yugen) — the upstream project

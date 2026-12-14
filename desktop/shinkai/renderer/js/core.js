@@ -107,7 +107,12 @@ const P = {
 export const icon = (name, size = 20) => h('span', { class: 'ico', html: `<svg width="${size}" height="${size}" viewBox="0 0 24 24"><path d="${P[name] || ''}"/></svg>` })
 
 // ---- app state ---------------------------------------------------------------------------------------------------
-export const S = { settings: null, user: null, mode: 'anime', offline: false, library: null }
+export const S = { settings: null, user: null, bgmUser: null, mode: 'anime', offline: false, library: null }
+
+// 当前追踪源（跟着 metadata provider 走）：bangumi 用 Bangumi 收藏盒，其它用 AniList。
+export const trackerProvider = () => (S.settings?.metadata === 'bangumi' ? 'bangumi' : 'anilist')
+// 追踪是否可用：对应源已登录才算
+export const trackerSignedIn = () => (trackerProvider() === 'bangumi' ? !!S.bgmUser : !!S.user)
 
 export async function api(channel, args) {
   const r = await window.deepsync.call(channel, args)
@@ -131,6 +136,31 @@ export async function data(channel, args) {
   }
   return r
 }
+
+// ---- 内容缓存：先读缓存，后台刷新的新鲜数据推回来 --------------------------------
+// 主进程命中缓存时立刻返回（过期也先返回），同时在后台刷新；刷完通过 ds:fresh 推一条过来。
+// 视图用 freshWatch 注册回调，把已经显示的旧内容换成新的 —— 不用整页重载，也不用等网络。
+const freshSubs = new Set()
+export function freshWatch(prefix, args, cb) {
+  const key = JSON.stringify(args || {})
+  const sub = { prefix, key, cb }
+  freshSubs.add(sub)
+  return () => freshSubs.delete(sub)
+}
+const normArgs = (v) => {
+  if (v === null || typeof v !== 'object') return v
+  if (Array.isArray(v)) return v.map(normArgs)
+  return Object.fromEntries(Object.keys(v).sort().map((k) => [k, normArgs(v[k])]))
+}
+window.deepsync.onFresh?.((p) => {
+  if (!p || !p.prefix) return
+  const key = JSON.stringify(normArgs(p.args || {}))
+  for (const sub of [...freshSubs]) {
+    if (sub.prefix !== p.prefix) continue
+    if (sub.key !== key) continue
+    try { sub.cb(p.value) } catch {}
+  }
+})
 export async function saveSettings(patch) {
   S.settings = await api('settings:set', patch)
   return S.settings

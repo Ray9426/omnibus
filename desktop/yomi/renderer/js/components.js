@@ -1,5 +1,5 @@
 import { t } from './i18n/index.js'
-import { h, icon, S, api, go, onLeave, titleOf, coverOf, bannerOf, modeOf, unit, totalOf, pretty, menu, switchEl, segmented, saveSettings, currentPath, toast } from './core.js'
+import { h, icon, S, api, go, onLeave, titleOf, coverOf, bannerOf, modeOf, unit, totalOf, pretty, menu, switchEl, segmented, saveSettings, currentPath, toast, trackerProvider } from './core.js'
 
 import { openMedia, openPrefsSheet } from './metadata.js'
 import { zhFormat, zhGenre, zhStatus } from './i18n/zh-title.js'
@@ -229,21 +229,28 @@ async function syncAll() {
 }
 
 function accountMenu(anchor) {
-  const u = S.user
+  // 账号菜单跟着追踪源走：当前源是谁就显示谁，退出也退出那个源
+  const isBgm = trackerProvider() === 'bangumi'
+  const u = isBgm ? S.bgmUser : S.user
   menu(anchor, [
-    u ? { label: `${t("Signed in as")} ${u.name}`, icon: 'user', run: () => go('/settings/trackers') } : { label: 'Sign in to AniList', icon: 'user', run: () => go('/settings/trackers') },
-    { label: 'Settings', icon: 'gear', run: () => go('/settings') },
-    u && { label: 'Sign out', icon: 'x', run: async () => { await api('anilist:logout'); S.user = null; window.dispatchEvent(new Event('ds:user')); window.dispatchEvent(new Event('ds:refresh')) } },
+    u ? { label: `${t("Signed in as")} ${u.name}`, icon: 'user', run: () => go('/settings/trackers') }
+      : { label: isBgm ? t('Sign in to Bangumi') : t('Sign in to AniList'), icon: 'user', run: () => go('/settings/trackers') },
+    { label: t('Settings'), icon: 'gear', run: () => go('/settings') },
+    u && { label: t('Sign out'), icon: 'x', run: async () => {
+      if (isBgm) { await api('bgm:logout'); S.bgmUser = null }
+      else { await api('anilist:logout'); S.user = null }
+      window.dispatchEvent(new Event('ds:user')); window.dispatchEvent(new Event('ds:refresh'))
+    } },
   ].filter(Boolean))
 }
 
 // "Yugen preferences" popover from the hero's ⋮ button (incognito, layout, library).
 export function prefsMenu(anchor) {
   menu(anchor, [
-    { label: 'Incognito mode', icon: 'eyeoff', keep: true, right: switchEl(S.settings.incognito, async (v) => { await saveSettings({ incognito: v }); window.dispatchEvent(new Event('ds:route')) }) },
-    { label: 'Home layout', icon: 'sliders', run: () => go('/settings/home') },
-    { label: 'Local library', icon: 'library', run: () => go('/library') },
-    { label: 'Settings', icon: 'gear', run: () => go('/settings') },
+    { label: t('Incognito mode'), icon: 'eyeoff', keep: true, right: switchEl(S.settings.incognito, async (v) => { await saveSettings({ incognito: v }); window.dispatchEvent(new Event('ds:route')) }) },
+    { label: t('Home layout'), icon: 'sliders', run: () => go('/settings/home') },
+    { label: t('Local library'), icon: 'library', run: () => go('/library') },
+    { label: t('Settings'), icon: 'gear', run: () => go('/settings') },
   ])
 }
 

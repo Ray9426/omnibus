@@ -9,9 +9,9 @@ import { srcId, openSourceTitle } from './srcmedia.js'
 import { zhGenre } from './i18n/zh-title.js'
 
 export const PROVIDERS = {
-  anilist: { name: 'AniList', short: 'AL', desc: 'Browse and your list, signed out or in' },
-  mal: { name: 'MyAnimeList', short: 'MAL', desc: 'Rankings and search, no sign-in needed' },
-  mangabaka: { name: 'MangaBaka', short: 'MB', desc: 'Comics and novels catalogue' },
+  anilist: { name: 'AniList', short: 'AL', desc: t('Browse and your list, signed out or in') },
+  mal: { name: 'MyAnimeList', short: 'MAL', desc: t('Rankings and search, no sign-in needed') },
+  mangabaka: { name: 'MangaBaka', short: 'MB', desc: t('Comics and novels catalogue') },
   bangumi: { name: 'Bangumi', short: 'BGM', desc: '中文标题、中文简介与分类浏览' },
 }
 export const MODE_NAMES = { anime: 'Anime', manga: 'Manga', novel: 'Novel' }
@@ -80,11 +80,12 @@ export async function homeRow(kind, mode, limit = 20) {
   const provider = activeProvider(mode)
   if (provider === 'anilist' && mode === 'anime' && kind === 'RECENT' && !f.include.length && !f.exclude.length)
     return { items: (await data('anilist:recent')).map((x) => x.media).slice(0, limit), from: provider }
-  let items = await data('meta:list', { provider, kind, mode, perPage: limit, include: f.include, exclude: f.exclude, category: activeCategory() }).catch(() => [])
+  const args = { provider, kind, mode, perPage: limit, include: f.include, exclude: f.exclude, category: activeCategory() }
+  let items = await data('meta:list', args).catch(() => [])
   if (!items.length && provider !== 'anilist') {
     items = await catalogueItems(kind, mode, limit).catch(() => [])
     if (items.length) return { items, from: 'sources' }
-    items = await data('meta:list', { provider: 'anilist', kind, mode, perPage: limit, include: f.include, exclude: f.exclude, category: '' }).catch(() => [])
+    items = await data('meta:list', { ...args, provider: 'anilist', category: '' }).catch(() => [])
     return { items, from: 'anilist' }
   }
   return { items, from: provider }
@@ -97,7 +98,7 @@ export async function lastTitle(mode) {
   const hist = await api('history:list').catch(() => [])
   const e = (hist || []).find((x) => x.mode === mode)
   if (e) return { id: e.id, mode, title: e.title }
-  const list = await data('anilist:list', { mode }).catch(() => [])
+  const list = await data('track:list', { mode }).catch(() => [])
   const cur = (Array.isArray(list) ? list : []).filter((x) => x.status === 'CURRENT').sort((a, b) => b.updatedAt - a.updatedAt)[0]
   return cur ? { id: cur.mediaId ?? cur.media?.id, mode, title: cur.media?.title?.userPreferred } : null
 }
@@ -123,7 +124,7 @@ async function openCataloguePicker() {
   let close
   const pick = async (id) => { close(); await saveSettings({ catalogueSource: { [mode]: id } }); refreshHome() }
   const body = h('div', { class: 'md-list' },
-    row({ lead: icon('grid', 24), title: t("All sources"), sub: 'Mix the catalogues of your installed sources', selected: !catalogueSource(mode), onclick: () => pick('') }),
+    row({ lead: icon('grid', 24), title: t("All sources"), sub: t('Mix the catalogues of your installed sources'), selected: !catalogueSource(mode), onclick: () => pick('') }),
     ...sources.map((s) => row({ lead: icon('puzzle', 24), title: srcLabel(s), sub: s.supportsLatest ? 'Popular and latest' : 'Popular', selected: catalogueSource(mode) === s.id, onclick: () => pick(s.id) })),
     !sources.length && h('p', { class: 'note', style: { padding: '14px 24px' } }, `No ${mode} ${t("sources are installed yet. Add one in Extensions.")}`))
   close = sheet({ title: t("Catalogue source"), body, side: 'center' })
@@ -140,10 +141,10 @@ export async function openMetadataSheet() {
     h('p', { class: 'note', style: { padding: '0 24px 8px' } }, `${t("Where")} ${name.toLowerCase()} info comes from`),
     ...Object.keys(PROVIDERS).filter((p) => supports(p, mode)).map((p) =>
       row({ lead: logo(p), title: PROVIDERS[p].name, sub: PROVIDERS[p].desc, selected: !catalogueOn() && effective === p, onclick: () => apply({ metadata: p, catalogue: false }) })),
-    switchRow({ lead: icon('image', 24), title: t("Covers & info from tracker"), sub: 'Use tracker covers and details', on: fromTracker(), onChange: (v) => apply({ fromTracker: v }) }),
+    switchRow({ lead: icon('image', 24), title: t("Covers & info from tracker"), sub: t('Use tracker covers and details'), on: fromTracker(), onChange: (v) => apply({ fromTracker: v }) }),
     h('div', { class: 'md-sep' }),
     switchRow({
-      lead: icon('puzzle', 24), title: t("Source catalogue"), sub: 'Show installed source lists in Home', on: catalogueOn(),
+      lead: icon('puzzle', 24), title: t("Source catalogue"), sub: t('Show installed source lists in Home'), on: catalogueOn(),
       onChange: (v) => { if (v && !sources.length) toast(`No ${mode} ${t("sources are installed yet, so Home will fall back to the tracker")}`, true); apply({ catalogue: v }) },
     }),
     catalogueOn() && row({ lead: icon('chevR', 24), title: t("Catalogue source"), sub: picked ? srcLabel(picked) : 'All sources', onclick: () => { close(); openCataloguePicker() } }))
@@ -161,7 +162,7 @@ export function openFiltersSheet() {
   // 题材筛选器：显示中文，inc/exc 集合里存英文原值（那是 AniList 的 genre_in 参数）
   }, inc.has(g) ? '+ ' + zhGenre(g) : exc.has(g) ? '− ' + zhGenre(g) : zhGenre(g))))
   draw()
-  const adult = switchRow({ lead: icon('eye', 24), title: t("Show adult content"), sub: 'Includes adult titles in Home and search', on: !S.settings.hideAdult, onChange: (v) => saveSettings({ hideAdult: !v }) })
+  const adult = switchRow({ lead: icon('eye', 24), title: t("Show adult content"), sub: t('Includes adult titles in Home and search'), on: !S.settings.hideAdult, onChange: (v) => saveSettings({ hideAdult: !v }) })
   const body = h('div', { class: 'md-list' },
     h('p', { class: 'note', style: { padding: '0 24px 10px' } }, t("Click a genre to include it, again to exclude it, again to clear it. Applies to the Home banner and rows.")), chips, adult,
     h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end', padding: '16px 24px 6px' } },
@@ -181,13 +182,13 @@ export async function openPrefsSheet() {
   const card = ({ ico, color, title, sub, trailing, onclick }) => h('div', { class: 'pf-card', onclick },
     h('div', { class: 'pf-ico', style: { color, background: `color-mix(in srgb, ${color} 16%, transparent)` } }, icon(ico, 22)), h('div', { class: 'tx' }, h('b', null, title), h('span', { style: color && sub.accent ? { color } : null }, sub.text ?? sub)), trailing)
   const body = h('div', { class: 'pf-list' },
-    card({ ico: 'eyeoff', color: '#c084fc', title: t("Incognito mode"), sub: 'Pause reading history tracking', trailing: incognito, onclick: (e) => !incognito.contains(e.target) && incognito.click() }),
-    card({ ico: 'filter', color: '#60a5fa', title: t("Library filters"), sub: 'Genre and release status filters', trailing: n ? h('span', { class: 'pf-badge' }, `${n} active`) : null, onclick: () => { close(); openFiltersSheet() } }),
+    card({ ico: 'eyeoff', color: '#c084fc', title: t("Incognito mode"), sub: t('Pause reading history tracking'), trailing: incognito, onclick: (e) => !incognito.contains(e.target) && incognito.click() }),
+    card({ ico: 'filter', color: '#60a5fa', title: t("Library filters"), sub: t('Genre and release status filters'), trailing: n ? h('span', { class: 'pf-badge' }, `${n} active`) : null, onclick: () => { close(); openFiltersSheet() } }),
     card({ ico: 'puzzle', color: '#34d399', title: t("Metadata source"), sub: { text: `${t("Active:")} ${catalogueOn() ? 'Source catalogue' : PROVIDERS[activeProvider(mode)].name}`, accent: true }, trailing: h('span', { class: 'note' }, t("Configure ›")), onclick: () => { close(); openMetadataSheet() } }),
     card({ ico: 'sliders', color: '#fbbf24', title: t("Home layout"), sub: { text: `${BANNERS[S.settings.bannerStyle] || 'Spotlight'} · ${on} carousels on`, accent: true }, trailing: icon('chevR', 20), onclick: () => { close(); go('/settings/home') } }),
     h('div', { class: 'pf-foot' },
       h('button', { class: 'btn', onclick: () => { close(); go('/library') } }, icon('library', 18), t("Local library")),
       h('button', { class: 'btn', onclick: async () => { close(); await api('cache:clear'); refreshHome() } }, icon('sync', 18), t("Refresh")),
       h('button', { class: 'btn', onclick: () => { close(); go('/settings') } }, icon('gear', 18), t("Settings"))))
-  close = sheet({ title: t("Shinkai preferences"), body, side: 'center' })
+  close = sheet({ title: t("Yomi preferences"), body, side: 'center' })
 }

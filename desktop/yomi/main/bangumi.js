@@ -14,7 +14,7 @@
 // UA 必须按官方要求带「开发者 ID + 应用名 + 版本号 + 项目地址」，否则可能被拒。
 const BGM_API = 'https://api.bgm.tv/v0'
 const BGM_WEB = 'https://bgm.tv'
-const APP_UA = 'Ray9426/Omnibus/0.1.2 (https://github.com/Ray9426/omnibus)'
+const APP_UA = 'Ray9426/Omnibus/0.1.3 (https://github.com/Ray9426/omnibus)'
 const MIN = 60 * 1000
 
 // Bangumi tag → AniList genre。与渲染层 zh-data.js 的 BGM_GENRE 同源（由 gen_zh_data.py 生成）。
@@ -64,6 +64,7 @@ const CATEGORIES = [
 ]
 
 const byId = (id) => CATEGORIES.find((c) => c.id === id) || null
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const categoriesFor = (mode) => CATEGORIES.filter((c) => c.mode === mode)
 
 // Bangumi cat 枚举 → AniList format（显示层用）
@@ -76,6 +77,13 @@ const CAT_FORMAT = {
 const BOOK_FORMAT = { 漫画: 'MANGA', 小说: 'NOVEL', 轻小说: 'NOVEL', 画集: 'ONE_SHOT', 衍生小说: 'NOVEL' }
 // meta_tags / platform → AniList status
 const STATUS_BY_META = { 已完结: 'FINISHED', 连载中: 'RELEASING', 暂停更新: 'HIATUS', 未开始: 'NOT_YET_RELEASED' }
+
+// ---- 收藏（追踪）映射 ------------------------------------------------------------------
+// Bangumi 的 CollectionType：1 想看 / 2 看过 / 3 在看 / 4 搁置 / 5 抛弃
+// AniList 的 MediaListStatus：CURRENT / PLANNING / COMPLETED / PAUSED / DROPPED
+const BGM_COLLECTION = { PLANNING: 1, COMPLETED: 2, CURRENT: 3, PAUSED: 4, DROPPED: 5 }
+const COLLECTION_STATUS = { 1: 'PLANNING', 2: 'COMPLETED', 3: 'CURRENT', 4: 'PAUSED', 5: 'DROPPED' }
+const BGM_TYPE = { anime: 2, manga: 1, novel: 1 }
 
 const text = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 const uniq = (a) => [...new Set(a.filter(Boolean))]
@@ -144,8 +152,65 @@ function fromBangumi(s, mode, categoryId) {
     chapters: isBook ? (eps || null) : null,
     volumes: s.volumes || null,
     studios: { nodes: [] }, characters: { edges: [] }, relations: { edges: [] }, recommendations: { nodes: [] },
+    // ---- Bangumi 独有的信息（详情页展示用）----
+    // infobox：条目在该作品里写的全部字段（中文名/别名/话数/放送开始/导演/制作…）
+    //   值的形态有三种：字符串、字符串数组、{v: 值} 数组（别名就是后者）
+    bgm: {
+      infobox: (s.infobox || []).map((i) => ({ key: i.key, values: infoboxValues(i.value) })),
+      // 站内评分分布：1–10 分各多少人
+      ratingCount: s.rating?.count || null,
+      ratingTotal: s.rating?.total || 0,
+      // 收藏统计：想看/在看/看过/搁置/抛弃
+      collection: s.collection || null,
+      // 标签（带投票数）
+      tagList: (s.tags || []).map((x) => ({ name: x.name, count: x.count || 0 })),
+      // 条目类型的中文名
+      typeLabel: TYPE_LABEL[s.type] || '',
+    },
   }
 }
+
+// /calendar 的条目形状与 /v0/subjects 不同（没有 infobox/tags），单独转
+function fromCalendarItem(it, mode) {
+  if (!it || !it.id) return null
+  const nameCn = text(it.name_cn)
+  const name = text(it.name)
+  const title = nameCn || name || `#${it.id}`
+  return {
+    id: mediaOf('bangumi', mode, it.id),
+    isMeta: true,
+    meta: { provider: 'bangumi', id: it.id, mode, names: [name, nameCn].filter(Boolean), tags: [], category: null },
+    type: 'ANIME',
+    format: 'TV',
+    status: 'RELEASING',
+    siteUrl: `${BGM_WEB}/subject/${it.id}`,
+    title: { romaji: title, english: title, native: name || title, userPreferred: title },
+    synonyms: names2(name, title),
+    coverImage: { large: it.images?.medium || it.images?.common || it.images?.large || '', extraLarge: it.images?.large || '' },
+    bannerImage: null,
+    description: text(it.summary) || '',
+    genres: [], tags: [],
+    averageScore: it.rating?.score ? Math.round(it.rating.score * 10) : null,
+    popularity: it.collection?.doing || 0,
+    seasonYear: null, startDate: null, isAdult: false,
+    episodes: null, chapters: null, volumes: null,
+    studios: { nodes: [] }, characters: { edges: [] }, relations: { edges: [] }, recommendations: { nodes: [] },
+    bgm: { infobox: [], ratingCount: it.rating?.count || null, ratingTotal: it.rating?.total || 0, collection: it.collection || null, tagList: [], typeLabel: TYPE_LABEL[it.type] || '' },
+  }
+}
+const names2 = (name, title) => (name && name !== title ? [name] : [])
+
+// infobox 的 value 有多种形态，统一成字符串数组
+function infoboxValues(v) {
+  if (v == null) return []
+  if (typeof v === 'string') return [v]
+  if (Array.isArray(v)) return v.flatMap((x) => (x && typeof x === 'object' && 'v' in x ? [String(x.v)] : infoboxValues(x)))
+  if (typeof v === 'object' && 'v' in v) return [String(v.v)]
+  return [String(v)]
+}
+
+// Bangumi 的 SubjectType → 中文
+const TYPE_LABEL = { 1: '书籍', 2: '动画', 3: '音乐', 4: '游戏', 6: '影视' }
 
 // ---- 客户端 ------------------------------------------------------------------------------------------------
 function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '' }) {
@@ -227,6 +292,169 @@ function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '
 
   const me = async () => getJson(`${BGM_API}/me`)
 
+  // ---- 日程（周视图）---------------------------------------------------------------
+  // /calendar 给的是「现在在播的番 + 每周哪一天播」（weekday 1=周一 … 7=周日），
+  // 这是 Bangumi 上唯一准确的播出表数据源。每条带 air_date（最近一集的播出日）。
+  // 目标周不是本周时，用 air_date 区间搜索补上首播落在那周的条目。
+  const calendar = async () => {
+    const j = await getJson(`${BGM_API.replace('/v0', '')}/calendar`)
+    return Array.isArray(j) ? j : []
+  }
+
+  // from/to 是 unix 秒。返回 [{ media, airingAt, episode }]，形状与 AniList 的 schedule 对齐。
+  const schedule = async ({ from, to } = {}) => {
+    const days = await calendar()
+    const start = from ? new Date(from * 1000) : new Date()
+    start.setHours(0, 0, 0, 0)
+    const end = to ? new Date(to * 1000) : new Date(start.getTime() + 7 * 864e5)
+    const out = []
+    // 本周：用 calendar 的 weekday 分组，映射到目标周的具体日期
+    for (const day of days) {
+      const wd = day?.weekday?.id || 0
+      if (!wd) continue
+      const date = new Date(start)
+      date.setDate(date.getDate() + ((wd - 1 + 7) % 7))
+      if (date < start || date >= end) continue
+      for (const it of day.items || []) {
+        const m = fromCalendarItem(it, 'anime')
+        if (!m) continue
+        out.push({ media: m, airingAt: Math.floor(date.getTime() / 1000), episode: 0, weekday: wd })
+      }
+    }
+    // 目标周不在本周时，补上首播日期落在区间内的番
+    const todayStart = new Date()
+    todayStart.setHours(0, 0, 0, 0)
+    const thisWeekEnd = new Date(todayStart.getTime() + 7 * 864e5)
+    if (start < todayStart || start >= thisWeekEnd) {
+      const d1 = isoDate(start)
+      const d2 = isoDate(new Date(end.getTime() - 864e5))
+      const j = await postSearch({ keyword: '', sort: 'heat', filter: { type: [TYPE_ANIME], air_date: [`>=${d1}`, `<=${d2}`] } }, 20)
+      for (const it of j.data || []) {
+        const m = fromBangumi(it, 'anime', null)
+        const d = new Date(String(it.date || d1) + 'T00:00:00')
+        if (Number.isNaN(d.getTime())) continue
+        out.push({ media: m, airingAt: Math.floor(d.getTime() / 1000), episode: 0, weekday: ((d.getDay() + 6) % 7) + 1 })
+      }
+    }
+    return out
+  }
+
+  // 最近更新：calendar 里 air_weekday 等于今天星期数的那批
+  const recent = async () => {
+    const days = await calendar()
+    const today = ((new Date().getDay() + 6) % 7) + 1
+    const out = []
+    for (const day of days) {
+      if ((day?.weekday?.id || 0) !== today) continue
+      for (const it of day.items || []) {
+        const m = fromCalendarItem(it, 'anime')
+        if (!m) continue
+        out.push({ media: m, airingAt: Math.floor(Date.now() / 1000), episode: 0 })
+      }
+    }
+    return out
+  }
+
+  // ---- 站内评论（吐槽）-------------------------------------------------------------
+  // Bangumi 的 v0 API 没有评论端点，评论只在网页端（/subject/{id}/comments）。
+  // 页面是服务端渲染的 HTML，这里解析出：用户名、评分、收藏状态、时间、正文。
+  const comments = async (subjectId, limit = 20) => {
+    const url = `${BGM_WEB}/subject/${subjectId}/comments`
+    const r = await fetchImpl(url, { headers: { 'User-Agent': APP_UA, accept: 'text/html' } })
+    if (!r.ok) return []
+    const html = await r.text()
+    const out = []
+    // 每条评论是一个 <div class="item clearit" data-item-user="..."> 块
+    const re = /<div class="item clearit" data-item-user="([^"]*)"([\s\S]*?)(?=<div class="item clearit"|<\/div>\s*<\/div>\s*<\/div>)/g
+    let m
+    while ((m = re.exec(html)) && out.length < limit) {
+      const [, user, block] = m
+      const stars = (block.match(/stars(\d+)/) || [])[1]
+      // 用户名在指向 /user/ 的 <a class="l"> 里（显示名）；data-item-user 只是内部 id。
+      // 注意页面里还有指向作品的 class="l" 链接，必须按 /user/ 路径收紧，否则会抓到作品名。
+      const name = (block.match(/<a[^>]*href="\/user\/[^"]*"[^>]*class="l"[^>]*>([\s\S]*?)<\/a>/) || [])[1]
+      const display = name ? name.replace(/<[^>]+>/g, '').trim() : user
+      const status = (block.match(/<small class="grey">\s*([^<]+?)\s*<\/small>/) || [])[1]
+      const time = (block.match(/<small class="grey">\s*@\s*([^<]+?)\s*<\/small>/) || [])[1]
+      const body = (block.match(/<p class="comment">([\s\S]*?)<\/p>/) || [])[1]
+      const text = body ? body.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim() : ''
+      if (!text) continue
+      out.push({ user: display, userId: user, score: stars ? Number(stars) : 0, status: status || '', time: time || '', text })
+    }
+    return out
+  }
+
+  // ---- 写操作：收藏（追踪）--------------------------------------------------------
+  // POST /v0/users/-/collections/{subject_id} —— 新增或修改收藏
+  // 官方 OAuth 的 scope 参数标注「尚未实现」，但服务端仍会校验 write:collection。
+  // 没授权时接口返回 401/403，调用方据此提示用户，而不是静默失败。
+  const writeJson = async (url, body, method = 'POST') => {
+    if (!getToken()) { const e = new Error('Bangumi 未登录'); e.code = 'NO_TOKEN'; throw e }
+    const r = await fetchImpl(url, { method, headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    if (r.status === 401 || r.status === 403) {
+      const e = new Error('Bangumi 拒绝了写入操作：账号没有 write:collection 权限')
+      e.code = 'NO_SCOPE'
+      throw e
+    }
+    if (!r.ok && r.status !== 204) { const e = new Error(`bangumi.tv answered ${r.status}`); e.code = 'HTTP'; throw e }
+    return r.status === 204 ? true : r.json().catch(() => true)
+  }
+
+  // 收藏一个条目：status 是 AniList 的枚举（CURRENT/PLANNING/…）
+  const saveCollection = async ({ subjectId, mode = 'anime', status, progress, score, comment, type }) => {
+    const payload = {}
+    const t = BGM_COLLECTION[status]
+    if (t) payload.type = t
+    if (score != null && score > 0) payload.rate = Math.min(10, Math.round(score))
+    if (progress != null) {
+      // 进度只有书籍类能写（ep_status = 已读话数 / vol_status = 已读卷数）
+      const st = type ?? BGM_TYPE[mode] ?? 2
+      if (st === 1) payload.ep_status = Math.max(0, Math.floor(progress))
+    }
+    if (comment) payload.comment = String(comment).slice(0, 500)
+    await writeJson(`${BGM_API}/users/-/collections/${subjectId}`, payload, 'POST')
+    return { subjectId, status, progress, score: score ?? null, comment: comment || null }
+  }
+
+  // 修改已有收藏（PATCH 只改给定的字段）
+  const patchCollection = async ({ subjectId, mode = 'anime', status, progress, score, comment, type }) => {
+    const payload = {}
+    const t = BGM_COLLECTION[status]
+    if (t) payload.type = t
+    if (score != null) payload.rate = Math.max(0, Math.min(10, Math.round(score)))
+    if (progress != null) {
+      const st = type ?? BGM_TYPE[mode] ?? 2
+      if (st === 1) payload.ep_status = Math.max(0, Math.floor(progress))
+    }
+    if (comment != null) payload.comment = String(comment).slice(0, 500)
+    await writeJson(`${BGM_API}/users/-/collections/${subjectId}`, payload, 'PATCH')
+    return { subjectId, status, progress, score: score ?? null }
+  }
+
+  // 单个条目的收藏状态（用于详情页判断「已收藏 / 在看」）
+  const collectionFor = async (subjectId) => {
+    if (!getToken()) return null
+    const r = await fetchImpl(`${BGM_API}/users/-/collections/${subjectId}`, { headers: headers() })
+    if (r.status === 404) return null
+    if (!r.ok) return null
+    const j = await r.json().catch(() => null)
+    if (!j) return null
+    return { status: COLLECTION_STATUS[j.type] || null, rate: j.rate || 0, epStatus: j.ep_status || 0, comment: j.comment || '', private: !!j.private }
+  }
+
+  // 章节收藏（动画的「已看到第几集」）：Bangumi 用 episode_id 数组 + type
+  const saveEpisodes = async ({ subjectId, episodeIds, type = 2 }) => {
+    await writeJson(`${BGM_API}/users/-/collections/${subjectId}/episodes`, { episode_id: episodeIds, type }, 'PATCH')
+    return true
+  }
+  const episodesFor = async (subjectId) => {
+    if (!getToken()) return []
+    const r = await fetchImpl(`${BGM_API}/users/-/collections/${subjectId}/episodes?limit=1000`, { headers: headers() })
+    if (!r.ok) return []
+    const j = await r.json().catch(() => null)
+    return j?.data || []
+  }
+
   // ---- 日文简介回落：Bangumi 有 20%（书籍）/ 3%（动画）的简介是日文原文 ----------------
   // 中文界面下显示日文正文比没有正文更糟 —— 用 AniList 的英文简介顶上。
   // Bangumi 与 AniList 没有官方 id 关联，只能靠原名匹配（实测命中率约 75%）。
@@ -285,7 +513,7 @@ function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '
     return m
   }
 
-  return { list, browse, byId: byIdWithDesc, episodes, collections, me, categories: CATEGORIES, categoriesFor, isJapanese }
+  return { list, browse, byId: byIdWithDesc, episodes, collections, me, comments, schedule, recent, calendar, categories: CATEGORIES, categoriesFor, isJapanese, saveCollection, patchCollection, collectionFor, saveEpisodes, episodesFor }
 }
 
-module.exports = { createBangumi, fromBangumi, CATEGORIES, categoriesFor, APP_UA }
+module.exports = { createBangumi, fromBangumi, CATEGORIES, categoriesFor, APP_UA, BGM_COLLECTION, COLLECTION_STATUS, BGM_TYPE }

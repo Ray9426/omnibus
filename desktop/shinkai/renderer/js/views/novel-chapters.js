@@ -69,7 +69,7 @@ export function novelChaptersPage({ media, mode, entry, local, autoplay = false 
   const setFilter = (v) => { filter = v.toLowerCase().trim(); if (search.value !== v) search.value = v; if (filter.startsWith('#')) filter = filter.slice(1); if (filterIn.value !== v) filterIn.value = v; drawTable() }
   async function markAll() {
     if (!total) return toast(t("Total chapter count unknown"), true)
-    try { onProgress(await api('anilist:save', { mediaId: media.id, mode, status: 'COMPLETED', progress: total })) } catch (e) { toast(e.message, true) }
+    try { onProgress(await api('track:save', { mediaId: media.id, mode, status: 'COMPLETED', progress: total })) } catch (e) { toast(e.message, true) }
   }
   const topbar = h('div', { class: 'cw-top' },
     h('button', { class: 'ibtn round', onclick: () => history.back(), 'aria-label': t("Back") }, icon('back', 18)),
@@ -150,7 +150,7 @@ export function novelChaptersPage({ media, mode, entry, local, autoplay = false 
         h('td', { class: 'c dt' }, info ? `${info.words.toLocaleString()}${info.imgs.length ? ` · ${info.imgs.length} img` : ''}` : '—'),
         h('td', { class: 'r' }, h('div', { class: 'acts' },
           h('button', { class: 'btn sm', onclick: (e) => { e.stopPropagation(); inspect(i) } }, t("Preview")),
-          c.number != null && h('button', { class: 'ibtn flat', title: t("Mark as read up to here"), onclick: async (e) => { e.stopPropagation(); try { onProgress(await api('anilist:save', { mediaId: media.id, mode, status: total && c.number >= total ? 'COMPLETED' : 'CURRENT', progress: Math.floor(c.number) })) } catch (er) { toast(er.message, true) } } }, icon(done ? 'check' : 'download', 16)))))
+          c.number != null && h('button', { class: 'ibtn flat', title: t("Mark as read up to here"), onclick: async (e) => { e.stopPropagation(); try { onProgress(await api('track:save', { mediaId: media.id, mode, status: total && c.number >= total ? 'COMPLETED' : 'CURRENT', progress: Math.floor(c.number) })) } catch (er) { toast(er.message, true) } } }, icon(done ? 'check' : 'download', 16)))))
     }) : [h('tr', null, h('td', { colSpan: 6, class: 'none' }, t("No chapters match your filters.")))]))
   }
 

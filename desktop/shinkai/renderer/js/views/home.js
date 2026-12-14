@@ -1,5 +1,5 @@
 import { t } from '../i18n/index.js'
-import { h, icon, S, api, data, go, errorBox, verb, unit, coverOf, menu, menu2, setMode, MODES, saveSettings } from '../core.js'
+import { h, icon, S, api, data, go, errorBox, verb, unit, coverOf, menu, menu2, setMode, MODES, saveSettings, freshWatch } from '../core.js'
 import { surprise } from './suggestions.js'
 import { hero, wideCard, carousel, scroller, posterCard } from '../components.js'
 import { homeRow, providerLabel, MODE_NAMES } from '../metadata.js'
@@ -78,7 +78,7 @@ export async function home(ctx) {
   // 要显示的行标题在 carousel() 里单独翻（见下），这里只传英文 kind。
   const trendingRow = homeRow('TRENDING', mode, 24)
   const trendingP = trendingRow.then((r) => r.items)
-  const listP = data('anilist:list', { mode }).then((r) => r || [])
+  const listP = data('track:list', { mode }).then((r) => r || [])
   const needsLogin = !S.user && !S.settings.demo
 
   // 1a) hero banner: always Trending (never reading history)
@@ -96,10 +96,13 @@ export async function home(ctx) {
     const list = await listP.catch(() => [])
     const current = (Array.isArray(list) ? list : []).filter((e) => e.status === 'CURRENT').sort((a, b) => b.updatedAt - a.updatedAt)
     if (current.length && on('continue')) contBox.replaceChildren(scroller(h('div', { class: 'row-wide' }, current.slice(0, 12).map(wideCard)), 'wide-car'))
-    else if (!current.length && needsLogin && on('continue'))
+    else if (!current.length && needsLogin && on('continue')) {
+      // 提示跟着追踪源走：当前源是 Bangumi 就提示连 Bangumi
+      const isBgm = activeProvider() === 'bangumi'
       contBox.replaceChildren(h('div', { class: 'page', style: { paddingBottom: 0 } }, h('div', { class: 'card', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20 } },
-        h('div', null, h('b', null, t("Track your progress")), h('div', { class: 'note' }, t("Sign in to AniList to see your Continue row, or add a library folder to play local files."))),
+        h('div', null, h('b', null, t("Track your progress")), h('div', { class: 'note' }, isBgm ? t("Sign in to Bangumi to see your Continue row, or add a library folder to play local files.") : t("Sign in to AniList to see your Continue row, or add a library folder to play local files."))),
         h('div', { style: { display: 'flex', gap: 8 } }, h('button', { class: 'btn primary', onclick: () => go('/settings/trackers') }, t("Sign in")), h('button', { class: 'btn', onclick: () => go('/settings/library') }, t("Add library"))))))
+    }
   })
 
   // genre 快捷入口：显示中文，URL 参数仍是英文原值（AniList 的 genre_in 只认英文）
@@ -107,6 +110,18 @@ export async function home(ctx) {
 
   // 2) rows
   const addRow = (key, node) => slot[key].replaceChildren(node)
+
+  // 后台刷新回来的新数据：把已经显示的行就地换掉，不用整页重载。
+  // 主页一进来先显示缓存（秒开），网络刷完再把这一行悄悄更新。
+  const listArgs = (kind) => ({ provider: activeProvider(mode), kind, mode, perPage: kind === 'TRENDING' ? 24 : 20, include: (S.settings.homeFilters?.include || []), exclude: (S.settings.homeFilters?.exclude || []), category: activeCategory() })
+  const watchRow = (kind, slotKey, render) => {
+    const args = listArgs(kind)
+    freshWatch('meta:list', args, (items) => {
+      if (!Array.isArray(items) || !items.length) return
+      try { addRow(slotKey, render(items)) } catch {}
+    })
+  }
+
   if (on('tracker')) safe(slot.tracker, async () => {
     const list = await listP
     const cur = (Array.isArray(list) ? list : []).filter((e) => e.status === 'CURRENT').sort((a, b) => b.updatedAt - a.updatedAt)
@@ -116,15 +131,23 @@ export async function home(ctx) {
     const items = lib[mode] || []
     if (items.length) addRow('local', carousel(t("Local library"), items, { more: () => go('/library'), render: (x) => h('div', { class: 'poster', onclick: () => go('/library?tab=' + mode) }, h('div', { class: 'cover', style: { display: 'grid', placeItems: 'center', padding: 12, textAlign: 'center', fontWeight: 700 } }, x.title), h('div', { class: 'name' }, x.title), h('div', { class: 'sub' }, `${x.files.length} file${x.files.length === 1 ? '' : 's'}`)) }))
   }).catch(() => {})
+  const recentRow = (items) => carousel(t("Recently released"), items, { more: () => go('/updates') })
+  const trendingRowUi = (items) => carousel(t("Trending"), items, { more: () => go(`/discover/${mode}`) })
+  const popularRow = (items) => carousel(t("Popular"), items, { more: () => go(`/search?mode=${mode}&sort=POPULARITY_DESC`) })
   if (on('recent')) safe(slot.recent, async () => {
     const { items } = await homeRow('RECENT', mode, 20)
-    if (items.length) addRow('recent', carousel(t("Recently released"), items, { more: () => go('/updates') }))
+    if (items.length) addRow('recent', recentRow(items))
+    watchRow('RECENT', 'recent', recentRow)
   })
   trendingP.then((trending) => {
     const skip = on('banner') ? 8 : 0
-    if (on('trending') && trending.length > skip) addRow('trending', carousel(t("Trending"), trending.slice(skip), { more: () => go(`/discover/${mode}`) }))
+    if (on('trending') && trending.length > skip) addRow('trending', trendingRowUi(trending.slice(skip)))
+    watchRow('TRENDING', 'trending', (items) => trendingRowUi(items.slice(on('banner') ? 8 : 0)))
   }).catch(() => {})
-  if (on('popular')) homeRow('POPULAR', mode, 20).then((r) => r.items.length && addRow('popular', carousel(t("Popular"), r.items, { more: () => go(`/search?mode=${mode}&sort=POPULARITY_DESC`) }))).catch(() => {})
+  if (on('popular')) homeRow('POPULAR', mode, 20).then((r) => {
+    if (r.items.length) addRow('popular', popularRow(r.items))
+    watchRow('POPULAR', 'popular', popularRow)
+  }).catch(() => {})
 
   return page
 }

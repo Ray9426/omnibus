@@ -24,6 +24,9 @@ contextBridge.exposeInMainWorld('deepsync', {
     onToast: on('ds:toast'),
     onUpdate: on('ds:update'),
   },
+  // 内容缓存的后台刷新通知：主进程在后台刷完某个键，会推一条过来，
+  // 渲染层据此把已经显示的旧数据换成新的（不用整页重载）。
+  onFresh: on('ds:fresh'),
   platform: process.platform,
   mediaBase: 'deepsync://media/',
   zipBase: 'deepsync://zip/',

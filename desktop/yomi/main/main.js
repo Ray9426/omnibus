@@ -103,6 +103,8 @@ if (gotLock) app.whenReady().then(() => {
   store = new Store(app.getPath('userData'))
   api = createApi({
     store, safeStorage, openExternal: (u) => (/^https?:\/\//.test(u) ? shell.openExternal(u) : undefined), zipUrl, proxyUrl: proxyUrlFor('deepsync://proxy/'), streamUrl: streamUrlFor('deepsync://stream/'),
+    // 内容缓存后台刷完，推给渲染层更新已显示的数据
+    onFreshData: (bucket, prefix, args, value) => { if (win && !win.isDestroyed()) win.webContents.send('ds:fresh', { bucket, prefix, args, value }) },
     dialogs: {
       folder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory'] })).filePaths[0],
       file: async (kind) => {

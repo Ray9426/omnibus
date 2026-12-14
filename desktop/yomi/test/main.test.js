@@ -188,11 +188,12 @@ test('api: demo mode, offline fallback, tracking, incognito, path guard', async 
   const offline = async () => { throw new Error('down') }
   const api = createApi({ store, zipUrl: (f, e) => e, fetchImpl: offline })
 
+  // anilist:browse 现在带缓存：返回 { data: [items], offline, fromCache }
   let r = await api.call('anilist:browse', { mode: 'novel', sort: 'TRENDING_DESC', perPage: 5 })
-  assert.ok(r.ok && r.value.offline && r.value.data.items.length > 0)
-  assert.ok(r.value.data.items.every((m) => m.format === 'NOVEL'))
+  assert.ok(r.ok && r.value.offline && r.value.data.length > 0)
+  assert.ok(r.value.data.every((m) => m.format === 'NOVEL'))
   r = await api.call('anilist:browse', { mode: 'manga', perPage: 50 })
-  assert.ok(r.value.data.items.every((m) => m.type === 'MANGA' && m.format !== 'NOVEL'))
+  assert.ok(r.value.data.every((m) => m.type === 'MANGA' && m.format !== 'NOVEL'))
 
   assert.equal((await api.call('anilist:list', { mode: 'anime' })).value.needsLogin, true)
   await api.call('settings:set', { demo: true })

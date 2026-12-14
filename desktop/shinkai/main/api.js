@@ -6,6 +6,7 @@ const path = require('path')
 const { spawn } = require('child_process')
 const { createClient, modeFilter } = require('./anilist')
 const metadataLib = require('./metadata')
+const { COLLECTION_STATUS } = require('./bangumi')
 const bgmAuth = require('./bangumi-auth')
 const demo = require('./demo')
 const scanner = require('./scanner')
@@ -14,8 +15,9 @@ const mangadex = require('./sources/mangadex')
 const extensionsManager = require('./extensions/manager')
 const sysvolume = require('./sysvolume')
 const cloudSync = require('./sync')
+const { BUCKETS } = require('./contentcache')
 
-function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl, openExternal, safeStorage, autoSync = true, syncFetch }) {
+function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl, openExternal, safeStorage, autoSync = true, syncFetch, onFreshData }) {
   const al = createClient({ getToken: () => store.settings.trackers.anilist.token, cache: store.cache, fetchImpl })
   const metadata = metadataLib.createMetadata({ fetchImpl, cache: store.cache, getHideAdult: () => store.settings.hideAdult, getClientId: () => store.settings.trackers.mal?.clientId, getBangumiToken: () => store.settings.trackers.bangumi?.token || '' })
   const sources = { mangadex: mangadex.create({ fetchImpl, getHideAdult: () => store.settings.hideAdult }) }
@@ -27,6 +29,46 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
 
   const S = () => store.settings
   const isDemo = () => S().demo
+
+  // ---- 内容缓存（stale-while-revalidate）---------------------------------------------
+  // 命中就立刻返回（过期也先返回），网络在后台慢慢刷；没命中才阻塞等网络。
+  // 这样「第二次点进来」是秒开的，而网络数据随后会自己更新到位。
+  const content = store.content
+  // 缓存键：把参数排序后序列化，避免对象字段顺序不同导致 miss
+  const cacheKey = (prefix, args) => {
+    const norm = (v) => {
+      if (v === null || typeof v !== 'object') return v
+      if (Array.isArray(v)) return v.map(norm)
+      return Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm(v[k])]))
+    }
+    return prefix + ':' + JSON.stringify(norm(args || {}))
+  }
+  /**
+   * 包一个只读数据通道。
+   * @param {string} bucket 分桶
+   * @param {string} prefix 键前缀（区分同一分桶下的不同通道）
+   * @param {object} args   缓存键用的参数
+   * @param {() => Promise<any>} fetcher
+   * @param {{ ttl?: number }} opts
+   */
+  const cached = async (bucket, prefix, args, fetcher, opts = {}) => {
+    if (isDemo()) return { data: await fetcher(), offline: true, fromCache: false }
+    const key = cacheKey(prefix, args)
+    const hit = content.get(bucket, key, { allowStale: true })
+    if (hit) {
+      // 后台刷新；刷完把新值推给渲染层（让已经打开的页面自己更新）
+      content.refresh(bucket, key, fetcher, {
+        ttl: opts.ttl,
+        onDone: (v) => onFresh && onFresh(bucket, prefix, args, v),
+      })
+      return { data: hit.value, offline: false, fromCache: true, stale: hit.expired }
+    }
+    const value = await fetcher()
+    content.set(bucket, key, value, opts.ttl)
+    return { data: value, offline: false, fromCache: false }
+  }
+  // 渲染层订阅：后台刷新完成后主动推一次新数据（main.js 注入）
+  let onFresh = onFreshData || null
   const hasToken = () => !!S().trackers.anilist.token
   const adult = () => (S().hideAdult ? { isAdult: false } : {})
 
@@ -44,6 +86,28 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
   const serialise = (e) => ({ code: e.code, message: e.message })
 
   const isSrc = (id) => typeof id === 'string' && (id.startsWith('src-') || id.startsWith('meta-')) // (meta- = a MAL / MangaBaka title with no AniList match) titles opened straight from a source have no tracker id
+  const isBangumiId = (id) => typeof id === 'string' && id.startsWith('meta-bangumi-')
+  const hasBangumiToken = () => !!S().trackers.bangumi?.token
+  // Bangumi 的 slim subject → app 的媒体形状（收藏盒里的条目只有精简字段）
+  const bgmSlimMedia = (s, mode) => ({
+    id: 'meta-bangumi-' + s.id,
+    isMeta: true,
+    meta: { provider: 'bangumi', id: s.id, mode, names: [s.name, s.name_cn].filter(Boolean), tags: [], category: null },
+    type: mode === 'anime' ? 'ANIME' : 'MANGA',
+    format: mode === 'anime' ? 'TV' : 'MANGA',
+    status: null,
+    siteUrl: `https://bgm.tv/subject/${s.id}`,
+    title: { romaji: s.name_cn || s.name, english: s.name_cn || s.name, native: s.name || s.name_cn, userPreferred: s.name_cn || s.name },
+    synonyms: [s.name].filter((n) => n && n !== (s.name_cn || s.name)),
+    coverImage: { large: s.images?.medium || s.images?.common || s.images?.large || '', extraLarge: s.images?.large || '' },
+    bannerImage: null,
+    description: s.short_summary || '',
+    genres: [], tags: [], averageScore: s.score ? Math.round(s.score * 10) : null,
+    popularity: s.collection_total || 0, seasonYear: Number(String(s.date || '').slice(0, 4)) || null,
+    startDate: null, isAdult: false,
+    episodes: s.eps || null, chapters: s.eps || null, volumes: s.volumes || null,
+    studios: { nodes: [] }, characters: { edges: [] }, relations: { edges: [] }, recommendations: { nodes: [] },
+  })
   const h = {
     // ---- settings --------------------------------------------------------------------------------------------
     'settings:get': async () => store.publicSettings(),
@@ -54,8 +118,17 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     },
 
     // ---- metadata (AniList) ----------------------------------------------------------------------------------
-    'anilist:browse': ({ mode = 'anime', ...o }) =>
-      live(() => al.browse({ ...modeFilter(mode), ...adult(), ...o }), () => demo.browse({ ...modeFilter(mode), ...o })),
+    'anilist:browse': async ({ mode = 'anime', ...o }) => {
+      // live() 保住「离线时回落 demo 数据」的语义；cached() 外面再套一层做内容缓存。
+      // offline 只在真的走了回落时为 true —— 缓存命中说明之前成功拿到过数据。
+      let off = false
+      const r = await cached('search', 'anilist:browse', { mode, ...o }, async () => {
+        const res = await live(async () => (await al.browse({ ...modeFilter(mode), ...adult(), ...o })).items, () => demo.browse({ ...modeFilter(mode), ...o }).items)
+        off = res.offline
+        return res.data
+      })
+      return { data: r.data, offline: off, fromCache: r.fromCache, hasNext: r.data?.length >= (o.perPage || 20) }
+    },
     // ---- metadata providers (AniList / MyAnimeList / MangaBaka), the same calls the mobile app makes ---------------------------
     'meta:supports': ({ provider, mode }) => metadata.supports(provider, mode),
     'meta:list': async ({ provider = 'anilist', kind = 'TRENDING', mode = 'anime', perPage = 20, include = [], exclude = [], category }) => {
@@ -65,15 +138,23 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
         return live(async () => (await al.browse(f)).items, () => demo.browse({ ...modeFilter(mode), sort, perPage }).items)
       }
       const has = (m, g) => m.genres.some((x) => x.toLowerCase() === g.toLowerCase())
-      const items = (await metadata.list({ provider, kind, mode, limit: perPage * (include.length || exclude.length ? 3 : 1), category }))
-        .filter((m) => include.every((g) => has(m, g)) && !exclude.some((g) => has(m, g))).slice(0, perPage)
-      return { data: items, offline: false }
+      return cached('home', 'meta:list', { provider, kind, mode, perPage, include, exclude, category }, async () => {
+        const items = (await metadata.list({ provider, kind, mode, limit: perPage * (include.length || exclude.length ? 3 : 1), category }))
+          .filter((m) => include.every((g) => has(m, g)) && !exclude.some((g) => has(m, g))).slice(0, perPage)
+        return items
+      })
     },
     'meta:search': async ({ provider = 'anilist', query, mode = 'anime', perPage = 24, category }) => {
       if (provider === 'anilist') return live(async () => (await al.browse({ ...modeFilter(mode), ...adult(), search: query, sort: 'SEARCH_MATCH', perPage })).items, () => [])
-      return { data: await metadata.list({ provider, mode, limit: perPage, search: query, kind: 'POPULAR', category }), offline: false }
+      return cached('search', 'meta:search', { provider, query, mode, perPage, category }, async () =>
+        await metadata.list({ provider, mode, limit: perPage, search: query, kind: 'POPULAR', category }))
     },
-    'meta:byId': async ({ provider, id, mode }) => (provider === 'anilist' ? al.details(Number(id)) : metadata.byId({ provider, id, mode })),
+    // 注意：这一通道返回**裸 media**（不是 {data,...} 包）—— 渲染层的 buildMetaMedia 直接用返回值。
+    'meta:byId': async ({ provider, id, mode }) => {
+      const r = await cached('detail', 'meta:byId', { provider, id, mode }, async () =>
+        provider === 'anilist' ? await al.details(Number(id)) : await metadata.byId({ provider, id, mode }))
+      return r.data
+    },
     // The tracker's entry for a title (opened from a source or a MAL / MangaBaka list): search by each name, rank by name + kind, null when unsure.
     'meta:resolve': async ({ provider = 'anilist', names = [], tags = [], sourceName = '', mode = 'anime' }) => {
       const profile = metadataLib.profileOf({ names, tags, sourceName })
@@ -87,20 +168,89 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       }
       return metadataLib.bestMatch(profile, [...pool.values()])
     },
+    // ---- 统一追踪层：按当前元数据源分流 ------------------------------------------------
+    // 追踪（收藏状态 / 进度 / 评分）现在跟着 metadata provider 走：
+    //   bangumi → Bangumi 的 collections（收藏盒），写用 POST/PATCH /v0/users/-/collections/{id}
+    //   其它     → AniList 的 mediaListEntry
+    // 返回的条目形状统一：{ mediaId, status, progress, score, updatedAt, media }
+    'track:list': async ({ mode = 'anime' } = {}) => {
+      const provider = S().metadata || 'anilist'
+      if (provider === 'bangumi') {
+        if (!hasBangumiToken()) return { data: [], needsLogin: true, offline: false, provider }
+        const subjectType = mode === 'anime' ? 2 : 1
+        const j = await metadata.collections({ provider: 'bangumi', username: '-', subjectType, limit: 100 })
+        const entries = (j?.data || []).map((c) => {
+          const s = c.subject || {}
+          const status = COLLECTION_STATUS[c.type] || 'PLANNING'
+          return {
+            mediaId: 'meta-bangumi-' + c.subject_id,
+            provider: 'bangumi',
+            status,
+            progress: c.ep_status || 0,
+            score: c.rate || 0,
+            comment: c.comment || '',
+            updatedAt: c.updated_at ? Date.parse(c.updated_at) / 1000 : 0,
+            media: bgmSlimMedia(s, mode),
+          }
+        })
+        return { data: entries, offline: false, provider }
+      }
+      return h['anilist:list']({ mode })
+    },
+    'track:entry': async ({ mediaId, mode }) => {
+      if (isBangumiId(mediaId)) {
+        const subjectId = Number(String(mediaId).split('-').pop())
+        const c = await metadata.bgmCollectionFor({ provider: 'bangumi', subjectId }).catch(() => null)
+        if (!c) return { data: null, provider: 'bangumi' }
+        return { data: { mediaId, provider: 'bangumi', status: c.status, progress: c.epStatus, score: c.rate, comment: c.comment, updatedAt: 0 }, provider: 'bangumi' }
+      }
+      return h['anilist:entry']({ mediaId, mode })
+    },
+    'track:save': async ({ mediaId, mode, status, progress, score, comment }) => {
+      if (isBangumiId(mediaId)) {
+        const subjectId = Number(String(mediaId).split('-').pop())
+        const existing = await metadata.bgmCollectionFor({ provider: 'bangumi', subjectId }).catch(() => null)
+        const fn = existing ? 'bgmPatch' : 'bgmSave'
+        return { data: await metadata[fn]({ provider: 'bangumi', subjectId, mode, status, progress, score, comment }), provider: 'bangumi' }
+      }
+      return h['anilist:save']({ mediaId, mode, status, progress, score })
+    },
+    'track:remove': async ({ entryId, mediaId, mode }) => {
+      if (isBangumiId(mediaId)) {
+        // Bangumi 没有「删除收藏」端点，只能置为「抛弃」—— 与其在列表里留下空条目，不如显式标记
+        const subjectId = Number(String(mediaId).split('-').pop())
+        await metadata.bgmPatch({ provider: 'bangumi', subjectId, mode, status: 'DROPPED' })
+        return { data: true, provider: 'bangumi' }
+      }
+      return h['anilist:remove']({ entryId, mediaId, mode })
+    },
+
     // ---- Bangumi ----
     // 分类列表（双列下拉的左列用）：Bangumi 自己的分类体系。
     'bgm:categories': ({ mode }) => ({ data: metadata.categories({ provider: 'bangumi', mode }) }),
     // 分类浏览：/v0/subjects 端点，一页能拿 100 条（搜索端点上限只有 20）。
     'bgm:browse': async ({ mode = 'anime', category, limit = 50, sort = 'rank', year, offset = 0 }) => {
-      const data = await metadata.browse({ provider: 'bangumi', mode, category, limit, sort, year, offset })
-      return { data, offline: false }
+      const r = await cached('home', 'bgm:browse', { mode, category, limit, sort, year, offset }, async () =>
+        await metadata.browse({ provider: 'bangumi', mode, category, limit, sort, year, offset }))
+      return { data: r.data, offline: r.offline, fromCache: r.fromCache }
+    },
+    // 站内评论（吐槽）：v0 API 没有评论端点，走网页端解析
+    'bgm:comments': async ({ subjectId, limit = 20 }) => {
+      const r = await cached('detail', 'bgm:comments', { subjectId, limit }, async () =>
+        await metadata.bgmComments({ provider: 'bangumi', subjectId, limit }))
+      return { data: r.data, offline: r.offline, fromCache: r.fromCache }
     },
     // 中文章节名
-    'bgm:episodes': async ({ subjectId }) => ({ data: await metadata.episodes({ provider: 'bangumi', subjectId }) }),
+    'bgm:episodes': async ({ subjectId }) => {
+      const r = await cached('episodes', 'bgm:episodes', { subjectId }, async () => await metadata.episodes({ provider: 'bangumi', subjectId }))
+      return { data: r.data, offline: r.offline, fromCache: r.fromCache }
+    },
     // 收藏盒：公开收藏不需 token，带 token 可见私有收藏
     'bgm:collections': async ({ username = '-', subjectType, collectionType, limit = 50, offset = 0 }) => {
-      const j = await metadata.collections({ provider: 'bangumi', username, subjectType, collectionType, limit, offset })
-      return { data: j?.data || [], total: j?.total || 0 }
+      const r = await cached('collections', 'bgm:collections', { username, subjectType, collectionType, limit, offset }, async () =>
+        await metadata.collections({ provider: 'bangumi', username, subjectType, collectionType, limit, offset }))
+      const j = r.data
+      return { data: j?.data || [], total: j?.total || 0, fromCache: r.fromCache }
     },
     // Bangumi OAuth 登录：本地起回调服务 → 打开系统浏览器 → 用户点「授权」→ 换 token。
     'bgm:login': async ({ clientId, clientSecret } = {}) => {
@@ -122,21 +272,38 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       return true
     },
     'bgm:me': async () => {
+      // 没登录就不发请求 —— 否则每次启动都要等一次 401（网络慢时会拖住 splash）
+      if (!hasBangumiToken()) return { user: null }
       const u = await metadata.me({ provider: 'bangumi' })
       return { user: u ? { id: u.id, name: u.nickname || u.username, avatar: u.avatar?.large || u.avatar?.medium || '' } : null }
     },
-    'anilist:details': ({ id }) => live(() => al.details(id), () => demo.details(id)),
-    'anilist:schedule': ({ from, to }) => live(() => al.schedule(from, to), () => demo.schedule(from, to)),
+    'anilist:details': async ({ id }) => {
+      const r = await cached('detail', 'anilist:details', { id }, async () => await al.details(id))
+      return { data: r.data, offline: r.offline, fromCache: r.fromCache }
+    },
+    'anilist:schedule': async ({ from, to }) => {
+      // 日程跟着元数据源走：Bangumi 用 /calendar 的周视图，AniList 用 AiringSchedule
+      if ((S().metadata || 'anilist') === 'bangumi') {
+        const r = await cached('schedule', 'bgm:schedule', { from, to }, async () => await metadata.bgmSchedule({ provider: 'bangumi', from, to }))
+        return { data: r.data, offline: r.offline, fromCache: r.fromCache }
+      }
+      const r = await cached('schedule', 'anilist:schedule', { from, to }, async () => await al.schedule(from, to))
+      return { data: r.data, offline: r.offline, fromCache: r.fromCache }
+    },
     'anilist:recent': async () => {
       const now = Math.floor(Date.now() / 1000)
-      return live(
-        async () => {
-          const items = await al.schedule(now - 3 * 86400, now)
-          const seen = new Set()
-          return items.filter((i) => !i.media.isAdult || !S().hideAdult).reverse().filter((i) => (seen.has(i.media.id) ? false : seen.add(i.media.id)))
-        },
-        () => demo.MEDIA.filter((m) => m.type === 'ANIME' && m.status === 'RELEASING').map((m, i) => ({ airingAt: now - i * 5400, episode: (m.nextAiringEpisode?.episode || 2) - 0, media: m })),
-      )
+      // 最近更新也跟源走：Bangumi 用 calendar 里今天播的那批
+      if ((S().metadata || 'anilist') === 'bangumi') {
+        const r = await cached('schedule', 'bgm:recent', {}, async () => await metadata.bgmRecent({ provider: 'bangumi' }))
+        return { data: r.data, offline: false, fromCache: r.fromCache }
+      }
+      const r = await cached('schedule', 'anilist:recent', {}, async () => {
+        const items = await al.schedule(now - 3 * 86400, now)
+        const seen = new Set()
+        return items.filter((i) => !i.media.isAdult || !S().hideAdult).reverse().filter((i) => (seen.has(i.media.id) ? false : seen.add(i.media.id)))
+      })
+      if (isDemo()) return { data: demo.MEDIA.filter((m) => m.type === 'ANIME' && m.status === 'RELEASING').map((m, i) => ({ airingAt: now - i * 5400, episode: (m.nextAiringEpisode?.episode || 2) - 0, media: m })), offline: true }
+      return { data: r.data, offline: false, fromCache: r.fromCache }
     },
 
     // ---- tracker account -------------------------------------------------------------------------------------
@@ -266,7 +433,6 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     'ext:status': () => ext.status(),
     'ext:progress': () => ({ ...ext.runtime.state }),
     'ext:setup': ({ force } = {}) => ext.ensure({ force }),
-    'ext:checkUpdate': ({ force } = {}) => ext.checkUpdate({ force }),
     'ext:setJava': async ({ javaPath }) => (store.patchSettings({ extensions: { javaPath: String(javaPath || '') } }), ext.stop(), ext.status()),
     'ext:accept': async () => (store.patchSettings({ extensions: { acceptedRisk: true } }), true),
     'ext:repos': async () => ext.repos(),
@@ -296,13 +462,13 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       // Sources that keep the sound in its own file (Mangayomi `audios`, Aniyomi `audioTracks`): the player plays it alongside the video.
       audios: (video.audios || []).map((t) => ({ label: t.label || '', url: streamUrl(t.url, video.headers), hls: /\.m3u8(\?|#|$)/i.test(t.url) })),
     }),
-    'ext:streamLog': () => require('./serve').streamLog.slice(-30),
     'ext:stop': async () => (ext.stop(), true),
 
     // ---- system ------------------------------------------------------------------------------------------------
     'system:volume': ({ delta }) => sysvolume.change(delta),
     'player:mpv': ({ file }) => (isAllowed(file) ? launchMpv(['--force-window=yes', ...mpvLangArgs(), file]) : { error: 'Path is outside your library folders' }),
     // Online (extension) video: headers such as Referer/User-Agent are passed through to mpv.
+    'ext:streamLog': () => require('./serve').streamLog.slice(-30),
     'ext:mpv': ({ url, headers = {}, subtitles = [], audios = [], title }) => {
       if (!/^https?:\/\//i.test(url || '')) return { error: 'Not a web video address' }
       const args = ['--force-window=yes', ...mpvLangArgs()]
@@ -319,6 +485,25 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     },
 
     'cache:clear': async () => (store.cache.clear(), true),
+    // ---- 缓存管理（设置页 > 数据与备份 > 缓存管理）--------------------------------
+    // 每桶的条目数与占用大小，按项目分开管理。
+    'cache:stats': async () => {
+      const buckets = store.content.stats()
+      return {
+        buckets,
+        total: {
+          entries: buckets.reduce((n, b) => n + b.entries, 0),
+          bytes: buckets.reduce((n, b) => n + b.bytes, 0),
+        },
+      }
+    },
+    // 只清某一桶；bucket 为空则全清
+    'cache:clearBucket': async ({ bucket } = {}) => {
+      if (!bucket) return { cleared: store.content.clearAll() }
+      const n = store.content.clearBucket(bucket)
+      store.cache.clear()
+      return { cleared: n, bucket }
+    },
     'dialog:folder': async () => {
       const p = await dialogs.folder?.()
       return p || null
@@ -395,10 +580,29 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     return ['--alang=jpn,ja,jp', ...(sl === 'off' ? ['--sid=no'] : [`--slang=${MPV_LANGS[sl] || sl}`])]
   }
 
+  // On Windows mpv is rarely on PATH: look next to the app (resources/mpv), then in the usual per-user and package-manager locations.
+  function resolveMpv() {
+    const set = S().player.mpvPath || 'mpv'
+    if (process.platform !== 'win32' || set !== 'mpv') return set
+    const env = process.env
+    const spots = [
+      process.resourcesPath && path.join(process.resourcesPath, 'mpv', 'mpv.exe'),
+      env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs', 'mpv', 'mpv.exe'),
+      env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'mpv.exe'),
+      env.ProgramFiles && path.join(env.ProgramFiles, 'mpv', 'mpv.exe'),
+      env.USERPROFILE && path.join(env.USERPROFILE, 'scoop', 'shims', 'mpv.exe'),
+      env.ProgramData && path.join(env.ProgramData, 'chocolatey', 'bin', 'mpv.exe'),
+    ].filter(Boolean)
+    return spots.find((f) => fs.existsSync(f)) || 'mpv'
+  }
+  const MPV_HINT = process.platform === 'win32'
+    ? 'mpv was not found. Install it from mpv.io (or `choco install mpv` / `scoop install mpv`), or set its path in Settings > Player.'
+    : 'mpv was not found. Install it (e.g. `sudo pacman -S mpv`) or set its path in Settings > Player.'
+
   function launchMpv(args) {
     return new Promise((resolve) => {
-      const p = spawn(S().player.mpvPath || 'mpv', args, { detached: true, stdio: 'ignore' })
-      p.once('error', (e) => resolve({ error: e.code === 'ENOENT' ? 'mpv was not found. Install it (e.g. `sudo pacman -S mpv`) or set its path in Settings > Player.' : e.message }))
+      const p = spawn(resolveMpv(), args, { detached: true, stdio: 'ignore' })
+      p.once('error', (e) => resolve({ error: e.code === 'ENOENT' ? MPV_HINT : e.message }))
       p.once('spawn', () => (p.unref(), resolve({ ok: true })))
     })
   }

@@ -153,7 +153,7 @@ export function extPanel({ media, mode, progress = 0, onProgress, close }) {
             h('span', { class: 'note' }, r.auto ? `${t("Matched automatically on")} ${srcLabel(cur)}.` : ''),
             h('button', { class: 'btn sm', onclick: async () => { await setLink(linkKey(cur.id, media.id), null); await setLink(autoKey(media.id), null); search(cur, []) } }, t("Change series"))),
           chapterList({ source: cur, chapters: d.chapters, title: titleOf(media), media, mode, progress, onProgress: prog,
-            onMark: async (c) => { try { const x = await api('anilist:save', { mediaId: media.id, mode, status: 'CURRENT', progress: Math.floor(c.number) }); prog(x); show(cur) } catch (e) { toast(e.message, true) } } }))
+            onMark: async (c) => { try { const x = await api('track:save', { mediaId: media.id, mode, status: 'CURRENT', progress: Math.floor(c.number) }); prog(x); show(cur) } catch (e) { toast(e.message, true) } } }))
       } catch (e) {
         area.replaceChildren(emptyBox(t("Could not load"), e.message, h('button', { class: 'btn', onclick: async () => { await setLink(linkKey(cur.id, media.id), null); await setLink(autoKey(media.id), null); search(cur, []) } }, t("Pick another series"))))
       }

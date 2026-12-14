@@ -234,14 +234,54 @@ const panes = {
     } }, icon('download', 18), t("Export"))),
     row(t("Import backup"), t("Merges a previously exported file"), h('button', { class: 'btn', onclick: () => file.click() }, t("Import"))), file,
     row(t("Import Android backup"), t("Reads a .bk.zip from the Android app, Kototoro or Usagi. Only titles tracked with AniList there can be brought over (favourites, categories, history)."), h('button', { class: 'btn', onclick: () => androidFile.click() }, t("Import"))), androidFile,
-    row(t("Clear cache"), t("Forget cached AniList responses"), h('button', { class: 'btn', onclick: async () => { await api('cache:clear'); toast(t("Cache cleared")) } }, t("Clear"))),
+    cachePane(),
     row(t("Data folder"), t("Where settings and progress are stored"), h('button', { class: 'btn', onclick: () => api('app:openDataDir') }, icon('folder', 18), t("Open")))]
   },
   about() {
+    const link = (href, text) => h('a', { href: '#', onclick: (e) => { e.preventDefault(); window.open(href) } }, text)
     return [h('div', { class: 'card', style: { display: 'flex', gap: 18, alignItems: 'center' } }, h('img', { src: 'assets/icon.png', width: 72, height: 72, style: { borderRadius: 18 }, alt: '' }),
       h('div', null, h('h3', { style: { fontSize: 22 } }, t("Shinkai")), h('div', { class: 'note' }, t("Version 0.1.0 · GPL-3.0 · Linux")))),
-      h('p', { class: 'note', style: { marginTop: 18 } }, t("Shinkai is the desktop companion to DeepSync (Yugen) for Android; the Android app is built on Kotatsu and DropSauce. The layout takes its design cues from Seanime. Metadata comes from AniList; chapter pages from MangaDex or your own files."))]
+      h('p', { class: 'note', style: { marginTop: 18 } }, t("Shinkai is the desktop companion to DeepSync (Yugen) for Android; the Android app is built on Kotatsu and DropSauce. The layout takes its design cues from Seanime. Metadata comes from AniList; chapter pages from MangaDex or your own files.")),
+      // 项目地址：主页、源码、发布页
+      h('div', { class: 'card', style: { marginTop: 14 } },
+        h('div', { class: 'h3', style: { marginTop: 0 } }, t("Project links")),
+        h('dl', { class: 'kv' },
+          h('dt', null, t("Homepage")), h('dd', null, link('https://github.com/Ray9426/omnibus', 'github.com/Ray9426/omnibus')),
+          h('dt', null, t("Source code")), h('dd', null, link('https://github.com/Ray9426/omnibus', t("github.com/Ray9426/omnibus/tree/main")),
+          h('dt', null, t("Releases")), h('dd', null, link('https://github.com/Ray9426/omnibus/releases', 'github.com/Ray9426/omnibus/releases')),
+          h('dt', null, t("Upstream project")), h('dd', null, link('https://github.com/Project-DeepSync/Yugen', 'github.com/Project-DeepSync/Yugen')),
+          h('dt', null, t("Bangumi")), h('dd', null, link('https://bgm.tv', 'bgm.tv')),
+          h('dt', null, t("AniList")), h('dd', null, link('https://anilist.co', 'anilist.co'))))),
+      h('p', { class: 'note', style: { marginTop: 14 } }, t("Released under the GPL-3.0 licence. Built on the open source of Project-DeepSync/Yugen."))]
   },
+}
+
+// ---- 缓存管理：按项目分开管理 -------------------------------------------------
+// 主进程把内容缓存分成 7 桶（首页 / 详情 / 搜索 / 日程 / 收藏 / 章节 / 图片），
+// 每桶可以单独清，也可以全清。缓存让「第二次点进来」秒开。
+const fmtSize = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`)
+const fmtWhen = (ts) => (ts ? new Date(ts).toLocaleString() : '—')
+function cachePane() {
+  const box = h('div', { class: 'card' })
+  const head = h('div', { class: 'h3', style: { marginTop: 0 } }, t("Cache management"))
+  const list = h('div')
+  const total = h('div', { class: 'note', style: { marginTop: 10 } })
+  const draw = async () => {
+    const st = await api('cache:stats').catch(() => null)
+    if (!st) { list.replaceChildren(h('p', { class: 'note' }, t("Cache information is unavailable."))); return }
+    list.replaceChildren(...st.buckets.map((b) => h('div', { class: 's-row' },
+      h('div', null, h('b', null, b.label), h('div', { class: 'd' }, b.desc)),
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+        h('span', { class: 'note' }, `${b.entries} ${t("items")} · ${fmtSize(b.bytes)}`),
+        h('button', { class: 'btn sm', onclick: async (e) => { e.target.disabled = true; await api('cache:clearBucket', { bucket: b.id }); await draw(); toast(t("Cache cleared")) } }, t("Clear"))))))
+    total.textContent = `${t("Total")}: ${st.total.entries} ${t("items")} · ${fmtSize(st.total.bytes)} · ${t("Last updated")}: ${fmtWhen(Math.max(...st.buckets.map((x) => x.newest || 0)))}`
+  }
+  box.append(head,
+    h('p', { class: 'note' }, t("Cached content opens instantly; the app refreshes it in the background when you come back. Clear any category you no longer need.")),
+    list, total,
+    h('div', { style: { marginTop: 14 } }, h('button', { class: 'btn danger', onclick: async () => { await api('cache:clearBucket', {}); await api('cache:clear'); await draw(); toast(t("Cache cleared")) } }, icon('trash', 18), t("Clear all cached content"))))
+  draw()
+  return box
 }
 
 export async function settings({ params }) {

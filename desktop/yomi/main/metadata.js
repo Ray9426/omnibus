@@ -185,6 +185,17 @@ function createMetadata({ fetchImpl = globalThis.fetch, cache, getHideAdult = ()
     categories: ({ provider, mode = 'anime' }) => (provider === 'bangumi' ? categoriesFor(mode) : []),
     episodes: ({ provider, subjectId }) => (provider === 'bangumi' ? bgm.episodes(Number(subjectId)) : Promise.resolve([])),
     collections: ({ provider, ...o }) => (provider === 'bangumi' ? bgm.collections(o) : Promise.resolve(null)),
+    // Bangumi 收藏盒的读写与查询（追踪层用）
+    bgmSave: ({ provider, ...o }) => (provider === 'bangumi' ? bgm.saveCollection(o) : Promise.reject(new Error('not bangumi'))),
+    bgmPatch: ({ provider, ...o }) => (provider === 'bangumi' ? bgm.patchCollection(o) : Promise.reject(new Error('not bangumi'))),
+    bgmCollectionFor: ({ provider, subjectId }) => (provider === 'bangumi' ? bgm.collectionFor(subjectId) : Promise.resolve(null)),
+    bgmEpisodesFor: ({ provider, subjectId }) => (provider === 'bangumi' ? bgm.episodesFor(subjectId) : Promise.resolve([])),
+    bgmSaveEpisodes: ({ provider, ...o }) => (provider === 'bangumi' ? bgm.saveEpisodes(o) : Promise.reject(new Error('not bangumi'))),
+    // Bangumi 站内评论（吐槽）：网页端解析
+    bgmComments: ({ provider, subjectId, limit = 20 }) => (provider === 'bangumi' ? bgm.comments(subjectId, limit) : Promise.resolve([])),
+    // Bangumi 日程（周视图）与最近更新
+    bgmSchedule: ({ provider, ...o }) => (provider === 'bangumi' ? bgm.schedule(o) : Promise.resolve([])),
+    bgmRecent: ({ provider }) => (provider === 'bangumi' ? bgm.recent() : Promise.resolve([])),
     me: ({ provider }) => (provider === 'bangumi' ? bgm.me() : Promise.resolve(null)),
   }
 }

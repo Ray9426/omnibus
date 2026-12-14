@@ -1,5 +1,5 @@
 import { t } from './i18n/index.js'
-import { h, icon, S, api, go, onLeave, titleOf, coverOf, bannerOf, modeOf, unit, totalOf, pretty, menu, switchEl, segmented, saveSettings, currentPath, toast } from './core.js'
+import { h, icon, S, api, go, onLeave, titleOf, coverOf, bannerOf, modeOf, unit, totalOf, pretty, menu, switchEl, segmented, saveSettings, currentPath, toast, trackerProvider } from './core.js'
 
 import { openMedia, openPrefsSheet } from './metadata.js'
 import { zhFormat, zhGenre, zhStatus } from './i18n/zh-title.js'
@@ -9,16 +9,14 @@ export const mediaLink = (m) => `/media/${modeOf(m)}/${m.id}`
 export function posterCard(m, { entry, sub, onclick } = {}) {
   const total = totalOf(m)
   const pct = entry && total ? Math.min(100, (entry.progress / total) * 100) : entry?.progress ? 8 : 0
-  const meta = [zhFormat(m.format), m.seasonYear || m.startDate?.year].filter(Boolean).join(' · ')
-  // Same card as the Android grid: the title sits on a bottom scrim inside the cover; a line below only when the caller gives one.
-  return h('div', { class: 'poster', title: meta, onclick: onclick || (() => openMedia(m)) },
+  return h('div', { class: 'poster', onclick: onclick || (() => openMedia(m)) },
     h('div', { class: 'cover' },
       entry && h('div', { class: 'pbar' }, h('b', { style: { width: pct + '%' } })),
       h('img', { src: coverOf(m), alt: '', loading: 'lazy', draggable: false }),
       m.averageScore ? h('div', { class: 'score' }, icon('star', 12), (m.averageScore / 10).toFixed(1)) : null,
-      entry ? h('div', { class: 'tag' }, `${entry.progress}${total ? ' / ' + total : ''}`) : m.nextAiringEpisode ? h('div', { class: 'tag' }, 'Ep ' + m.nextAiringEpisode.episode) : null,
-      h('div', { class: 'name' }, titleOf(m))),
-    sub ? h('div', { class: 'sub' }, sub) : null)
+      entry ? h('div', { class: 'tag' }, `${entry.progress}${total ? ' / ' + total : ''}`) : m.nextAiringEpisode ? h('div', { class: 'tag' }, 'Ep ' + m.nextAiringEpisode.episode) : null),
+    h('div', { class: 'name' }, titleOf(m)),
+    h('div', { class: 'sub' }, sub ?? [zhFormat(m.format), m.seasonYear || m.startDate?.year].filter(Boolean).join(' · ')))
 }
 
 // "Continue" card: next episode/chapter for a tracked title. Every card uses the same layout (poster on the left, text on
@@ -154,8 +152,8 @@ export function hero(items, { style = 'spotlight', autoRotate = true, tools } = 
     title.textContent = titleOf(m)
     title.onclick = () => openMedia(m)
     meta.replaceChildren(...[
-      m.averageScore ? h('span', null, `★ ${(m.averageScore / 10).toFixed(1)}`) : null, pretty(m.format), m.seasonYear || m.startDate?.year,
-      it.entry ? `${unit(mode)} ${it.entry.progress + 1}${totalOf(m) ? ' of ' + totalOf(m) : ''}` : m.genres?.slice(0, 3).join(' · '),
+      m.averageScore ? h('span', null, `★ ${(m.averageScore / 10).toFixed(1)}`) : null, zhFormat(m.format), m.seasonYear || m.startDate?.year,
+      it.entry ? `${unit(mode)} ${it.entry.progress + 1}${totalOf(m) ? ' of ' + totalOf(m) : ''}` : m.genres?.slice(0, 3).map(zhGenre).join(' · '),
     ].filter(Boolean).flatMap((x, k) => (k ? [h('i', { class: 'sep' }, '•'), x] : [x])).map((x) => (typeof x === 'string' || typeof x === 'number' ? h('span', null, x) : x)))
     dots.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === idx))
   }
@@ -178,8 +176,15 @@ export function buildSidebar() {
   const incog = nav('eyeoff', t("Incognito"), null, { onclick: async () => { await saveSettings({ incognito: !S.settings.incognito }); sync(); toast(S.settings.incognito ? 'Incognito on — progress is not saved or synced' : 'Incognito off') } })
   const avatar = h('div', { class: 'avatar', title: t("Account"), onclick: (e) => accountMenu(e.currentTarget) })
 
+  // Windows-style navigation pane: compact icon rail by default, the menu button expands it to show labels (remembered).
+  const setOpen = (on) => { document.body.classList.toggle('nav-open', on); try { localStorage.setItem('ds.navOpen', on ? '1' : '0') } catch {} }
+  try { document.body.classList.toggle('nav-open', localStorage.getItem('ds.navOpen') === '1') } catch {}
+  const burger = nav('menu', t("Menu"), null, { onclick: () => setOpen(!document.body.classList.contains('nav-open')) })
+  burger.classList.add('burger')
+
   side.replaceChildren(
-    h('img', { class: 'logo', src: 'assets/icon.png', alt: t("Shinkai preferences"), title: t("Shinkai preferences"), role: 'button', onclick: () => openPrefsSheet() }),
+    burger,
+    h('img', { class: 'logo', src: 'assets/icon.png', alt: t("Yomi preferences"), title: t("Yomi preferences"), role: 'button', onclick: () => openPrefsSheet() }),
     nav('home', t("Home"), '/'),
     nav('calendar', t("Schedule"), '/schedule', { badge: 'sched-badge' }),
     nav('list', t("My lists"), '/lists'),
@@ -224,21 +229,28 @@ async function syncAll() {
 }
 
 function accountMenu(anchor) {
-  const u = S.user
+  // 账号菜单跟着追踪源走：当前源是谁就显示谁，退出也退出那个源
+  const isBgm = trackerProvider() === 'bangumi'
+  const u = isBgm ? S.bgmUser : S.user
   menu(anchor, [
-    u ? { label: `${t("Signed in as")} ${u.name}`, icon: 'user', run: () => go('/settings/trackers') } : { label: 'Sign in to AniList', icon: 'user', run: () => go('/settings/trackers') },
-    { label: 'Settings', icon: 'gear', run: () => go('/settings') },
-    u && { label: 'Sign out', icon: 'x', run: async () => { await api('anilist:logout'); S.user = null; window.dispatchEvent(new Event('ds:user')); window.dispatchEvent(new Event('ds:refresh')) } },
+    u ? { label: `${t("Signed in as")} ${u.name}`, icon: 'user', run: () => go('/settings/trackers') }
+      : { label: isBgm ? t('Sign in to Bangumi') : t('Sign in to AniList'), icon: 'user', run: () => go('/settings/trackers') },
+    { label: t('Settings'), icon: 'gear', run: () => go('/settings') },
+    u && { label: t('Sign out'), icon: 'x', run: async () => {
+      if (isBgm) { await api('bgm:logout'); S.bgmUser = null }
+      else { await api('anilist:logout'); S.user = null }
+      window.dispatchEvent(new Event('ds:user')); window.dispatchEvent(new Event('ds:refresh'))
+    } },
   ].filter(Boolean))
 }
 
 // "Yugen preferences" popover from the hero's ⋮ button (incognito, layout, library).
 export function prefsMenu(anchor) {
   menu(anchor, [
-    { label: 'Incognito mode', icon: 'eyeoff', keep: true, right: switchEl(S.settings.incognito, async (v) => { await saveSettings({ incognito: v }); window.dispatchEvent(new Event('ds:route')) }) },
-    { label: 'Home layout', icon: 'sliders', run: () => go('/settings/home') },
-    { label: 'Local library', icon: 'library', run: () => go('/library') },
-    { label: 'Settings', icon: 'gear', run: () => go('/settings') },
+    { label: t('Incognito mode'), icon: 'eyeoff', keep: true, right: switchEl(S.settings.incognito, async (v) => { await saveSettings({ incognito: v }); window.dispatchEvent(new Event('ds:route')) }) },
+    { label: t('Home layout'), icon: 'sliders', run: () => go('/settings/home') },
+    { label: t('Local library'), icon: 'library', run: () => go('/library') },
+    { label: t('Settings'), icon: 'gear', run: () => go('/settings') },
   ])
 }
 

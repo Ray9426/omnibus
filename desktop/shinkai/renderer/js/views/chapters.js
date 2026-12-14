@@ -56,7 +56,7 @@ export function chaptersPage({ media, mode, entry, local, autoplay = false }) {
 
   async function markAll() {
     if (!total) return toast(t("Total chapter count unknown"), true)
-    try { onProgress(await api('anilist:save', { mediaId: media.id, mode, status: 'COMPLETED', progress: total })) } catch (e) { toast(e.message, true) }
+    try { onProgress(await api('track:save', { mediaId: media.id, mode, status: 'COMPLETED', progress: total })) } catch (e) { toast(e.message, true) }
   }
   function start() {
     if (session.status === 'ready') return session.open(session.next(progress()), onProgress)
@@ -142,7 +142,7 @@ export function chaptersPage({ media, mode, entry, local, autoplay = false }) {
         h('td', { class: 'c dt' }, pages ? `${pages.length} pgs` : '—'),
         h('td', { class: 'r' }, h('div', { class: 'acts' },
           h('button', { class: 'btn sm', onclick: (e) => { e.stopPropagation(); inspect(i) } }, t("Preview")),
-          c.number != null && h('button', { class: 'ibtn flat', title: t("Mark as read up to here"), onclick: async (e) => { e.stopPropagation(); try { onProgress(await api('anilist:save', { mediaId: media.id, mode, status: total && c.number >= total ? 'COMPLETED' : 'CURRENT', progress: Math.floor(c.number) })) } catch (er) { toast(er.message, true) } } }, icon(done ? 'check' : 'download', 16)))))
+          c.number != null && h('button', { class: 'ibtn flat', title: t("Mark as read up to here"), onclick: async (e) => { e.stopPropagation(); try { onProgress(await api('track:save', { mediaId: media.id, mode, status: total && c.number >= total ? 'COMPLETED' : 'CURRENT', progress: Math.floor(c.number) })) } catch (er) { toast(er.message, true) } } }, icon(done ? 'check' : 'download', 16)))))
     }) : [h('tr', null, h('td', { colSpan: 6, class: 'none' }, t("No chapters match your filters.")))]))
   }
 

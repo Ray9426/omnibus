@@ -4,7 +4,7 @@ import { pickSubtitle, langOf } from './subs.js'
 import { actionFor, tokenOf } from './keys.js'
 import { skipDuplicates } from './prefs.js'
 import { mangaQuickSettings, novelQuickSettings, listenBar, mangaPrefs, saveMangaPrefs, novelPrefs, saveNovelPrefs, MANGA_DEFAULTS, hasTitlePrefs, NOVEL_DEFAULTS, NOVEL_THEMES, NOVEL_FONTS } from './reader-settings.js'
-import { h, icon, S, api, data, go, overlay, sheet, menu, toast, titleOf, coverOf, modeOf, unit, totalOf, STATUS, STATUS_ICON, pageUrl, mediaUrl, norm, segmented, clear } from './core.js'
+import { h, icon, S, api, data, go, overlay, sheet, menu, toast, titleOf, coverOf, modeOf, unit, totalOf, STATUS, STATUS_ICON, pageUrl, mediaUrl, norm, segmented, clear, trackerProvider, trackerSignedIn } from './core.js'
 
 const store = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') } } catch { return d } }
 const persist = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} }
@@ -16,8 +16,11 @@ export function openTrackingSheet({ media, mode, entry, done }) {
   const state = { status: entry?.status || 'CURRENT', progress: entry?.progress ?? 0, score: entry?.score || 0 }
   const body = h('div')
   let close
-  if (!S.user) {
-    body.append(h('div', { class: 'empty', style: { padding: '24px 0' } }, h('h3', null, t("Sign in to track")), h('p', null, t("Connect AniList to sync status, progress and score.")),
+  const prov = trackerProvider()
+  if (!trackerSignedIn()) {
+    // 追踪源跟着当前元数据源走：Bangumi 源提示连 Bangumi，AniList 源提示连 AniList
+    const isBgm = prov === 'bangumi'
+    body.append(h('div', { class: 'empty', style: { padding: '24px 0' } }, h('h3', null, t("Sign in to track")), h('p', null, isBgm ? t("Connect Bangumi to sync status, progress and score.") : t("Connect AniList to sync status, progress and score.")),
       h('button', { class: 'btn primary', onclick: () => (close(), go('/settings/trackers')) }, t("Open tracker settings"))))
     close = sheet({ title: t("Tracking"), body, side: 'center' })
     return
@@ -38,12 +41,12 @@ export function openTrackingSheet({ media, mode, entry, done }) {
     h('div', { style: { display: 'flex', gap: '10px', marginTop: '26px' } },
       h('button', { class: 'btn primary', style: { flex: 1 }, onclick: async () => {
         try {
-          const saved = await api('anilist:save', { mediaId: media.id, mode, status: state.status, progress: state.progress, score: state.score || undefined })
-          toast(t("Saved to AniList")); done?.({ ...(entry || {}), ...saved, mediaId: media.id }); close()
+          const saved = await api('track:save', { mediaId: media.id, mode, status: state.status, progress: state.progress, score: state.score || undefined })
+          toast(prov === 'bangumi' ? t("Saved to Bangumi") : t("Saved to AniList")); done?.({ ...(entry || {}), ...saved, mediaId: media.id }); close()
         } catch (e) { toast(e.message, true) }
       } }, t("Save")),
       entry && h('button', { class: 'btn danger', onclick: async () => {
-        try { await api('anilist:remove', { entryId: entry.id, mediaId: media.id, mode }); toast(t("Removed from list")); done?.(null); close() } catch (e) { toast(e.message, true) }
+        try { await api('track:remove', { entryId: entry.id, mediaId: media.id, mode }); toast(t("Removed from list")); done?.(null); close() } catch (e) { toast(e.message, true) }
       } }, icon('trash', 18), t("Remove"))))
   close = sheet({ title: titleOf(media), body, side: 'center' })
 }
@@ -66,7 +69,7 @@ export function openEpisodesSheet({ media, entry, local, onProgress }) {
         h('div', { class: 'st' }, file && h('span', { class: 'chip acc' }, icon('play', 12), t("Local")),
           h('button', { class: 'ibtn', style: { background: n <= progress ? 'rgb(var(--accent) / .2)' : 'var(--surface-3)' }, title: n <= progress ? 'Watched' : 'Mark watched up to here', onclick: async (e) => {
             e.stopPropagation()
-            try { const r = await api('anilist:save', { mediaId: media.id, mode: 'anime', status: total && n >= total ? 'COMPLETED' : 'CURRENT', progress: n }); progress = n; onProgress?.(r); draw() } catch (er) { toast(er.message, true) }
+            try { const r = await api('track:save', { mediaId: media.id, mode: 'anime', status: total && n >= total ? 'COMPLETED' : 'CURRENT', progress: n }); progress = n; onProgress?.(r); draw() } catch (er) { toast(er.message, true) }
           } }, icon('check', 18))))) }
   }
   draw()

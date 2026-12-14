@@ -73,7 +73,7 @@ async function badge() {
   const el = document.getElementById('sched-badge')
   if (!el) return
   try {
-    const [recent, list] = await Promise.all([data('anilist:recent'), data('anilist:list', { mode: 'anime' })])
+    const [recent, list] = await Promise.all([data('anilist:recent'), data('track:list', { mode: 'anime' })])
     const mine = new Set((list || []).filter((e) => e.status === 'CURRENT').map((e) => e.mediaId))
     const n = recent.filter((r) => mine.has(r.media.id) && Date.now() / 1000 - r.airingAt < 86400).length
     el.textContent = n
@@ -96,6 +96,12 @@ async function boot() {
   applyTheme(S.settings)
   setStartupAnimation(S.settings.startupAnimation)
   S.user = await api('anilist:viewer').catch(() => null)
+  // Bangumi 的登录态（追踪源切到 Bangumi 时用它）。
+  // 加超时保护：网络不通时不能把启动画面卡住 —— 拿不到就当没登录。
+  S.bgmUser = await Promise.race([
+    api('bgm:me').catch(() => null),
+    new Promise((r) => setTimeout(() => r(null), 6000)),
+  ])
   titlebar()
   buildSidebar()
   mountFab()
