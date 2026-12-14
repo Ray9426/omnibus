@@ -13,9 +13,9 @@ const open = (url) => window.open(url)
 
 // Registration hints per provider: the public id each needs, where it is entered, and what to register.
 const SETUP = {
-  github: { key: 'clientId', label: 'GitHub OAuth client ID (optional)', note: 'Leave empty to sign in with a personal access token. A client ID (OAuth App with Device Flow enabled, scope repo) gives one-click sign-in.' },
-  dropbox: { key: 'appKey', label: 'Dropbox app key', note: 'Create an app with “App folder” access, permissions files.content.read/write and account_info.read, and register the redirect URI http://127.0.0.1:53682/callback.' },
-  onedrive: { key: 'clientId', label: 'Microsoft application (client) ID', note: 'Register an Entra app for personal accounts as a public client, redirect URI http://localhost (Mobile and desktop), permissions Files.ReadWrite.AppFolder, User.Read, offline_access.' },
+  github: { key: 'clientId', label: t("GitHub OAuth client ID (optional)"), note: t("Leave empty to sign in with a personal access token. A client ID (OAuth App with Device Flow enabled, scope repo) gives one-click sign-in.") },
+  dropbox: { key: 'appKey', label: t("Dropbox app key"), note: t("Create an app with “App folder” access, permissions files.content.read/write and account_info.read, and register the redirect URI http://127.0.0.1:53682/callback.") },
+  onedrive: { key: 'clientId', label: t("Microsoft application (client) ID"), note: t("Register an Entra app for personal accounts as a public client, redirect URI http://localhost (Mobile and desktop), permissions Files.ReadWrite.AppFolder, User.Read, offline_access.") },
 }
 
 // Rows with a Connect button each. `onConnected` runs once a provider finished signing in.
@@ -92,8 +92,8 @@ export function syncPane() {
     const last = st.last
     box.append(
       h('div', { class: 'card', style: { display: 'flex', gap: 14, alignItems: 'center', justifyContent: 'space-between' } },
-        h('div', null, h('h3', { style: { fontSize: 18 } }, name), h('div', { class: 'note' }, st.account || 'Connected'),
-          h('div', { class: 'note', style: { marginTop: 6 } }, st.syncing ? 'Syncing…' : last ? `${t("Last sync")} ${ago(last.at)}: ${last.pulled} change${last.pulled === 1 ? '' : 's'} received${last.pushed ? ', your changes sent' : ''}.` : 'Not synced yet.')),
+        h('div', null, h('h3', { style: { fontSize: 18 } }, name), h('div', { class: 'note' }, st.account || t("Connected")),
+          h('div', { class: 'note', style: { marginTop: 6 } }, st.syncing ? t("Syncing…") : last ? `${t("Last sync")} ${ago(last.at)}: ${t("changes received")} ${last.pulled}${last.pushed ? t(", your changes sent") : ''}.` : t("Not synced yet."))),
         h('div', { style: { display: 'flex', gap: 8 } },
           h('button', { class: 'btn primary', disabled: st.syncing, onclick: async (e) => { e.currentTarget.disabled = true; try { const r = await api('sync:now'); toast(r.pulled ? `${t("Synced,")} ${r.pulled} change${r.pulled === 1 ? '' : 's'} received` : 'Up to date'); if (r.pulled) window.dispatchEvent(new Event('ds:refresh')) } catch (err) { toast(err.message, true) } draw() } }, icon('sync', 16), t("Sync now")),
           h('button', { class: 'btn danger', onclick: async () => { await api('sync:signOut'); draw() } }, t("Sign out")))),

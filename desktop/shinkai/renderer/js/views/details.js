@@ -73,15 +73,15 @@ function classic({ media, mode, entry, local }) {
   isFav(media, mode).then((v) => { faved = v; draw() })
   function draw() {
     const prog = progress(), next = session.chapters.length ? session.chapters[session.next(prog)] : null
-    const tracker = h('button', { class: 'squircle' + (entry ? ' tracked' : ''), title: entry ? STATUS[entry.status](mode) : 'Add to list', onclick: () => trackAction() }, icon(entry ? STATUS_ICON[entry.status] : 'plus', 22))
+    const tracker = h('button', { class: 'squircle' + (entry ? ' tracked' : ''), title: entry ? STATUS[entry.status](mode) : t("Add to list"), onclick: () => trackAction() }, icon(entry ? STATUS_ICON[entry.status] : 'plus', 22))
     hero.replaceChildren(...[
-      h('button', { class: 'btn wide-btn' + (entry ? ' on' : ''), onclick: () => trackAction() }, icon(entry ? STATUS_ICON[entry.status] : 'plus', 18), media.isSource || media.isMeta ? 'Track on AniList' : entry ? STATUS[entry.status](mode) : 'Add to list'),
+      h('button', { class: 'btn wide-btn' + (entry ? ' on' : ''), onclick: () => trackAction() }, icon(entry ? STATUS_ICON[entry.status] : 'plus', 18), media.isSource || media.isMeta ? t("Track on AniList") : entry ? STATUS[entry.status](mode) : t("Add to list")),
       h('button', { class: 'squircle', title: t("Re-check the source"), onclick: () => (session.status === 'local' ? toast(t("Nothing to sync for a local novel")) : session.resolve(session.source || undefined)) }, icon('sync', 20)),
-      h('button', { class: 'squircle' + (faved ? ' tracked' : ''), title: faved ? 'In Favourites' : 'Add to Favourites', onclick: (e) => favMenu(e.currentTarget, media, mode, (v) => ((faved = v), draw())) }, icon('heart', 20)),
+      h('button', { class: 'squircle' + (faved ? ' tracked' : ''), title: faved ? t("In Favourites") : t("Add to Favourites"), onclick: (e) => favMenu(e.currentTarget, media, mode, (v) => ((faved = v), draw())) }, icon('heart', 20)),
       media.siteUrl && h('button', { class: 'squircle', title: t("Open on AniList"), onclick: () => window.open(media.siteUrl) }, icon('external', 20)),
-      h('button', { class: 'list-pill', title: anime ? 'Open the episode list' : 'Open the chapter list', onclick: () => go(listPath) }, icon(anime ? 'film' : 'list', 18),
-        session.chapters.length ? `${session.chapters.length} ${anime ? 'episodes' : 'chapters'}` : session.status === 'resolving' || session.status === 'loading' ? 'Loading…' : total ? `${total} ${anime ? 'episodes' : 'chapters'}` : anime ? 'Episodes' : 'Chapters'),
-      local && h('span', { class: 'chip acc' }, icon('folder', 14), `${local.files.length} local`),
+      h('button', { class: 'list-pill', title: anime ? t("Open the episode list") : t("Open the chapter list"), onclick: () => go(listPath) }, icon(anime ? 'film' : 'list', 18),
+        session.chapters.length ? `${session.chapters.length} ${anime ? t("episodes") : t("chapters")}` : session.status === 'resolving' || session.status === 'loading' ? t("Loading…") : total ? `${total} ${anime ? t("episodes") : t("chapters")}` : anime ? t("Episodes") : t("Chapters")),
+      local && h('span', { class: 'chip acc' }, icon('folder', 14), `${local.files.length} ${t("local")}`),
     ].filter(Boolean))
     void tracker
 
@@ -91,12 +91,12 @@ function classic({ media, mode, entry, local }) {
     const pctTxt = pct >= 100 ? '100' : pct < 10 && pct > 0 ? pct.toFixed(1) : String(Math.floor(pct))
     const per = anime ? media.duration || 24 : mode === 'novel' ? 14 : 5
     progCard.replaceChildren(entry || prog ? h('div', { class: 'card prog-card' },
-      h('div', { class: 'prog-top' }, icon(anime ? 'film' : 'book', 22), h('span', null, `${unit(mode)} ${prog}${tot ? ` of ${tot}` : ''}`, tot && tot > prog ? h('em', null, ` (~${mins((tot - prog) * per)} left)`) : null), h('b', null, tot ? `${pctTxt}%` : '')),
+      h('div', { class: 'prog-top' }, icon(anime ? 'film' : 'book', 22), h('span', null, `${unit(mode)} ${prog}${tot ? ` ${t("of")} ${tot}` : ''}`, tot && tot > prog ? h('em', null, ` (~${mins((tot - prog) * per)} ${t("left")})`) : null), h('b', null, tot ? `${pctTxt}%` : '')),
       waveBar(tot ? pct : 4)) : '')
     fab.replaceChildren(h('div', { class: 'cta' },
-      h('button', { class: 'cta-main', onclick: () => cont(false) }, icon('play', 20), prog ? 'Continue' : anime ? 'Watch' : 'Read', next && prog ? h('span', null, next.name ? `· ${next.number != null ? unit(mode) + ' ' + next.number : next.name}` : '') : null),
+      h('button', { class: 'cta-main', onclick: () => cont(false) }, icon('play', 20), prog ? t("Continue") : anime ? t("Watch") : t("Read"), next && prog ? h('span', null, next.name ? `· ${next.number != null ? unit(mode) + ' ' + next.number : next.name}` : '') : null),
       h('button', { class: 'cta-more', 'aria-label': t("More"), onclick: (e) => menu(e.currentTarget, [
-        { icon: 'play', label: prog ? `${t("Continue")} ${unit(mode).toLowerCase()} ${prog + 1}` : 'Start', run: () => cont(false) },
+        { icon: 'play', label: prog ? `${t("Continue")} ${unit(mode).toLowerCase()} ${prog + 1}` : t("Start"), run: () => cont(false) },
         { icon: 'skipB', label: t("Start from the beginning"), run: () => cont(true) },
         { icon: 'list', label: `${t("Pick")} ${unit(mode).toLowerCase()}…`, run: () => go(listPath) },
         { icon: 'link', label: t("Change source…"), run: () => openSourcePicker(session, media) },
@@ -115,7 +115,7 @@ function classic({ media, mode, entry, local }) {
       listHead.replaceChildren(h('h3', null, t("Read")))
       return list.replaceChildren(local ? h('div', { class: 'ep-row', onclick: () => openNovelReader({ path: local.files[0].path, title: local.title }) }, h('div', { class: 'th', style: { width: '56px', aspectRatio: '1' } }, icon('book', 22)), h('div', { class: 'tx' }, h('b', null, local.title), h('span', null, local.author || 'Local EPUB')), h('div', { class: 'st' }, icon('chevR', 18))) : h('div', { class: 'empty small' }, h('h3', null, t("No local EPUB")), h('p', null, t("Add your novel folder under Settings > Library and it links to this title automatically."))))
     }
-    listHead.replaceChildren(h('h3', null, session.chapters.length ? `${session.chapters.length} ${anime ? 'episodes' : 'chapters'}` : anime ? 'Episodes' : 'Chapters'),
+    listHead.replaceChildren(h('h3', null, session.chapters.length ? `${session.chapters.length} ${anime ? t("episodes") : t("chapters")}` : anime ? t("Episodes") : t("Chapters")),
       session.chapters.length ? h('div', { class: 'chap-tools' },
         h('input', { class: 'input', placeholder: t("Filter…"), value: filter, oninput: (e) => ((filter = e.target.value.toLowerCase()), drawList()) }),
         h('button', { class: 'btn sm', onclick: () => ((order = order === 'desc' ? 'asc' : 'desc'), setChapterOrder(order), drawList()) }, icon('filter', 14), order === 'desc' ? 'Newest first' : 'Oldest first')) : '')
@@ -130,7 +130,7 @@ function classic({ media, mode, entry, local }) {
   session.on(() => draw()); draw()
   session.init()
 
-  const chips = [pretty(media.status) && h('span', { class: 'chip acc' }, pretty(media.status)), pretty(media.format) && h('span', { class: 'chip' }, pretty(media.format)), media.seasonYear && h('span', { class: 'chip' }, `${pretty(media.season)} ${media.seasonYear}`.trim()),
+  const chips = [pretty(media.status) && h('span', { class: 'chip acc' }, t(pretty(media.status))), pretty(media.format) && h('span', { class: 'chip' }, t(pretty(media.format))), media.seasonYear && h('span', { class: 'chip' }, `${pretty(media.season)} ${media.seasonYear}`.trim()),
     media.nextAiringEpisode && h('span', { class: 'chip' }, `Ep ${media.nextAiringEpisode.episode} in ${countdown(media.nextAiringEpisode.airingAt - Date.now() / 1000)}`)].filter(Boolean)
   const byline = [media.studios?.nodes?.[0]?.name, media.title.native].filter(Boolean).join(' · ')
   const desc = h('div', { class: 'desc clamp' }, stripHtml(media.description) || 'No description.')

@@ -78,7 +78,7 @@ export function novelChaptersPage({ media, mode, entry, local, autoplay = false 
     h('div', { class: 'cw-top-r' },
       h('button', { class: 'ibtn round', title: t("Copy link"), onclick: () => { if (media.siteUrl) { navigator.clipboard?.writeText(media.siteUrl); toast(t("Link copied")) } } }, icon('share', 16)),
       h('button', { class: 'ibtn round', title: t("More"), onclick: (e) => menu(e.currentTarget, [
-        { icon: 'play', label: `${t("Resume reading")}${progress() ? ` (Ch. ${progress() + 1})` : ''}`, run: start },
+        { icon: 'play', label: `${t("Resume reading")}${progress() ? ` (${t("Ch.")} ${progress() + 1})` : ''}`, run: start },
         { icon: 'check', label: total ? `${t("Mark all")} ${total} chapters read` : 'Mark all read', run: markAll },
         { icon: 'link', label: t("Change source…"), run: () => openSourcePicker(session, media) },
         { icon: 'sync', label: t("Re-check the source"), run: () => session.resolve(session.source || undefined) },
@@ -95,19 +95,19 @@ export function novelChaptersPage({ media, mode, entry, local, autoplay = false 
     hero.replaceChildren(
       h('div', { class: 'cw-hero-bg', style: { backgroundImage: `url(t("${bannerOf(media)}"))` } }),
       h('div', { class: 'cw-hero-in' },
-        h('div', { class: 'cw-cover', onclick: start }, h('img', { src: coverOf(media), alt: '' }), h('div', { class: 'cw-cover-hover' }, h('b', null, nextC?.number != null && progress() ? `${t("Read Ch.")} ${nextC.number}` : 'Read Ch. 1'), h('span', null, t("Click to launch reader")))),
+        h('div', { class: 'cw-cover', onclick: start }, h('img', { src: coverOf(media), alt: '' }), h('div', { class: 'cw-cover-hover' }, h('b', null, nextC?.number != null && progress() ? `${t("Read Ch.")} ${nextC.number}` : t("Read Ch. 1")), h('span', null, t("Click to launch reader")))),
         h('div', { class: 'cw-meta' },
-          h('div', { class: 'cw-title' }, h('h1', null, title), pretty(media.status) && h('span', { class: 'pillchip' }, pretty(media.status)), srcChip),
+          h('div', { class: 'cw-title' }, h('h1', null, title), pretty(media.status) && h('span', { class: 'pillchip' }, t(pretty(media.status))), srcChip),
           h('p', { class: 'cw-author' }, [media.staff?.edges?.[0]?.node?.name?.full, media.title.native].filter(Boolean)[0] || ''),
           h('p', { class: 'cw-syn' }, desc),
           h('div', { class: 'cw-actions' },
             h('div', { class: 'split' + (entry ? ' on' : '') },
-              h('button', { class: 'main', onclick: add }, icon(entry ? STATUS_ICON[entry.status] : 'plus', 18), entry ? STATUS[entry.status](mode) : 'Add to Library'),
+              h('button', { class: 'main', onclick: add }, icon(entry ? STATUS_ICON[entry.status] : 'plus', 18), entry ? STATUS[entry.status](mode) : t("Add to Library")),
               h('button', { class: 'drop', title: t("Reading status"), onclick: add }, icon('chevD', 16))),
             h('button', { class: 'sq', title: t("Re-check the source"), onclick: () => session.resolve(session.source || undefined) }, icon('sync', 20)),
-            h('div', { class: 'metrics' }, icon('book', 16), h('span', null, `${n || '?'} chapters`, n ? h('em', null, ` (${mins(n * 14)})`) : null), h('i'),
-              h('button', { class: hideRead ? 'on' : '', title: hideRead ? 'Show read chapters' : 'Hide read chapters', onclick: () => ((hideRead = !hideRead), drawHero(), drawTable()) }, icon(hideRead ? 'eyeoff' : 'eye', 16))))),
-        h('button', { class: 'cw-start', onclick: start }, icon('play', 16), progress() && nextC?.number != null ? `${t("Continue Ch.")} ${nextC.number}` : 'Start Reading Ch. 1')))
+            h('div', { class: 'metrics' }, icon('book', 16), h('span', null, `${n || '?'} ${t("chapters")}`, n ? h('em', null, ` (${mins(n * 14)})`) : null), h('i'),
+              h('button', { class: hideRead ? 'on' : '', title: hideRead ? t("Show read chapters") : t("Hide read chapters"), onclick: () => ((hideRead = !hideRead), drawHero(), drawTable()) }, icon(hideRead ? 'eyeoff' : 'eye', 16))))),
+        h('button', { class: 'cw-start', onclick: start }, icon('play', 16), progress() && nextC?.number != null ? `${t("Continue Ch.")} ${nextC.number}` : t("Start Reading Ch. 1"))))
   }
 
   // ---- toolbar ----
@@ -117,18 +117,18 @@ export function novelChaptersPage({ media, mode, entry, local, autoplay = false 
   const tools = h('div', { class: 'cw-tools' }, h('div', { class: 'cw-filter' }, icon('search', 14), filterIn), sortBtn)
   const toolbar = h('div', { class: 'cw-toolbar' }, tabsEl, tools)
   function drawToolbar() {
-    const t = (id, ico, text) => h('button', { class: 'cw-tab' + (tab === id ? ' on' : ''), onclick: () => switchTab(id) }, icon(ico, 16), text)
-    tabsEl.replaceChildren(t('chapters', 'list', `Chapters (${chapters().length || total || 0})`), t('previews', 'grid', `${t("Previews")}${inspected >= 0 ? ` (${shortName(inspected)})` : ''}`))
+    const tabBtn = (id, ico, text) => h('button', { class: 'cw-tab' + (tab === id ? ' on' : ''), onclick: () => switchTab(id) }, icon(ico, 16), text)
+    tabsEl.replaceChildren(tabBtn('chapters', 'list', `Chapters (${chapters().length || total || 0})`), tabBtn('previews', 'grid', `${t("Previews")}${inspected >= 0 ? ` (${shortName(inspected)})` : ''}`))
     tools.style.display = tab === 'chapters' ? '' : 'none'
-    sortBtn.replaceChildren(icon(order === 'desc' ? 'sortDown' : 'sortUp', 16), order === 'desc' ? 'Desc' : 'Asc')
+    sortBtn.replaceChildren(icon(order === 'desc' ? 'sortDown' : 'sortUp', 16), order === 'desc' ? t("Desc") : t("Asc"))
   }
-  const shortName = (i) => { const c = chapters()[i]; if (!c) return ''; const n = c.number != null ? `Ch. ${c.number}` : ''; const nm = (c.name || '').replace(/^(chapter|ch\.?)\s*\d+(\.\d+)?\s*[-:–]?\s*/i, '').trim(); return [n, nm].filter(Boolean).join(' - ') || label(c, i) }
+  const shortName = (i) => { const c = chapters()[i]; if (!c) return ''; const n = c.number != null ? `${t("Ch.")} ${c.number}` : ''; const nm = (c.name || '').replace(/^(chapter|ch\.?)\s*\d+(\.\d+)?\s*[-:–]?\s*/i, '').trim(); return [n, nm].filter(Boolean).join(' - ') || label(c, i) }
   function switchTab(id) { tab = id; if (id === 'previews' && inspected < 0 && chapters().length) inspect(nextIdx()); drawToolbar(); show() }
 
   // ---- table ----
   const tbody = h('tbody')
   const tableWrap = h('div', { class: 'cw-table' }, h('table', null,
-    h('thead', null, h('tr', null, ['Status', 'Chapter & Title', 'Source', 'Release Date', 'Words', 'Actions'].map((x, i) => h('th', { class: i === 5 ? 'r' : i === 4 ? 'c' : '' }, x)))), tbody))
+    h('thead', null, h('tr', null, [t('Status'), t('Chapter & Title'), t('Source'), t('Release Date'), t('Words'), t('Actions')].map((x, i) => h('th', { class: i === 5 ? 'r' : i === 4 ? 'c' : '' }, x)))), tbody))
   const stateBox = h('div', { class: 'cw-state' })
   const rows = () => {
     const prog = progress()
@@ -184,14 +184,14 @@ export function novelChaptersPage({ media, mode, entry, local, autoplay = false 
     const pctTxt = pct >= 100 ? '100' : pct < 10 ? pct.toFixed(1) : String(Math.floor(pct))
     const ex = h('div', { class: 'cw-mini-ex' }), stats = h('div', { class: 'cw-stats' }), grid = h('div', { class: 'cw-mini' })
     inspector.replaceChildren(
-      h('div', { class: 'ih' }, h('div', null, h('span', { class: 'live' }, h('i'), t("Live Chapter Inspector")), h('h2', null, c ? shortName(inspected) : 'No chapter selected')), h('button', { class: 'btn sm', disabled: !c, onclick: () => switchTab('previews') }, t("Full preview"))),
+      h('div', { class: 'ih' }, h('div', null, h('span', { class: 'live' }, h('i'), t("Live Chapter Inspector")), h('h2', null, c ? shortName(inspected) : t("No chapter selected"))), h('button', { class: 'btn sm', disabled: !c, onclick: () => switchTab('previews') }, t("Full preview"))),
       h('div', { class: 'ib' },
-        h('div', { class: 'prog' }, h('div', null, h('span', null, t("Series Reading Progress")), h('b', null, `${pr}${tot ? ` / ${tot}` : ''} Ch.${tot ? ` (${pctTxt}%)` : ''}`)), h('div', { class: 'bar' }, h('i', { style: { width: Math.max(pct, pr ? 2 : 0) + '%' } }))),
+        h('div', { class: 'prog' }, h('div', null, h('span', null, t("Series Reading Progress")), h('b', null, `${pr}${tot ? ` / ${tot}` : ''} ${t("Ch.")}${tot ? ` (${pctTxt}%)` : ''}`)), h('div', { class: 'bar' }, h('i', { style: { width: Math.max(pct, pr ? 2 : 0) + '%' } }))),
         h('div', null, h('div', { class: 'mh' }, h('span', null, t("Text Preview")), h('em', null, c ? [c.number != null ? `#${c.number}` : '', when(c.date)].filter(Boolean).join(' • ') : '')), ex),
         stats,
         h('div', null, h('div', { class: 'mh' }, h('span', null, t("Illustrations (click to enlarge)"))), grid),
         h('button', { class: 'cw-launch', disabled: !c, onclick: () => read(inspected) }, icon('book', 18), t("Launch Reader"))))
-    if (!c) { ex.replaceChildren(h('p', { class: 'note' }, chapters().length ? 'Press Preview on a chapter to inspect it.' : 'Chapter previews show here once a source is linked.')); return grid.replaceChildren(h('p', { class: 'note', style: { gridColumn: '1/-1' } }, '—')) }
+    if (!c) { ex.replaceChildren(h('p', { class: 'note' }, chapters().length ? t("Press Preview on a chapter to inspect it.") : t("Chapter previews show here once a source is linked."))); return grid.replaceChildren(h('p', { class: 'note', style: { gridColumn: '1/-1' } }, '—')) }
     const mine = inspected
     ex.replaceChildren(h('div', { class: 'skeleton', style: { height: '120px', borderRadius: '12px' } }))
     try {

@@ -3,13 +3,21 @@
 // after upstream changes so any string that lost its translation shows up as missing.
 
 export const ZH = {
+  " ago": "前",
+  " aired ": " 播出于 ",
+  " first": "中",
+  " mode": "模式",
   " with the redirect URL ": "，带上重定向链接 ",  // views/settings.js
+  " yet, pick a mode": "，请先选一个模式",
   "#1 Trending on ": "#1 热门 · ",
+  ")": "）",
+  ") · ": "）· ",
   "). Change it with the preferences button in the c": "）。可用角落的偏好设置按钮更改。",
   "). Pick the series yourself:": "）。请自行选择作品：",
   "). Tap to continue, hold for details": "）。点按继续，长按查看详情",
   "+ Add key": "+ 添加按键",
   ", on Debian/Ubuntu with ": "，在 Debian/Ubuntu 上用 ",
+  ", your changes sent": "，你的更改已发送",
   ". Add the folder in Settings > Library.": "。请在「设置 > 书架」中添加文件夹。",
   ". Same as the floating preferences button.": "。与悬浮的偏好设置按钮相同。",
   ". The source may have blocked the request or the": "。可能是源站拦截了请求，或",
@@ -38,6 +46,7 @@ export const ZH = {
   "About": "关于",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js
   "Account": "账户",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js
   "Acrylic": "Acrylic",
+  "Actions": "操作",
   "Active:": "当前：",
   "Add": "添加",  // views/settings.js
   "Add a library folder in Settings > Library, or e": "在「设置 > 书架」中添加文件夹，或",
@@ -51,10 +60,14 @@ export const ZH = {
   "Add library": "添加书架",  // views/home.js
   "Add note": "添加备注",  // views/watch.js
   "Add repo": "添加仓库",  // views/extensions.js
+  "Add to Favourites": "加入收藏",
+  "Add to Library": "添加到书架",
+  "Add to list": "添加至列表",
   "Add your novel folder under Settings > Library a": "在「设置 > 书架」下添加小说文件夹，",
   "Adult filter, incognito, demo mode": "成人内容过滤、无痕模式、演示模式",
   "Advance to the next title every 8 seconds": "每 8 秒切换到下一部作品",  // views/settings.js
   "Advanced reader options": "阅读器高级选项",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
+  "Airing now": "正在播出",
   "Alignment": "对齐",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/settings.js
   "All": "全部",
   "All languages": "所有语言",  // views/extensions.js
@@ -74,6 +87,7 @@ export const ZH = {
   "Anime, manga and novel folders": "动画、漫画与小说文件夹",
   "Aniyomi and Mihon extensions are Android program": "Aniyomi 与 Mihon 扩展是安卓程序",
   "Aniyomi and Mihon extensions are Android programs. Shinkai runs them with the AnymeX desktop bridge, a separate Java process it starts for you.": "Aniyomi 和 Mihon 的扩展是安卓程序。Shinkai 通过 AnymeX 桌面桥接运行它们——那是一个由 Shinkai 为你启动的独立 Java 进程。",  // views/extensions.js
+  "Aniyomi and Mihon extensions are Android programs. Yomi runs them through the AnymeX desktop bridge — a separate Java process that Yomi starts for you.": "Aniyomi 与 Mihon 的扩展是安卓程序。Yomi 通过 AnymeX 桌面桥接运行它们 —— 那是 Yomi 为你启动的独立 Java 进程。",
   "Aniyomi and Mihon extensions are Android programs. Yomi runs them with the AnymeX desktop bridge, a separate Java process it starts for you.": "Aniyomi 和 Mihon 的扩展是安卓程序。Yomi 通过 AnymeX 桌面桥接运行它们——那是一个由 Yomi 为你启动的独立 Java 进程。",
   "Any format": "任意形式",  // views/browse.js
   "Any genre": "任意类型",  // views/browse.js
@@ -82,6 +96,7 @@ export const ZH = {
   "Apply": "应用",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js
   "Apply to all": "应用到全部",  // views/settings.js
   "Arabic": "阿拉伯语",
+  "Asc": "升序",
   "Audio": "音频",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Audio bytes decoded:": "已解码音频字节：",
   "Audio track": "音轨",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
@@ -106,6 +121,7 @@ export const ZH = {
   "Banner": "横幅",
   "Because of": "因为",  // views/suggestions.js
   "Before you install extensions": "安装扩展前请知",  // views/extensions.js
+  "Best match": "最佳匹配",
   "Bionic reading": "快速阅读",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/settings.js
   "Black": "黑色",
   "Bolds the start of each word": "加粗每个词的开头",  // views/settings.js
@@ -113,6 +129,7 @@ export const ZH = {
   "Bookmark this page": "收藏本页",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Bookmarks": "书签",  // views/chapters.js
   "Bridge": "桥接",  // views/extensions.js
+  "Bridge: ": "桥接：",
   "Bridge: RyanYuuki/AnymeXExtensionRuntimeBridge (Unabandon Public License = GPLv3 + public source). It is downloaded from its GitHub releases and run as a separate process.": "桥接：RyanYuuki/AnymeXExtensionRuntimeBridge（Unabandon 公共许可证 = GPLv3 + 公开源码）。从其 GitHub Releases 下载，作为独立进程运行。",  // views/extensions.js
   "Brightness": "亮度",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Brightness, contrast, invert": "亮度、对比度、反色",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
@@ -134,9 +151,14 @@ export const ZH = {
   "Change series": "更换作品",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/ext-ui.js, R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Change source": "更换源",  // views/shared.js
   "Change source…": "更换源…",  // views/chapters.js, views/details.js
-  "Chapter": "章节",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/ext-ui.js, R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
+  "Chapter": "章",
+  "Chapter & Title": "章节与标题",
   "Chapter not in this source": "该源中没有这一章",  // views/chapters.js
+  "Chapter pages show here once a source is linked.": "关联源后，章节页面会显示在这里。",
+  "Chapter previews show here once a source is linked.": "关联源后，章节预览会显示在这里。",
   "Chapters": "章节",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
+  "Chapters (": "章节（",
+  "Chapters read": "读过的章节",
   "Chapters you read and episodes you watch from a source show up here.": "你从源阅读的章节与观看的剧集会显示在这里。",
   "Characters": "角色",  // views/details.js
   "Check now": "立即检查",
@@ -164,6 +186,7 @@ export const ZH = {
   "Codecs:": "编解码器：",
   "Color correction": "色彩校正",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Color mode": "配色模式",  // views/settings.js
+  "Completed": "已完成",
   "Configure": "配置",  // views/settings.js
   "Configure ›": "配置 ›",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js
   "Connect": "连接",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/sync-ui.js, views/settings.js
@@ -193,6 +216,7 @@ export const ZH = {
   "Cover on its own": "封面单独显示",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/settings.js
   "Covers & info from tracker": "封面与信息来自追踪器",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js
   "Create a token at github.com/settings/tokens (classic, scope repo). Sync only touches the private repo deepsync-sync.": "在 github.com/settings/tokens 创建令牌（classic，权限选 repo）。同步只会访问私有仓库 deepsync-sync。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/sync-ui.js
+  "Create an app with “App folder” access, permissions files.content.read/write and account_info.read, and register the redirect URI http://127.0.0.1:53682/callback.": "创建一个应用并授予「App folder」访问权限，权限勾选 files.content.read/write 与 account_info.read，然后注册回调地址 http://127.0.0.1:53682/callback。",
   "Ctrl + wheel, + / − in the reader": "阅读器内用 Ctrl + 滚轮，或 + / − 键",  // views/settings.js
   "Ctrl+K": "Ctrl+K",  // views/chapters.js, views/novel-chapters.js
   "Currently": "当前",  // views/home.js
@@ -211,6 +235,7 @@ export const ZH = {
   "Delete category": "删除分类",  // views/favourites.js
   "Delete note": "删除备注",  // views/watch.js
   "Demo mode": "演示模式",  // views/settings.js
+  "Desc": "降序",
   "Description": "描述",  // views/details.js
   "Desktop devices sync with each other. The Android app keeps its own sync format; bring an Android library over with Data & backup → Import Android backup.": "桌面设备之间可以互相同步。安卓应用使用独立的同步格式；用「数据与备份 → 导入安卓备份」把安卓书架搬过来。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/sync-ui.js
   "Details copied": "详情已复制",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
@@ -221,7 +246,10 @@ export const ZH = {
   "Double page order": "双页顺序",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/settings.js
   "Double pages": "双页",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/settings.js
   "Draw window buttons inside the app. Leave off to use your window manager’s title bar (Hyprland, KDE, GNOME…). Needs a restart.": "在应用内绘制窗口按钮。关闭则使用窗口管理器的标题栏（Hyprland、KDE、GNOME…）。需要重启。",  // views/settings.js
+  "Dropbox app key": "Dropbox 应用密钥",
+  "Dropped": "已放弃",
   "Dub (subtitles off)": "英文配音（关字幕）",
+  "Duration": "时长",
   "Dutch": "荷兰语",
   "EPISODE": "剧集",  // views/watch.js
   "Each device writes only its own file and merges the others, newest change per item wins, deletions are remembered. Tokens are kept in the system keyring when there is one.": "每台设备只写自己的文件，再合并其他设备的文件；每个条目以最新改动为准，删除记录会被保留。若系统有密钥环，令牌会存放在其中。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/sync-ui.js
@@ -231,7 +259,7 @@ export const ZH = {
   "Enter this code on GitHub:": "在 GitHub 上输入此代码：",
   "Enter your client ID first": "请先输入客户端 ID",  // views/settings.js
   "Ep": "集",  // views/details.js, views/lists.js
-  "Episode": "剧集",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js, views/lists.js
+  "Episode": "集",
   "Episode:": "剧集：",
   "Episodes": "剧集",  // views/watch.js
   "Episodes watched": "看过的剧集",
@@ -270,7 +298,9 @@ export const ZH = {
   "Filter…": "筛选…",  // views/details.js
   "Find automatically here": "在此自动查找",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/source-session.js
   "Find this title on AniList": "在 AniList 查找此作品",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/srcmedia.js
+  "Finding it in your sources...": "正在你的源中查找…",
   "Finding it in your sources…": "正在你的源中查找…",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/ext-ui.js
+  "Finding source…": "正在查找源站…",
   "Finish signing in in your browser. This window updates by itself.": "请在浏览器中完成登录，此窗口会自动刷新。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/sync-ui.js
   "Finished": "已完成",  // views/stats.js
   "Fit (paged modes)": "适应（翻页模式）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/settings.js
@@ -280,6 +310,7 @@ export const ZH = {
   "Font": "字体",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/settings.js
   "Font size": "字号",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/settings.js
   "Forget cached AniList responses": "清除缓存的 AniList 响应",  // views/settings.js
+  "Format": "形式",
   "Forward 10 s": "前进 10 秒",
   "Forward 10 s (L)": "前进 10 秒（L）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Forward 5 s": "前进 5 秒",
@@ -297,15 +328,19 @@ export const ZH = {
   "Genre shortcuts ": "分类快捷入口 ",
   "German": "德语",
   "Get started": "开始使用",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/onboarding.js
+  "GitHub OAuth client ID (optional)": "GitHub OAuth 客户端 ID（可选）",
   "GitHub, Dropbox, OneDrive, WebDAV": "GitHub、Dropbox、OneDrive、WebDAV",
   "Grayscale": "灰度",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
+  "Group": "分组",
   "Group with the most chapters": "章节最多的分组",
   "Groups you switch off and the Duplicates toggle are remembered for each series. Clear them to fall back to the preset everywhere.": "你关闭的翻译组和「重复章节」开关会按作品分别记住。清除后即回到全局预设。",  // views/settings.js
   "HLS audio tracks:": "HLS 音轨：",
   "Height": "高度",
   "Hero slideshow at the top of Home": "主页顶部的轮播幻灯片",
+  "Hiatus": "暂停更新",
   "Hide 18+": "隐藏 18+",
   "Hide adult content": "隐藏成人内容",  // views/settings.js
+  "Hide read chapters": "隐藏已读章节",
   "Highlights and progress bars follow your Windows": "高亮与进度条跟随你的 Windows",
   "Highlights and progress bars follow your Windows accent colour instead of the colours of the chosen theme.": "高亮和进度条跟随 Windows 强调色，而不是所选主题的配色。",
   "Hindi": "印地语",
@@ -324,6 +359,7 @@ export const ZH = {
   "Import Android backup": "导入安卓备份",  // views/settings.js
   "Import backup": "导入备份",  // views/settings.js
   "Imported": "已导入",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/onboarding.js, views/settings.js
+  "In Favourites": "已收藏",
   "In the background while the app is open": "应用打开时在后台运行",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/sync-ui.js
   "Incognito": "隐身",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js
   "Incognito is on, so nothing is being recorded.": "无痕模式已开启，不会记录任何内容。",
@@ -341,6 +377,7 @@ export const ZH = {
   "Italian": "意大利语",
   "Japanese": "日语",
   "Java": "Java",  // views/extensions.js
+  "Java 17 (downloaded by Yomi: ": "Java 17（由 Yomi 下载：",
   "Jump": "跳转",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Jump to this moment": "跳到此刻",  // views/watch.js
   "Justify": "两端对齐",
@@ -354,6 +391,7 @@ export const ZH = {
   "Last sync": "上次同步",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/sync-ui.js
   "Launch Fullscreen Reader": "启动全屏阅读器",  // views/chapters.js
   "Launch Reader": "启动阅读器",  // views/novel-chapters.js
+  "Leave empty to sign in with a personal access token. A client ID (OAuth App with Device Flow enabled, scope repo) gives one-click sign-in.": "留空则使用个人访问令牌登录。填写客户端 ID（启用 Device Flow 的 OAuth 应用，权限 repo）可一步登录。",
   "Left": "左对齐",
   "Left edge goes forward (paged modes)": "左边缘前进（翻页模式）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Left edge goes forward in paged modes": "翻页模式下左边缘前进",  // views/settings.js
@@ -378,13 +416,17 @@ export const ZH = {
   "Loading chapter…": "正在加载章节…",  // views/novel-chapters.js
   "Loading from": "正在从",  // views/shared.js
   "Loading pages…": "正在加载页面…",  // views/chapters.js
+  "Loading...": "加载中…",
+  "Loading…": "加载中…",
   "Local": "本地",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Local archive restore": "本地备份恢复",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/onboarding.js
+  "Local files": "本地文件",
   "Local library": "本地书架",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js, R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js
   "Lock controls": "锁定控件",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Looking at what you read and watch…": "正在分析你看过的和读过的…",  // views/suggestions.js
   "Looking for it in": "正在",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/ext-ui.js
   "Looks like a webtoon, switched to Webtoon mode": "看起来像条漫，已切换到条漫模式",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
+  "Main title": "主标题",
   "Make every title follow these": "让所有作品都遵循这些设置",  // views/settings.js
   "Manage extensions": "管理扩展",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/source-session.js
   "Manga": "漫画",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/onboarding.js, views/chapters.js
@@ -409,6 +451,7 @@ export const ZH = {
   "Mica and Acrylic let your wallpaper tint the win": "Mica 与 Acrylic 让壁纸为窗口着色",
   "Mica and Acrylic let your wallpaper tint the window. They need Windows 11 22H2+ and fall back to solid on Windows 10.": "Mica 和 Acrylic 会让壁纸为窗口着色。需要 Windows 11 22H2 以上，在 Windows 10 上会退化为纯色。",
   "Mica, tray, taskbar, startup, updates": "Mica、托盘、任务栏、开机启动、更新",
+  "Microsoft application (client) ID": "Microsoft 应用程序（客户端）ID",
   "Minimise": "最小化",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/app.js
   "Minimise sends to tray": "最小化时收进托盘",
   "Minimising hides the window from the taskbar until you click it again.": "最小化后窗口从任务栏隐藏，再次点击才恢复。",
@@ -418,6 +461,7 @@ export const ZH = {
   "Mono": "等宽",
   "More": "更多",  // views/chapters.js, views/details.js
   "Most read / watched": "读得最多 / 看得最多",  // views/stats.js
+  "Movie": "电影",
   "Mute": "静音",
   "Mute (M)": "静音（M）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "My list only": "仅我的列表",  // views/lists.js
@@ -425,6 +469,7 @@ export const ZH = {
   "Name or full path of the mpv executable": "mpv 可执行文件的名称或完整路径",  // views/settings.js
   "Native": "原文",
   "New category": "新分类",
+  "Newest": "最新",
   "Newly aired or newly started titles": "新播或新开始更新的作品",
   "Next": "下一个",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/novel-chapters.js
   "Next (→)": "下一个（→）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
@@ -440,6 +485,7 @@ export const ZH = {
   "No": "否",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js, views/library.js
   "No English chapters found": "未找到英文章节",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "No bookmarks yet": "还没有书签",  // views/chapters.js
+  "No chapter selected": "未选择章节",
   "No chapter source": "没有章节源",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "No chapters match your filters.": "没有章节符合你的筛选条件。",  // views/chapters.js, views/novel-chapters.js
   "No confident automatic match": "没有把握的自动匹配",
@@ -465,13 +511,16 @@ export const ZH = {
   "No results.": "没有结果。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/srcmedia.js
   "No results. Try different spelling or another source.": "没有结果。换个拼写或换个源试试。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/source-session.js
   "No sound from this stream": "该播放源没有声音",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
+  "No source": "暂无源站",
   "No source installed": "未安装任何源",  // views/shared.js
   "No subtitle tracks in this stream": "该播放源没有字幕轨",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "No subtitles": "无字幕",
   "No titles could be loaded.": "无法加载任何作品。",  // views/home.js
+  "No.": "第",
   "None": "无",
   "Not installed": "未安装",
   "Not set up": "未配置",
+  "Not synced yet.": "尚未同步。",
   "Notes": "备注",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Notes & Annotations": "备注与批注",  // views/watch.js
   "Nothing found": "未找到",  // views/library.js
@@ -495,6 +544,8 @@ export const ZH = {
   "Official first": "官方优先",
   "On the first open of a title, checks its pages and uses Webtoon for long strips (when the default below is not Webtoon)": "首次打开作品时检查其页面，长条图自动使用条漫模式（前提是下面的默认值不是条漫）",  // views/settings.js
   "On your list": "在你的列表中",  // views/lists.js
+  "Ona": "ONA",
+  "One Shot": "单行本",
   "Only add repos you trust, and install only what you need.": "只添加你信任的仓库，只安装你需要的扩展。",  // views/extensions.js
   "Only the order of the two pages changes. Arrow keys and tap zones keep going left = back, right = forward.": "只改变两页的先后顺序。方向键和点击区域仍是「左 = 后退，右 = 前进」。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Only the position of the two pages changes. The arrow keys and the tap zones keep working left = back, right = forward. You can change this any time in the reader’s Extra tab or Settings → Readers.": "只改变两页的位置。方向键和点击区域仍是「左 = 后退，右 = 前进」。可随时在阅读器的「更多」标签页或「设置 → 阅读器」中更改。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
@@ -510,12 +561,16 @@ export const ZH = {
   "Open sign-in page": "打开登录页",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/sync-ui.js
   "Open that episode first": "请先打开那一集",  // views/watch.js
   "Open the app": "打开应用",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/onboarding.js
+  "Open the chapter list": "打开章节列表",
+  "Open the episode list": "打开剧集列表",
   "Open tracker settings": "打开追踪器设置",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js, views/lists.js
   "Opened in mpv": "已在 mpv 中打开",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Opened in mpv. Progress is not tracked automatically.": "已在 mpv 中打开。进度不会自动记录。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Opens Yomi when you sign in (hidden in the tray ": "登录时打开 Yomi（隐藏在托盘中 ",
   "Opens Yomi when you sign in (hidden in the tray when the close button hides to tray).": "登录时打开 Yomi（若关闭按钮设为隐藏到托盘，则在托盘后台运行）。",
+  "Original": "原文",
   "Other services": "其他服务",  // views/settings.js
+  "Ova": "OVA",
   "P.": "P.",  // views/chapters.js
   "POPULAR": "热门",  // views/home.js
   "Page": "页",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js, R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
@@ -527,11 +582,13 @@ export const ZH = {
   "Page transition": "翻页过渡",  // views/settings.js
   "Page transition (paged modes)": "翻页过渡（翻页模式）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Paged modes": "翻页模式",  // views/settings.js
+  "Pages": "页数",
   "Panels": "分栏",
   "Paper": "纸张",
   "Paragraph spacing": "段落间距",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/settings.js
   "Password (Nextcloud: an app password)": "密码（Nextcloud 请用应用密码）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/sync-ui.js
   "Paste access token": "粘贴访问令牌",  // views/settings.js
+  "Paused": "暂停",
   "Per-series choices": "按作品单独设置",  // views/settings.js
   "Per-series choices cleared": "已清除按作品的单独设置",  // views/settings.js
   "Personal Microsoft accounts.": "个人微软账号。",
@@ -542,6 +599,7 @@ export const ZH = {
   "Pick another series": "选择另一部作品",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/ext-ui.js
   "Pick the matching series:": "选择对应的作品：",
   "Picture in picture is not available for this video": "该视频不支持画中画",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
+  "Planning": "计划中",
   "Play": "播放",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Play / pause": "播放 / 暂停",
   "Play / pause (K)": "播放 / 暂停（K）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
@@ -560,9 +618,12 @@ export const ZH = {
   "Polish": "波兰语",
   "Popular": "人气",  // views/home.js
   "Popular on ": "人气 · ",
+  "Popularity": "人气",
   "Portuguese": "葡萄牙语",
   "Preferred quality": "首选画质",  // views/settings.js
   "Preferred scanlation": "首选翻译组",  // views/settings.js
+  "Press Preview on a chapter to inspect it.": "点击章节上的「预览」以查看详情。",
+  "Press Preview on a chapter to inspect its pages.": "点击章节上的「预览」以查看其页面。",
   "Press Preview on any chapter to see its pages here.": "在任意章节上点「预览」即可在此查看页面。",  // views/chapters.js
   "Press Preview on any chapter to see its text and illustrations here.": "在任意章节上点「预览」即可在此查看正文与插图。",  // views/novel-chapters.js
   "Preview": "预览",  // views/chapters.js, views/novel-chapters.js
@@ -581,17 +642,24 @@ export const ZH = {
   "Re-check the source": "重新检查源",  // views/chapters.js, views/details.js
   "Read": "阅读",  // views/details.js
   "Read Ch.": "阅读第",  // views/chapters.js, views/novel-chapters.js
+  "Read Ch. 1": "阅读第 1 章",
   "Read more": "了解更多",  // views/details.js, views/watch.js
+  "Read or watch a few things and this gets personal. For now, here is what is trending.": "看或读几部作品后这里就会变得个性化。现在先看看热门内容。",
   "Readers": "阅读器",
+  "Reading": "阅读中",
   "Reading status": "阅读状态",  // views/chapters.js, views/novel-chapters.js
   "Reads a .bk.zip from the Android app, Kototoro or Usagi. Only titles tracked with AniList there can be brought over (favourites, categories, history).": "读取安卓应用、Kototoro 或 Usagi 的 .bk.zip。只有其中用 AniList 追踪过的作品可以带过来（收藏、分类、历史记录）。",  // views/settings.js
   "Ready": "就绪",
   "Recently released": "最新上架",  // views/home.js
   "Recommended": "推荐",  // views/details.js, views/watch.js
   "Refresh": "刷新",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js, views/home.js
+  "Register an Entra app for personal accounts as a public client, redirect URI http://localhost (Mobile and desktop), permissions Files.ReadWrite.AppFolder, User.Read, offline_access.": "为个人账号注册一个 Entra 公共客户端应用，回调地址填 http://localhost（移动和桌面），权限 Files.ReadWrite.AppFolder、User.Read、offline_access。",
   "Reinstall bridge": "重装桥接",  // views/extensions.js
   "Related": "相关",  // views/details.js, views/watch.js
+  "Release Date": "发布日期",
   "Release to switch · Hold the button for details": "松开切换 · 长按查看详情",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/fab.js
+  "Releasing": "连载中",
+  "Releasing now": "正在连载",
   "Remove": "移除",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js, views/chapters.js
   "Remove ": "移除",  // views/settings.js
   "Remove from history": "从历史记录移除",  // views/history.js
@@ -600,6 +668,7 @@ export const ZH = {
   "Repo added": "仓库已添加",  // views/extensions.js
   "Repo problem:": "仓库问题：",
   "Repos": "仓库",
+  "Rereading": "重读中",
   "Rescan": "重新扫描",  // views/library.js
   "Reset colors": "重置颜色",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Reset group choices to the preset": "把翻译组选择重置为预设",  // views/chapters.js
@@ -610,6 +679,7 @@ export const ZH = {
   "Restore from another computer through cloud sync, or from a backup file. Skip it if this is a fresh start.": "通过云同步从另一台电脑恢复，或从备份文件恢复。如果是全新开始，可以跳过。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/onboarding.js
   "Resume reading": "继续阅读",  // views/chapters.js, views/novel-chapters.js
   "Retry": "重试",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/core.js, views/shared.js
+  "Rewatching": "重看中",
   "Right": "右对齐",
   "Right to left": "从右到左",
   "Right to left (manga)": "从右到左（漫画）",
@@ -627,6 +697,7 @@ export const ZH = {
   "Saved. Reopen the series to apply": "已保存，重新打开该作品后生效",  // views/settings.js
   "Scan now": "立即扫描",  // views/settings.js
   "Schedule": "日程",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js, views/lists.js
+  "Score": "评分",
   "Score (0–10)": "评分（0–10）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Screen": "屏幕",
   "Scroll left": "向左滚动",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js
@@ -642,6 +713,7 @@ export const ZH = {
   "Search the selected source…": "搜索所选源…",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/source-session.js
   "Search this source…": "搜索此源…",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/ext-ui.js
   "Search titles…": "搜索作品…",  // views/browse.js
+  "Season": "季度",
   "Seconds the Skip button jumps ahead (intro or recap)": "跳过按钮快进的秒数（片头或回顾）",  // views/settings.js
   "See all": "查看全部",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js
   "Seek": "跳转",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
@@ -653,6 +725,7 @@ export const ZH = {
   "Set up": "设置",  // views/shared.js
   "Set up extensions": "设置扩展",  // views/shared.js
   "Set up runtime": "配置运行时",
+  "Set up sources": "配置源站",
   "Set up the runtime first": "请先设置运行时",  // views/extensions.js
   "Sets the mode Home opens in. Anime, manga and novels each have their own mode; switch any time with the round button in the corner.": "设置主页打开时所处的模式。动画、漫画和小说各有各的模式；随时可用角落的圆形按钮切换。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/onboarding.js
   "Settings": "设置",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js, R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js
@@ -667,6 +740,7 @@ export const ZH = {
   "Show adult content": "显示成人内容",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js
   "Show more (": "显示更多（",
   "Show or hide this group": "显示或隐藏该翻译组",  // views/chapters.js
+  "Show read chapters": "显示已读章节",
   "Show “3 / 40” at the bottom": "在底部显示「3 / 40」",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Shows scan and download progress on the Yomi tas": "在 Yomi 任务栏上显示扫描与下载进度",
   "Shows scan and download progress on the Yomi taskbar button.": "在 Yomi 任务栏按钮上显示扫描与下载进度。",
@@ -692,14 +766,18 @@ export const ZH = {
   "Sort": "排序",  // views/browse.js
   "Source": "源",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/ext-ui.js, R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Source catalogue": "源目录",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js
+  "Source error": "源站错误",
   "Source not found": "未找到源",  // views/source.js
   "Sources like MangaFire list the same chapters under several groups (official and unofficial). Each chapter is taken from the preferred group and falls back to the next group for chapters it does not have. “Most chapters” picks whichever group has the longest list. Applies when you open a series.": "像 MangaFire 这样的源会把相同的章节列在多个翻译组下（官方与非官方）。每一章优先取自首选翻译组，该组没有时回退到下一个组。「章节最多」会选列表最长的那个组。打开作品时生效。",  // views/settings.js
   "Space": "空格",
   "Spanish": "西班牙语",
+  "Special": "特别篇",
   "Speech failed (": "语音失败（",
   "Speed": "速度",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Spotlight": "聚光灯",
   "Standard": "标准",
+  "Start": "开始",
+  "Start Reading Ch. 1": "开始阅读第 1 章",
   "Start from the beginning": "从头开始",  // views/details.js
   "Start the next episode when one ends": "一集结束后自动播放下一集",  // views/settings.js
   "Start with Windows": "开机自启动",
@@ -713,6 +791,7 @@ export const ZH = {
   "Stored in the app’s own folder.": "存放在应用自己的文件夹里。",
   "Streak": "连续",  // views/stats.js
   "Stream:": "播放源：",
+  "Studio": "制作",
   "Sub (subtitles on)": "原声（开字幕）",
   "Sub or Dub": "字幕版或配音版",  // views/settings.js
   "Sub: original audio, with subtitles switched on automatically. Dub: English audio, subtitles left off. Used when the source offers both.": "字幕版：原始音频，自动开启字幕。配音版：英语音频，不显示字幕。当源同时提供两者时使用。",  // views/settings.js
@@ -731,6 +810,8 @@ export const ZH = {
   "Synced,": "已同步，",
   "Syncing library and tracker…": "正在同步书架与追踪器…",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js
   "Syncing your library…": "正在同步书架…",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/onboarding.js
+  "Syncing…": "同步中…",
+  "Synonym": "别名",
   "System": "跟随系统",  // R:/ai other/omnibus/Yugen/desktop/yomi/renderer/js/onboarding.js, fab.js
   "System changes the real system volume, so it can go louder than the player alone. Player only changes the video’s own level, which is scaled by the system volume. The volume slider always changes the player’s level.": "系统会改变真实的系统音量，因此音量可以比播放器单独调节时更大。播放器只改变视频自身音量，并按系统音量缩放。音量滑块始终调整播放器的音量。",  // views/settings.js
   "System volume": "系统音量",
@@ -771,8 +852,11 @@ export const ZH = {
   "Titles found in your library folders": "在你的书架文件夹中找到的作品",
   "Titles now follow your defaults": "作品现在遵循你的默认设置",  // views/settings.js
   "Toast notifications": "气泡通知",
+  "Today": "今天",
   "Toggle window fullscreen": "切换窗口全屏",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
+  "Top rated": "高分",
   "Total chapter count unknown": "总章节数未知",  // views/chapters.js, views/novel-chapters.js
+  "Track on AniList": "在 AniList 上追踪",
   "Track your progress": "记录你的进度",  // views/home.js
   "Trackers": "追踪器",
   "Tracking": "追踪",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
@@ -785,6 +869,8 @@ export const ZH = {
   "Try another source": "换个源试试",  // views/shared.js
   "Try another stream": "换个播放源试试",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Turkish": "土耳其语",
+  "Tv": "电视",
+  "Tv Short": "短篇电视",
   "Two pages side by side in Standard and R-to-L modes": "标准模式与从右到左模式下并排显示两页",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Two pages side by side in Standard and Right to left": "标准模式与从右到左模式下并排显示两页",  // views/settings.js
   "Ukrainian": "乌克兰语",
@@ -792,6 +878,8 @@ export const ZH = {
   "Unlink this source": "解除该源的关联",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/source-session.js
   "Unlock controls": "解锁控件",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
   "Unofficial first": "非官方优先",
+  "Upcoming": "即将播出",
+  "Upcoming ": "即将到来",
   "Update runtime": "更新运行时",  // views/extensions.js
   "Updates": "更新",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/components.js, views/lists.js
   "Use Windows accent colour": "使用 Windows 强调色",
@@ -812,6 +900,8 @@ export const ZH = {
   "Volume keys and scroll": "音量键与滚轮",  // views/settings.js
   "Volume up": "音量增大",
   "Waiting for Episode to be picked": "等待选择剧集",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
+  "Watch": "观看",
+  "Watching": "观看中",
   "Webtoon": "条漫",
   "Webtoon mode: continue into the next chapter at the end": "条漫模式：到底后自动进入下一章",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
   "Webtoon width": "条漫宽度",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/settings.js
@@ -827,7 +917,9 @@ export const ZH = {
   "Windows": "Windows 集成",
   "Windows build": "Windows 版本",
   "With double pages, show the first page alone": "双页模式下先单独显示第一页",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js, views/settings.js
+  "Words": "字数",
   "Write a note…": "写备注…",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js
+  "Yesterday": "昨天",
   "Yomi": "Yomi",
   "Yomi also looks in the usual install folders.": "Yomi 也会在常见的安装目录中查找。",
   "Yomi is the Windows companion to DeepSync (Yugen": "Yomi 是 DeepSync（Yugen",
@@ -839,31 +931,53 @@ export const ZH = {
   "Your AniList “Current” list": "你的 AniList「正在观看」列表",
   "You’re set": "设置完成",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/onboarding.js
   "Zoom": "缩放",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js, R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/reader-settings.js
+  "aired ": "播出于 ",
   "backdrop.": "背景。",
+  "changes received": "条变更",
+  "chapters": "章",
   "chapters and episodes": "章节与剧集",
+  "d": "天",
+  "d ago": "天前",
   "day": "天",
   "days": "天",
   "downloaded. It installs when you close the app.": "已下载，关闭应用时安装。",
+  "episodes": "集",
   "extension and this title links itself automatically.": "扩展，此作品会自动关联。",  // views/shared.js
   "extension to read or watch from online sources.": "扩展，即可从在线源阅读或观看。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/ext-ui.js
+  "first": "里",
   "folders.": "文件夹。",  // views/library.js
+  "from your source catalogue": "来自你的源站目录",
+  "h": "小时",
+  "h ago": "小时前",
   "has no chapters or episodes for this series.": "没有该作品的章节或剧集。",  // views/shared.js
   "in a row": "连续",
   "in your history": "在你的历史记录里",
   "is too old; version": "版本过旧，需要",  // views/extensions.js
+  "just now": "刚刚",
+  "left": "剩余",
   "left)": "左）",  // views/details.js, views/extensions.js
+  "linked by you": "由你关联",
+  "local": "本地",
+  "m": "分钟",
+  "m ago": "分钟前",
+  "matched automatically": "自动匹配",
   "min read •": "分钟阅读 ·",  // views/novel-chapters.js
+  "mode": "模式",
   "moved here from “": "从「",  // views/settings.js
   "mpv command": "mpv 命令",
+  "no chapters": "无章节",
   "novels.": "小说。",  // views/settings.js
+  "of": " / ",
   "on": "·",
   "press any key to skip": "按任意键跳过",
   "skipped: not linked to AniList)": "已跳过：未关联 AniList）",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/onboarding.js, views/settings.js
   "source(s) could not be searched.": "个源无法搜索。",  // views/shared.js
   "sources are installed yet, so Home will fall back to the tracker": "个源，主页将回退到追踪器",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js
   "sources are installed yet. Add one in Extensions.": "个源。请在「扩展」中添加。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/metadata.js
+  "watched": "已看",
   "words • ~": "字 · 约",  // views/novel-chapters.js
   "yet, pick a mode": "，先选一个模式",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/fab.js
+  "your source catalogue": "你的源站目录",
   "· GPL-3.0 · Windows": "· GPL-3.0 · Windows",
   "· tap to continue, drag to switch mode, hold for details": "· 点击继续，拖动切换模式，长按查看详情",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/fab.js
   "”.": "」。",  // R:/ai other/omnibus/Yugen/desktop/shinkai/renderer/js/overlays.js

@@ -2,10 +2,10 @@ import { t } from '../i18n/index.js'
 import { h, icon, S, api, go, toast, ago } from '../core.js'
 import { srcRefOf, isSrcId } from '../srcmedia.js'
 
-const dayLabel = (t) => {
-  const d = new Date(t), n = new Date(), mid = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+const dayLabel = (ts) => {
+  const d = new Date(ts), n = new Date(), mid = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const diff = Math.round((mid(n) - mid(d)) / 86400000)
-  return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
+  return diff === 0 ? t("Today") : diff === 1 ? t("Yesterday") : d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
 }
 
 // /history  What you last read or watched, one row per title, grouped by day.

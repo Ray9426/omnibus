@@ -87,9 +87,9 @@ export function sourceChip(session, media) {
   const el = h('button', { class: 'src-chip', onclick: () => openSourcePicker(session, media) })
   const draw = (s) => {
     const dot = h('i', { class: 'src-dot ' + (s.status === 'ready' ? 'ok' : s.status === 'error' || s.status === 'nomatch' ? 'bad' : s.status === 'local' ? '' : 'busy') })
-    const text = { resolving: 'Finding source…', loading: s.label() || 'Loading…', ready: s.label(), empty: s.label() + ' · no chapters', nomatch: 'Link a source', error: 'Source error', nosources: 'No source', noruntime: 'Set up sources', local: 'Local files' }[s.status] || ''
+    const text = { resolving: t("Finding source…"), loading: s.label() || t("Loading…"), ready: s.label(), empty: s.label() + ' · ' + t("no chapters"), nomatch: t("Link a source"), error: t("Source error"), nosources: t("No source"), noruntime: t("Set up sources"), local: t("Local files") }[s.status] || ''
     el.replaceChildren(dot, h('span', null, text), icon('chevD', 16))
-    el.title = s.url ? `${s.label()} · ${s.auto ? 'matched automatically' : 'linked by you'}` : text
+    el.title = s.url ? `${s.label()} · ${s.auto ? t("matched automatically") : t("linked by you")}` : text
   }
   session.on(draw); draw(session)
   return el

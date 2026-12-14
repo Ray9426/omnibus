@@ -9,7 +9,7 @@ export async function library({ query }) {
   const none = !Object.values(paths).some((p) => p.length)
   const rescan = async (btn) => { btn.disabled = true; await api('library:scan'); window.dispatchEvent(new Event('ds:refresh')) }
   const scanBtn = h('button', { class: 'btn', onclick: (e) => rescan(e.currentTarget) }, icon('sync', 18), t("Rescan"))
-  const head = h('h1', { class: 'page-title' }, t("Local library"), segmented([['anime', `${t("Anime (")}${lib.anime.length})`], ['manga', `${t("Manga (")}${lib.manga.length})`], ['novel', `${t("Novels (")}${lib.novel.length})`]], tab, (t) => setMode(t)), scanBtn,
+  const head = h('h1', { class: 'page-title' }, t("Local library"), segmented([['anime', `${t("Anime (")}${lib.anime.length}${t(")")}`], ['manga', `${t("Manga (")}${lib.manga.length}${t(")")}`], ['novel', `${t("Novels (")}${lib.novel.length}${t(")")}`]], tab, (t) => setMode(t)), scanBtn,
     h('button', { class: 'btn', onclick: () => go('/settings/library') }, icon('folder', 18), t("Folders")))
   if (none) return h('div', { class: 'page' }, head, h('div', { class: 'empty' }, h('h3', null, t("No library folders yet")), h('p', null, t("Point Yomi at the folders that hold your anime, manga (.cbz or image folders) and novels (.epub).")), h('button', { class: 'btn primary', onclick: () => go('/settings/library') }, t("Add folders"))))
   const items = lib[tab]

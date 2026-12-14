@@ -24,10 +24,10 @@ export async function suggestions({ query }) {
   const out = h('div', { class: 'grid' })
   const lead = h('p', { class: 'note' }, t("Looking at what you read and watch…"))
   ;(async () => {
-    const t = await tasteOf(mode)
-    const r = await data('anilist:browse', { mode, ...(t.genres.length ? { genre_in: t.genres } : {}), sort: t.genres.length ? 'POPULARITY_DESC' : 'TRENDING_DESC', perPage: 40 })
-    const list = r.items.filter((m) => !t.known.has(m.id))
-    lead.textContent = t.genres.length ? `${t("Because of")} ${t.basis.slice(0, 3).join(', ')}: ${t.genres.join(', ')}.` : 'Read or watch a few things and this gets personal. For now, here is what is trending.'
+    const taste = await tasteOf(mode)
+    const r = await data('anilist:browse', { mode, ...(taste.genres.length ? { genre_in: taste.genres } : {}), sort: taste.genres.length ? 'POPULARITY_DESC' : 'TRENDING_DESC', perPage: 40 })
+    const list = r.items.filter((m) => !taste.known.has(m.id))
+    lead.textContent = taste.genres.length ? `${t("Because of")} ${taste.basis.slice(0, 3).join(', ')}: ${taste.genres.join(', ')}.` : t("Read or watch a few things and this gets personal. For now, here is what is trending.")
     out.replaceChildren(...list.map((m) => posterCard(m)))
   })().catch((e) => { lead.textContent = e.message })
   return h('div', { class: 'page' },

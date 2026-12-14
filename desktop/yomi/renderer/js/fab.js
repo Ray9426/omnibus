@@ -71,10 +71,10 @@ export function mountFab() {
       sector.spoke.classList.toggle('on', !!el)
       if (el) { sector.spoke.setAttribute('x2', el.dataset.x); sector.spoke.setAttribute('y2', el.dataset.y) } else { sector.spoke.setAttribute('x2', c.x); sector.spoke.setAttribute('y2', c.y) }
     }
-    const t = el ? { x: +el.dataset.x, y: +el.dataset.y } : c
-    spot.style.left = t.x - (O.x - R) + 'px'; spot.style.top = t.y - (O.y - R) + 'px'
+    const pos = el ? { x: +el.dataset.x, y: +el.dataset.y } : c
+    spot.style.left = pos.x - (O.x - R) + 'px'; spot.style.top = pos.y - (O.y - R) + 'px'
     const shown = highlighted || S.mode
-    pillMode.replaceChildren(icon(ICON[shown], 24), h('b', null, MODE_NAMES[shown]))
+    pillMode.replaceChildren(icon(ICON[shown], 24), h('b', null, t(MODE_NAMES[shown])))
   }
   function openFan(isLocked) {
     if (fanOpen) return
@@ -94,20 +94,20 @@ export function mountFab() {
   }
   function choose(m) {
     closeFan()
-    if (m !== S.mode) { setMode(m); toast(`${MODE_NAMES[m]} mode`) }
+    if (m !== S.mode) { setMode(m); toast(`${t(MODE_NAMES[m])} ${t("mode")}`) }
   }
 
   // ---- the three gestures ----
   const stopHold = () => { clearTimeout(holdTimer); main.classList.remove('charging') }
   async function openDetails() {
-    const t = await lastTitle(S.mode)
-    if (!t) return toast(`${t("Nothing to open yet. Watch or read something in")} ${MODE_NAMES[S.mode]} first`, true)
-    go(`/media/${t.mode}/${t.id}`)
+    const last = await lastTitle(S.mode)
+    if (!last) return toast(`${t("Nothing to open yet. Watch or read something in")} ${t(MODE_NAMES[S.mode])} ${t("first")}`, true)
+    go(`/media/${last.mode}/${last.id}`)
   }
   async function tap() {
-    const t = await lastTitle(S.mode)
-    if (t) return go(continuePath(t))
-    toast(`${t("Nothing to continue in")} ${MODE_NAMES[S.mode]} yet, pick a mode`)
+    const last = await lastTitle(S.mode)
+    if (last) return go(continuePath(last))
+    toast(`${t("Nothing to continue in")} ${t(MODE_NAMES[S.mode])} ${t("yet, pick a mode")}`)
     openFan(true)
   }
   main.addEventListener('pointerdown', (e) => {

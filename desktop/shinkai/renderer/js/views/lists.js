@@ -62,6 +62,6 @@ export async function updates({ query }) {
     h('h1', { class: 'page-title' }, t("Updates"), hasMine && segmented([['1', 'My list'], ['0', 'All airing']], mineOnly ? '1' : '0', (v) => go('/updates?mine=' + v))),
     items.length ? h('div', { style: { maxWidth: 820 } }, items.map((r) => h('div', { class: 'ep-row', onclick: () => go(mediaLink(r.media)) },
       h('div', { class: 'th', style: { width: 56, aspectRatio: '2/3' } }, h('img', { src: coverOf(r.media), alt: '', loading: 'lazy' })),
-      h('div', { class: 'tx' }, h('b', null, titleOf(r.media)), h('span', null, `${t("Episode")} ${r.episode} aired ${ago(r.airingAt)}`)), mine.has(r.media.id) ? h('span', { class: 'chip acc' }, t("On your list")) : null)))
+      h('div', { class: 'tx' }, h('b', null, titleOf(r.media)), h('span', null, `${t("Episode")} ${r.episode}${t(" aired ")}${ago(r.airingAt)}`)), mine.has(r.media.id) ? h('span', { class: 'chip acc' }, t("On your list")) : null)))
       : h('div', { class: 'empty' }, h('h3', null, t("No recent episodes")), h('p', null, t("Nothing from your list aired in the last few days."))))
 }

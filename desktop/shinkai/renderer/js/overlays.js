@@ -31,7 +31,7 @@ export function openTrackingSheet({ media, mode, entry, done }) {
   const score = h('input', { class: 'input', type: 'number', min: 0, max: 10, step: 0.5, value: state.score || '', placeholder: '–', oninput: () => (state.score = parseFloat(score.value) || 0) })
   body.append(
     h('div', { class: 'h3', style: { marginTop: 0 } }, t("Status")), opts,
-    h('div', { class: 'h3' }, mode === 'anime' ? 'Episodes watched' : 'Chapters read'),
+    h('div', { class: 'h3' }, mode === 'anime' ? t("Episodes watched") : t("Chapters read")),
     h('div', { class: 'stepper' }, h('button', { class: 'ibtn', onclick: () => setProg(state.progress - 1), 'aria-label': t("Minus one") }, icon('minus')), num,
       h('button', { class: 'ibtn', onclick: () => setProg(state.progress + 1), 'aria-label': t("Plus one") }, icon('plus')), total ? h('span', { class: 'note' }, `of ${total}`) : null),
     h('div', { class: 'h3' }, t("Score (0–10)")), h('div', { style: { width: '120px' } }, score),
@@ -580,19 +580,19 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
   const audStop = () => { clearInterval(audTimer); audHls?.destroy(); audHls = null; audList = []; audIdx = -1; aud.pause(); aud.removeAttribute('src'); aud.load() }
   const pickAudio = (list) => { const re = S.settings.player?.audio === 'dub' ? /dub|eng|^en/i : /jpn|^ja|japan|original/i; const i = list.findIndex((t) => re.test(t.label || '')); return i >= 0 ? i : 0 }
   async function audUse(i, my) {
-    const t = audList[i]; if (!t) return
+    const track = audList[i]; if (!track) return
     audIdx = i; audHls?.destroy(); audHls = null; aud.pause(); aud.removeAttribute('src')
     aud.crossOrigin = 'anonymous'
     aud.volume = video.volume; aud.muted = video.muted; aud.playbackRate = video.playbackRate
-    if (t.hls) {
+    if (track.hls) {
       await loadHls()
       if (my !== token) return
       if (window.Hls.isSupported()) {
         audHls = new window.Hls({ maxBufferLength: 40, enableWorker: false })
         audHls.on(window.Hls.Events.ERROR, (_, d) => { note(`audio track: ${d.details}${d.response?.code ? ' HTTP ' + d.response.code : ''}`) })
-        audHls.loadSource(t.url); audHls.attachMedia(aud)
-      } else aud.src = t.url
-    } else aud.src = t.url
+        audHls.loadSource(track.url); audHls.attachMedia(aud)
+      } else aud.src = track.url
+    } else aud.src = track.url
     aud.addEventListener('loadedmetadata', () => { try { aud.currentTime = video.currentTime } catch {} if (!video.paused) aud.play().catch(() => {}) }, { once: true })
   }
   aud.addEventListener('error', () => {
@@ -669,8 +669,8 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
   const extSubs = () => [...video.querySelectorAll('track')].map((t) => t.track)
   // Every subtitle track of the current stream: <track> files from the source, plus tracks inside an HLS playlist.
   const subList = () => [
-    ...extSubs().map((t, i) => ({ kind: 'ext', i, label: t.label || `${t("Subtitles")} ${i + 1}`, lang: t.language || '' })),
-    ...(hls?.subtitleTracks || []).map((t, i) => ({ kind: 'hls', i, label: t.name || t.lang || `${t("Subtitles")} ${i + 1}`, lang: t.lang || '' })),
+    ...extSubs().map((track, i) => ({ kind: 'ext', i, label: track.label || `${t("Subtitles")} ${i + 1}`, lang: track.language || '' })),
+    ...(hls?.subtitleTracks || []).map((track, i) => ({ kind: 'hls', i, label: track.name || track.lang || `${t("Subtitles")} ${i + 1}`, lang: track.lang || '' })),
   ]
   const showSub = (it) => {
     extSubs().forEach((t) => (t.mode = 'disabled'))
@@ -704,10 +704,10 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
     menu(e.currentTarget, items)
   }
   const audioMenu = (e) => {
-    if (audList.length > 1) return menu(e.currentTarget, audList.map((t, i) => ({ label: t.label || `${t("Audio")} ${i + 1}`, icon: tick(audIdx === i), run: () => { aud.dataset.retried = ''; audUse(i, token) } })))
+    if (audList.length > 1) return menu(e.currentTarget, audList.map((track, i) => ({ label: track.label || `${t("Audio")} ${i + 1}`, icon: tick(audIdx === i), run: () => { aud.dataset.retried = ''; audUse(i, token) } })))
     const as = hls?.audioTracks || []
     if (as.length < 2) return say(t("This stream has a single audio track"))
-    menu(e.currentTarget, as.map((t, i) => ({ label: t.name || t.lang || `${t("Audio")} ${i + 1}`, icon: tick(hls.audioTrack === i), run: () => (hls.audioTrack = i) })))
+    menu(e.currentTarget, as.map((track, i) => ({ label: track.name || track.lang || `${t("Audio")} ${i + 1}`, icon: tick(hls.audioTrack === i), run: () => (hls.audioTrack = i) })))
   }
   const fits = [['contain', 'Fit'], ['cover', 'Fill (crop)'], ['fill', 'Stretch']]
   const cycleFit = () => { const i = fits.findIndex((f) => f[0] === pp.fit); pp.fit = fits[(i + 1) % fits.length][0]; lsw(t("ds.p.fit"), pp.fit); applyLook(); say(fits.find((f) => f[0] === pp.fit)[1]) }
@@ -929,7 +929,7 @@ export function createPlayer({ title, files, index = 0, onWatched, onIndex, onCl
     if (my !== token) return
     video.crossOrigin = 'anonymous' // our stream proxy sends CORS headers; needed for subtitle tracks
     streamInfo = { url: s.url, hls: !!s.hls }
-    s.subtitles.forEach((t, i) => video.append(h('track', { kind: 'subtitles', src: t.url, label: t.label || `${t("Subtitles")} ${i + 1}` })))
+    s.subtitles.forEach((track, i) => video.append(h('track', { kind: 'subtitles', src: track.url, label: track.label || `${t("Subtitles")} ${i + 1}` })))
     // No srclang/default on purpose, so Chromium has less reason to pick a track itself.
     armAuto()
     if (start > 5) video.addEventListener('loadedmetadata', () => (video.currentTime = start), { once: true })

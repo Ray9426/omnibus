@@ -1,13 +1,40 @@
 import { t } from './i18n/index.js'
+import { translateError } from './i18n/errors.js'
 // Core runtime shared by every view. No framework: plain DOM + a tiny hyperscript helper.
 
 // ---- DOM helper ------------------------------------------------------------------------------------------------
+// style 里的数字必须补单位：CSSOMString 会把 64 变成 "64"，而 "64" 对 height / margin / gap
+// 这类属性是无效值（缺 px），浏览器会静默丢弃 —— 结果是作者写的间距和尺寸全部不生效。
+// 但 flex / fontWeight / opacity / zIndex 这类属性本来就接受裸数字，不能乱加 px。
+const UNITLESS_STYLE = new Set(['flex', 'flexGrow', 'flexShrink', 'fontWeight', 'lineHeight', 'opacity',
+  'zIndex', 'order', 'zoom', 'aspectRatio', 'gridRow', 'gridColumn', 'flexBasis', 'scale', 'rotate', 'fillOpacity'])
+const PX_STYLE = new Set(['gap', 'rowGap', 'columnGap', 'margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft',
+  'padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'height', 'width', 'minHeight', 'minWidth',
+  'maxHeight', 'maxWidth', 'fontSize', 'borderRadius', 'letterSpacing', 'top', 'right', 'bottom', 'left',
+  'borderWidth', 'outlineWidth', 'textIndent', 'strokeWidth'])
+const applyStyle = (el, obj) => {
+  for (const [k, v] of Object.entries(obj)) {
+    if (v == null) continue
+    if (typeof v === 'number') {
+      if (UNITLESS_STYLE.has(k)) el.style[k] = String(v)
+      else if (PX_STYLE.has(k)) el.style[k] = v + 'px'
+      else {
+        // 未列入的属性：先按 px 试，浏览器不认再退回裸数字
+        el.style[k] = v + 'px'
+        if (el.style[k] === '' || el.style[k] === null) el.style[k] = String(v)
+      }
+      continue
+    }
+    el.style[k] = v
+  }
+}
+
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag)
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue
     if (k === 'class') el.className = v
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v)
+    else if (k === 'style' && typeof v === 'object') applyStyle(el, v)
     else if (k === 'html') el.innerHTML = v
     else if (k === 'ref') v(el)
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v)
@@ -29,8 +56,8 @@ function gear() {
   const n = 8, step = (Math.PI * 2) / n
   const pts = []
   for (let k = 0; k < n; k++) {
-    const t = k * step
-    for (const [da, r] of [[-0.31, 7.4], [-0.17, 9.8], [0.17, 9.8], [0.31, 7.4]]) pts.push([12 + r * Math.cos(t + da * step * 2), 12 + r * Math.sin(t + da * step * 2)])
+    const ang = k * step
+    for (const [da, r] of [[-0.31, 7.4], [-0.17, 9.8], [0.17, 9.8], [0.31, 7.4]]) pts.push([12 + r * Math.cos(ang + da * step * 2), 12 + r * Math.sin(ang + da * step * 2)])
   }
   return 'M' + pts.map((p) => p.map((v) => v.toFixed(2)).join(' ')).join('L') + 'zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'
 }
@@ -84,7 +111,8 @@ export const S = { settings: null, user: null, mode: 'anime', offline: false, li
 export async function api(channel, args) {
   const r = await window.deepsync.call(channel, args)
   if (!r.ok) {
-    const e = new Error(r.error?.message || 'Request failed')
+    // 主进程的错误消息是英文（渲染层的 t() 覆盖不到），这里统一翻一次再抛。
+    const e = new Error(translateError(r.error?.message || 'Request failed'))
     e.code = r.error?.code
     throw e
   }
@@ -114,27 +142,27 @@ export const zipUrl = (p, e) => `${window.deepsync.zipBase}?p=${b64(p)}&e=${enco
 export const pageUrl = (ref) => (ref.kind === 'zip' ? zipUrl(ref.path, ref.entry) : ref.kind === 'file' ? mediaUrl(ref.path) : ref.url)
 
 export function titleOf(m) {
-  const t = m.title || {}
+  const titles = m.title || {}
   const lang = S.settings?.titleLanguage
-  return (lang === 'english' ? t.english : lang === 'native' ? t.native : t.romaji) || t.userPreferred || t.romaji || t.english || 'Untitled'
+  return (lang === 'english' ? titles.english : lang === 'native' ? titles.native : titles.romaji) || titles.userPreferred || titles.romaji || titles.english || 'Untitled'
 }
 export const coverOf = (m) => m.coverImage?.extraLarge || m.coverImage?.large || ''
 export const bannerOf = (m) => m.bannerImage || coverOf(m)
 export const modeOf = (m) => (m.type === 'ANIME' ? 'anime' : m.format === 'NOVEL' ? 'novel' : 'manga')
-export const unit = (mode) => (mode === 'anime' ? 'Episode' : 'Chapter')
+export const unit = (mode) => (mode === 'anime' ? t("Episode") : t("Chapter"))
 export const totalOf = (m) => m.episodes || m.chapters || m.nextAiringEpisode?.episode - 1 || 0
 export const verb = (mode) => (mode === 'anime' ? 'watching' : 'reading')
 export const STATUS = {
-  CURRENT: (mode) => (mode === 'anime' ? 'Watching' : 'Reading'), PLANNING: () => 'Planning', COMPLETED: () => 'Completed', PAUSED: () => 'Paused', DROPPED: () => 'Dropped', REPEATING: (mode) => (mode === 'anime' ? 'Rewatching' : 'Rereading'),
+  CURRENT: (mode) => (mode === 'anime' ? t("Watching") : t("Reading")), PLANNING: () => t("Planning"), COMPLETED: () => t("Completed"), PAUSED: () => t("Paused"), DROPPED: () => t("Dropped"), REPEATING: (mode) => (mode === 'anime' ? t("Rewatching") : t("Rereading")),
 }
 export const STATUS_ICON = { CURRENT: 'play', PLANNING: 'clock', COMPLETED: 'check', PAUSED: 'pause', DROPPED: 'x', REPEATING: 'sync' }
 const ACRONYMS = new Set(['TV', 'OVA', 'ONA', 'TV_SHORT'])
 export const pretty = (s) => (!s ? '' : ACRONYMS.has(s) ? s.replace('_', ' ') : s.replace(/_/g, ' ').toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()))
 export const stripHtml = (s) => (s || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')
 export const ago = (ts) => {
-  const s = Math.max(1, Math.floor(Date.now() / 1000 - ts)), u = [[86400, 'd'], [3600, 'h'], [60, 'm']]
-  for (const [n, l] of u) if (s >= n) return Math.floor(s / n) + l + ' ago'
-  return 'just now'
+  const s = Math.max(1, Math.floor(Date.now() / 1000 - ts)), u = [[86400, t("d")], [3600, t("h")], [60, t("m")]]
+  for (const [n, l] of u) if (s >= n) return Math.floor(s / n) + l + t(" ago")
+  return t("just now")
 }
 export const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 export const norm = (s) => (s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
@@ -271,9 +299,9 @@ export function menu(anchor, items) {
 }
 
 export function toast(msg, err = false) {
-  const t = h('div', { class: 'toast' + (err ? ' err' : '') }, msg)
-  document.body.append(t)
-  setTimeout(() => t.remove(), err ? 5000 : 2600)
+  const el = h('div', { class: 'toast' + (err ? ' err' : '') }, msg)
+  document.body.append(el)
+  setTimeout(() => el.remove(), err ? 5000 : 2600)
 }
 
 export const switchEl = (on, onChange) => {
@@ -289,6 +317,8 @@ export const switchEl = (on, onChange) => {
 export const segmented = (options, value, onChange) => {
   const el = h('div', { class: 'seg' })
   for (const [v, label] of options) {
+    // 分段控件的标签统一在这里过 t()：调用点遍布各视图，逐个包容易漏，
+    // 而 t() 对未收录的键会原样返回英文，不会误伤数据。
     const b = h('button', { class: v === value ? 'on' : '', onclick: () => { el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); onChange(v) } }, t(label))
     el.append(b)
   }

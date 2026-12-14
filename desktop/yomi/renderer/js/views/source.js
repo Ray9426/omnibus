@@ -18,7 +18,7 @@ export async function source({ params }) {
 
   async function run(reset) {
     if (reset) { st.page = 1; clear(grid) }
-    note.textContent = 'Loading…'
+    note.textContent = t("Loading…")
     err.replaceChildren()
     try {
       const r = await api('ext:browse', { sourceId: src.id, kind: st.query ? 'search' : st.kind, query: st.query, page: st.page })

@@ -158,8 +158,8 @@ export function hero(items, { style = 'spotlight', autoRotate = true, tools } = 
   }
   show(0)
   if (autoRotate && items.length > 1) {
-    const t = setInterval(() => document.body.contains(el) && show(idx + 1), 8000)
-    onLeave(() => clearInterval(t))
+    const rotateTimer = setInterval(() => document.body.contains(el) && show(idx + 1), 8000)
+    onLeave(() => clearInterval(rotateTimer))
   }
   return el
 }

@@ -29,7 +29,7 @@ export async function favourites() {
     drawList()
     const close = sheet({ title: t("Categories"), body: h('div', null, list,
       h('div', { style: { display: 'flex', gap: '8px', marginTop: '14px' } },
-        h('button', { class: 'btn', onclick: () => (cats.push({ id: 'c' + Date.now().toString(36), name: 'New category' }), drawList()) }, icon('plus', 18), t("Add category")),
+        h('button', { class: 'btn', onclick: () => (cats.push({ id: 'c' + Date.now().toString(36), name: t("New category") }), drawList()) }, icon('plus', 18), t("Add category")),
         h('button', { class: 'btn primary', onclick: async () => { try { await api('fav:categories', { categories: cats }); d = await api('fav:list'); close(); draw() } catch (e) { toast(e.message, true) } } }, t("Save")))) })
   }
   draw()

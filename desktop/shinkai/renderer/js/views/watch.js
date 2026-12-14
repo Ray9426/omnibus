@@ -51,7 +51,7 @@ export function watchPage({ media, mode, entry, local, autoplay = false }) {
   function drawActions() {
     const trk = h('button', { class: 'btn' + (entry ? ' on' : ' primary'), onclick: () => openTrackingSheet({ media, mode, entry, done: (e) => ((entry = e), drawActions()) }) }, icon(entry ? STATUS_ICON[entry.status] : 'plus', 18), entry ? STATUS[entry.status](mode) : 'Add to list')
     actions.replaceChildren(
-      h('div', { class: 'yt-chan' }, h('img', { src: coverOf(media), alt: '' }), h('div', null, h('b', null, titleOf(media)), h('span', null, [pretty(media.format), total ? `${total} episodes` : '', entry ? `${progress()} watched` : ''].filter(Boolean).join(' • ')))),
+      h('div', { class: 'yt-chan' }, h('img', { src: coverOf(media), alt: '' }), h('div', null, h('b', null, titleOf(media)), h('span', null, [t(pretty(media.format)), total ? `${total} ${t("episodes")}` : '', entry ? `${progress()} ${t("watched")}` : ''].filter(Boolean).join(' • ')))),
       trk,
       h('div', { class: 'yt-pills' },
         h('button', { class: 'pill', title: t("Previous episode (P)"), onclick: () => play(cur - 1) }, icon('skipB', 16)), h('button', { class: 'pill', title: t("Next episode (N)"), onclick: () => play(cur < 0 ? nextIdx() : cur + 1) }, icon('skipF', 16)),

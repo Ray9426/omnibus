@@ -20,7 +20,7 @@ export function itemCard(it, onclick) {
 // ---- tracking, the same rules as the local library: only ever moves forward, completes at the last chapter ----------------------------
 async function track(media, mode, number, onProgress) {
   if (!media || number == null) return
-  recordHistory({ media, mode, number, label: `${mode === 'anime' ? 'Episode' : 'Chapter'} ${number}` })
+  recordHistory({ media, mode, number, label: `${t("No.")} ${number} ${mode === 'anime' ? t("Episode") : t("Chapter")}` })
   const r = await api('track:progress', { mode, mediaId: media.id, progress: Math.floor(number), total: totalOf(media) }).catch(() => null)
   if (r?.saved) onProgress?.(r.saved)
 }
@@ -28,7 +28,7 @@ async function track(media, mode, number, onProgress) {
 // Opens chapter / episode `index` of a source title in the reader or the built-in player, tracking progress automatically.
 export function openAt({ source, chapters, index, page, title, media, mode, onProgress }) {
   const at = chapters[index]
-  if (at) recordHistory({ media, mode: mode || (source.type === 'anime' ? 'anime' : source.type === 'novel' ? 'novel' : 'manga'), number: at.number, label: at.name || `${source.type === 'anime' ? 'Episode' : 'Chapter'} ${at.number ?? ''}`.trim() })
+  if (at) recordHistory({ media, mode: mode || (source.type === 'anime' ? 'anime' : source.type === 'novel' ? 'novel' : 'manga'), number: at.number, label: at.name || `${t("No.")} ${at.number ?? ''} ${source.type === 'anime' ? t("Episode") : t("Chapter")}`.trim() })
   if (source.type === 'anime') {
     const files = chapters.map((c) => ({ key: `ext:${source.id}:${c.url}`, name: c.name, episode: c.number, videos: () => api('ext:videos', { sourceId: source.id, episode: c }) }))
     return openPlayer({ title, files, index, onWatched: (f) => track(media, mode || 'anime', f.episode, onProgress) })
@@ -48,7 +48,7 @@ export function chapterList({ source, chapters, title, media, mode, progress = 0
   return h('div', null, chapters.map((c, i) => h('div', { class: 'ep-row' + (c.number != null && c.number <= progress ? ' done' : ''),
     onclick: () => openAt({ source, chapters, index: i, title, media, mode, onProgress }) },
     h('div', { class: 'th' }, c.number ?? '#'),
-    h('div', { class: 'tx' }, h('b', null, c.name || `${anime ? 'Episode' : 'Chapter'} ${c.number ?? ''}`.trim()), h('span', null, [c.scanlator, when(c.date)].filter(Boolean).join(' · '))),
+    h('div', { class: 'tx' }, h('b', null, c.name || `${anime ? t("Episode") : t("Chapter")} ${c.number ?? ''}`.trim()), h('span', null, [c.scanlator, when(c.date)].filter(Boolean).join(' · '))),
     h('div', { class: 'st' },
       anime && onMark && c.number != null && h('button', { class: 'ibtn', style: { background: 'var(--surface-3)' }, title: t("Mark watched up to here"), onclick: (e) => (e.stopPropagation(), onMark(c)) }, icon('check', 18)),
       icon(anime ? 'play' : 'chevR', 18)))))

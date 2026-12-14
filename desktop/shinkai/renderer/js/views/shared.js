@@ -12,7 +12,7 @@ export const countdown = (secs) => {
   const d = Math.floor(secs / 86400), hr = Math.floor((secs % 86400) / 3600), m = Math.floor((secs % 3600) / 60)
   return d ? `${d}d ${hr}h` : hr ? `${hr}h ${m}m` : `${m}m`
 }
-export const mins = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} m` : `${Math.max(1, Math.round(m))} m`)
+export const mins = (m) => (m >= 60 ? `${Math.floor(m / 60)} ${t("h")} ${Math.round(m % 60)} ${t("m")}` : `${Math.max(1, Math.round(m))} ${t("m")}`)
 export const when = (ts) => (ts > 0 ? new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '')
 
 // Wavy progress bar (the Android details page uses an animated wave for the finished part).
@@ -33,16 +33,16 @@ export function waveBar(pct) {
 
 export function infoGrid(media, mode, total) {
   const rows = [
-    media.seasonYear && ['Season', `${pretty(media.season)} ${media.seasonYear}`.trim()], ['Status', pretty(media.status)], ['Format', pretty(media.format)],
-    media.source && ['Source', pretty(media.source)], media.averageScore && ['Score', `★ ${(media.averageScore / 10).toFixed(1)}`], media.popularity && ['Popularity', media.popularity.toLocaleString()],
-    media.duration && ['Duration', media.duration + ' min'], media.studios?.nodes?.[0] && ['Studio', media.studios.nodes[0].name], [mode === 'anime' ? 'Episodes' : 'Chapters', total || '?'],
+    media.seasonYear && [t("Season"), `${pretty(media.season)} ${media.seasonYear}`.trim()], [t("Status"), t(pretty(media.status))], [t("Format"), t(pretty(media.format))],
+    media.source && [t("Source"), pretty(media.source)], media.averageScore && [t("Score"), `★ ${(media.averageScore / 10).toFixed(1)}`], media.popularity && [t("Popularity"), media.popularity.toLocaleString()],
+    media.duration && [t("Duration"), media.duration + ' min'], media.studios?.nodes?.[0] && [t("Studio"), media.studios.nodes[0].name], [mode === 'anime' ? t("Episodes") : t("Chapters"), total || '?'],
   ].filter(Boolean)
   return h('div', { class: 'card info-grid' }, rows.map(([k, v]) => h('div', null, h('span', null, k), h('b', null, String(v)))))
 }
 
 export function altTitles(media) {
-  const t = media.title || {}
-  const rows = [['Main title', titleOf(media)], ['Romaji', t.romaji], ['English', t.english], ['Native', t.native], ...(media.synonyms || []).map((s) => ['Synonym', s])]
+  const title = media.title || {}
+  const rows = [[t("Main title"), titleOf(media)], [t("Romaji"), title.romaji], [t("English"), title.english], [t("Native"), title.native], ...(media.synonyms || []).map((s) => [t("Synonym"), s])]
   const seen = new Set()
   const uniq = rows.filter(([, v]) => v && !(seen.has(v) ? true : (seen.add(v), false)))
   return uniq.length > 1 ? h('div', { class: 'card' }, h('div', { class: 'h3', style: { marginTop: 0 } }, t("Alternative titles")), h('dl', { class: 'kv alt-kv' }, uniq.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]))) : null
@@ -53,7 +53,7 @@ export function sourceState(session, { onRetry, goExt, openPicker }) {
   const box = (head, text, ...btns) => h('div', { class: 'empty small' }, h('h3', null, head), h('p', null, text), h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'center' } }, ...btns))
   const s = session
   if (s.status === 'resolving' || s.status === 'loading') return h('div', null, h('div', { class: 'skeleton', style: { height: '84px', marginBottom: '8px' } }), h('div', { class: 'skeleton', style: { height: '84px' } }), h('p', { class: 'note', style: { textAlign: 'center', marginTop: '10px' } }, s.status === 'loading' ? `${t("Loading from")} ${s.label()}…` : 'Finding it in your sources…'))
-  if (s.status === 'nosources') return box(t("No source installed"), `${t("Install a")} ${s.type} extension and this title links itself automatically.`, h('button', { class: 'btn primary', onclick: goExt }, icon('puzzle', 18), t("Open Extensions")))
+  if (s.status === 'nosources') return box(t("No source installed"), `${t("Install a")} ${s.type} ${t("extension and this title links itself automatically.")}`, h('button', { class: 'btn primary', onclick: goExt }, icon('puzzle', 18), t("Open Extensions")))
   if (s.status === 'noruntime') return box(t("Set up extensions"), s.error || 'The extension runtime is not installed yet.', h('button', { class: 'btn primary', onclick: goExt }, icon('puzzle', 18), t("Set up")))
   if (s.status === 'nomatch') return box(t("No confident match"), s.failed?.length ? `${s.failed.length} source(s) could not be searched.` : 'Pick the matching series once and it is remembered.', h('button', { class: 'btn primary', onclick: openPicker }, icon('link', 18), t("Link a source")))
   if (s.status === 'empty') return box(t("Nothing listed"), `${s.label()} has no chapters or episodes for this series.`, h('button', { class: 'btn', onclick: openPicker }, t("Try another source")))

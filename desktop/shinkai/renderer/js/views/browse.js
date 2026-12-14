@@ -3,11 +3,11 @@ import { h, icon, S, data, go, errorBox, segmented, clear, setMode } from '../co
 import { carousel, posterCard } from '../components.js'
 import { homeRow, activeProvider, catalogueOn, providerLabel, PROVIDERS } from '../metadata.js'
 
-const MODES = [['anime', 'Anime'], ['manga', 'Manga'], ['novel', 'Novels']]
+const MODES = [['anime', 'Anime'], ['manga', 'Manga'], ['novel', 'Novels']].map(([v, l]) => [v, t(l)])
 const GENRES = ['Action', 'Adventure', 'Comedy', 'Drama', 'Ecchi', 'Fantasy', 'Horror', 'Mahou Shoujo', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller']
 const FORMATS = { anime: ['TV', 'TV_SHORT', 'MOVIE', 'OVA', 'ONA', 'SPECIAL'], manga: ['MANGA', 'ONE_SHOT'], novel: [] }
-const SORTS = [['TRENDING_DESC', 'Trending'], ['POPULARITY_DESC', 'Popularity'], ['SCORE_DESC', 'Score'], ['START_DATE_DESC', 'Newest'], ['SEARCH_MATCH', 'Best match']]
-const STATUSES = [['RELEASING', 'Releasing'], ['FINISHED', 'Finished'], ['NOT_YET_RELEASED', 'Upcoming'], ['HIATUS', 'Hiatus']]
+const SORTS = [['TRENDING_DESC', 'Trending'], ['POPULARITY_DESC', 'Popularity'], ['SCORE_DESC', 'Score'], ['START_DATE_DESC', 'Newest'], ['SEARCH_MATCH', 'Best match']].map(([v, l]) => [v, t(l)])
+const STATUSES = [['RELEASING', 'Releasing'], ['FINISHED', 'Finished'], ['NOT_YET_RELEASED', 'Upcoming'], ['HIATUS', 'Hiatus']].map(([v, l]) => [v, t(l)])
 const label = (s) => s.replace(/_/g, ' ').replace(/\b(\w)(\w*)/g, (_, a, b) => a + b.toLowerCase())
 
 export async function discover({ params }) {
@@ -22,9 +22,9 @@ export async function discover({ params }) {
   ]
   // With MyAnimeList / MangaBaka (or the source catalogue) as the metadata source, Discover shows that catalogue's rows instead of AniList's.
   if (catalogueOn() || activeProvider(mode) !== 'anilist') {
-    const rows = [['Trending', 'TRENDING'], [mode === 'anime' ? 'Airing now' : 'Releasing now', 'RECENT'], ['Popular', 'POPULAR']]
+    const rows = [['Trending', 'TRENDING'], [mode === 'anime' ? 'Airing now' : 'Releasing now', 'RECENT'], ['Popular', 'POPULAR']].map(([title, kind]) => [t(title), kind])
     const slots = rows.map(() => h('div'))
-    page.append(head, h('p', { class: 'note', style: { padding: '0 var(--pad) 8px' } }, `${t("From")} ${catalogueOn() ? 'your source catalogue' : PROVIDERS[activeProvider(mode)].name}${t(". Change it with the preferences button in the corner.")}`), ...slots)
+    page.append(head, h('p', { class: 'note', style: { padding: '0 var(--pad) 8px' } }, `${t("From")} ${catalogueOn() ? t('your source catalogue') : PROVIDERS[activeProvider(mode)].name}${t(". Change it with the preferences button in the corner.")}`), ...slots)
     rows.forEach(([title, kind], i) => homeRow(kind, mode, 20).then((r) => r.items.length && slots[i].replaceChildren(carousel(title, r.items, { more: () => go(`/search?mode=${mode}`) }))).catch((e) => slots[i].replaceChildren(errorBox(e))))
     return page
   }
@@ -49,16 +49,16 @@ export async function search({ query }) {
   let debounceTimer
   q.oninput = () => (clearTimeout(debounceTimer), (debounceTimer = setTimeout(() => ((f.q = q.value.trim()), f.q && (f.sort = 'SEARCH_MATCH'), run(true)), 350)))
   const filters = h('div', { class: 'filters' }, q, sel('genre', GENRES.map((g) => [g, g]), t("Any genre")),
-    FORMATS[f.mode].length ? sel('format', FORMATS[f.mode].map((x) => [x, label(x)]), t("Any format")) : h('div'), sel('status', STATUSES, t("Any status")), sel('sort', SORTS, t("Sort")))
+    FORMATS[f.mode].length ? sel('format', FORMATS[f.mode].map((x) => [x, t(label(x))]), t("Any format")) : h('div'), sel('status', STATUSES, t("Any status")), sel('sort', SORTS, t("Sort")))
   async function run(reset) {
     if (reset) { pageNo = 1; clear(grid); history.replaceState(null, '', '#/search?' + new URLSearchParams(Object.entries(f).filter(([, v]) => v))) }
-    state.textContent = 'Loading…'
+    state.textContent = t("Loading…")
     try {
       const prov = activeProvider(f.mode)
       if (prov !== 'anilist' && !catalogueOn() && !f.genre && !f.format && !f.status) { // MyAnimeList / MangaBaka search (no paging, no AniList filters)
         const items = await data(f.q ? 'meta:search' : 'meta:list', f.q ? { provider: prov, query: f.q, mode: f.mode, perPage: 30 } : { provider: prov, kind: 'POPULAR', mode: f.mode, perPage: 30 })
         grid.append(...items.map((m) => posterCard(m)))
-        state.textContent = grid.children.length ? `${t("From")} ${PROVIDERS[prov].name}` : 'No results.'
+        state.textContent = grid.children.length ? `${t("From")} ${PROVIDERS[prov].name}` : t("No results.")
         more.replaceChildren()
         return
       }

@@ -29,7 +29,7 @@ export async function home(ctx) {
 
   const MODE_ICON = { anime: 'playCircle', manga: 'manga', novel: 'novel' }
   const modePill = h('button', { class: 'mode-pill', title: t("Switch mode"), onclick: () => menu(modePill, MODES.map((m) => ({ icon: MODE_ICON[m], label: MODE_NAMES[m], right: m === S.mode ? icon('check', 18) : undefined, run: () => m !== S.mode && setMode(m) }))) },
-    icon(MODE_ICON[mode], 18), MODE_NAMES[mode].toUpperCase(), icon('chevD', 16))
+    icon(MODE_ICON[mode], 18), t(MODE_NAMES[mode]), icon('chevD', 16))
   const tools = [
     modePill,
     h('button', { class: 'ibtn', title: t("Local library"), onclick: () => go('/library') }, icon('library')),
@@ -87,9 +87,9 @@ export async function home(ctx) {
     const { items } = await homeRow(t("RECENT"), mode, 20)
     if (items.length) addRow('recent', carousel(t("Recently released"), items, { more: () => go('/updates') }))
   })
-  trendingP.then((t) => {
+  trendingP.then((trending) => {
     const skip = on('banner') ? 8 : 0
-    if (on('trending') && t.length > skip) addRow('trending', carousel(t("Trending"), t.slice(skip), { more: () => go(`/discover/${mode}`) }))
+    if (on('trending') && trending.length > skip) addRow('trending', carousel(t("Trending"), trending.slice(skip), { more: () => go(`/discover/${mode}`) }))
   }).catch(() => {})
   if (on('popular')) homeRow(t("POPULAR"), mode, 20).then((r) => r.items.length && addRow('popular', carousel(t("Popular"), r.items, { more: () => go(`/search?mode=${mode}${t("&sort=POPULARITY_DESC")}`) }))).catch(() => {})
 
