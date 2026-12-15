@@ -51,7 +51,7 @@ export const ZH = {
   ". The source may have blocked the request or the": "。可能是源站拦截了请求，或",
   ". The source may have blocked the request or the link expired; try another quality or mpv.": "",  // shinkai/overlays.js, yomi/overlays.js
   ". Wrong series? Search below to relink.": "。选错作品？可在下方搜索重新关联。",  // shinkai/source-session.js, yomi/source-session.js
-  ". Yomi also looks in the usual install folders.": "。Yomi 也会在常见的安装目录里查找。",  // yomi/views/settings.js
+  ". Yomi also looks in the usual install folders.": "。本应用也会在常见的安装目录里查找。",  // yomi/views/settings.js
   ".cbz/.zip files or folders of images": ".cbz/.zip 文件或图片文件夹",  // shinkai/views/settings.js, yomi/views/settings.js
   ".epub files": ".epub 文件",  // shinkai/views/settings.js, yomi/views/settings.js
   "0 0": "",  // shinkai/fab.js, yomi/fab.js
@@ -72,7 +72,7 @@ export const ZH = {
   "8\"/><path class=\"w-done\"/></svg>": "",  // shinkai/views/shared.js, yomi/views/shared.js
   ": ''}": "",  // shinkai/views/chapters.js, shinkai/views/novel-chapters.js
   "<svg viewBox=\"0 0": "",  // shinkai/views/shared.js, yomi/views/shared.js
-  "A .bk.zip from Yugen, Kototoro or Usagi. Titles tracked with AniList come across.": "来自 Yugen、Kototoro 或 Usagi 的 .bk.zip 备份。用 AniList 追踪过的作品会一并带过来。",  // shinkai/onboarding.js, yomi/onboarding.js
+  "A .bk.zip from Yugen, Kototoro or Usagi. Titles tracked with AniList come across.": "安卓端的 .bk.zip 备份。用 AniList 追踪过的作品会一并带过来。",  // shinkai/onboarding.js, yomi/onboarding.js
   "A .json exported from Data & backup.": "从「数据与备份」导出的 .json 文件。",  // shinkai/onboarding.js, yomi/onboarding.js
   "A gentle nudge to rest your eyes": "温和地提醒你让眼睛休息一下",  // shinkai/views/settings.js, yomi/views/settings.js
   "A private repository, created for you. Easiest to set up.": "为你创建的私有仓库，设置最简单。",  // shinkai/sync-ui.js, yomi/sync-ui.js
@@ -129,9 +129,9 @@ export const ZH = {
   "Anime, manga and light novels in one place, with tracker and cloud sync. A minute of setup, and you can skip any part of it.": "动画、漫画和轻小说集于一体，带追踪器同步与云同步。一分钟完成设置，任何一步都可以跳过。",  // shinkai/onboarding.js, yomi/onboarding.js
   "Anime, manga and novel folders": "动画、漫画与轻小说文件夹",
   "Aniyomi and Mihon extensions are Android program": "Aniyomi 与 Mihon 扩展是安卓程序",
-  "Aniyomi and Mihon extensions are Android programs. Shinkai runs them with the AnymeX desktop bridge, a separate Java process it starts for you.": "Aniyomi 和 Mihon 的扩展是安卓程序。Shinkai 通过 AnymeX 桌面桥接运行它们——那是一个由 Shinkai 为你启动的独立 Java 进程。",  // shinkai/views/extensions.js
-  "Aniyomi and Mihon extensions are Android programs. Yomi runs them through the AnymeX desktop bridge — a separate Java process that Yomi starts for you.": "Aniyomi 与 Mihon 的扩展是安卓程序。Yomi 通过 AnymeX 桌面桥接运行它们 —— 那是 Yomi 为你启动的独立 Java 进程。",
-  "Aniyomi and Mihon extensions are Android programs. Yomi runs them with the AnymeX desktop bridge, a separate Java process it starts for you.": "Aniyomi 与 Mihon 的扩展是安卓程序。Yomi 通过 AnymeX 桌面桥接运行它们 —— 那是一个由它为你启动的独立 Java 进程。",  // yomi/views/extensions.js
+  "Aniyomi and Mihon extensions are Android programs. Shinkai runs them with the AnymeX desktop bridge, a separate Java process it starts for you.": "Aniyomi 和 Mihon 的扩展是安卓程序。本应用通过 AnymeX 桌面桥接运行它们——那是一个由本应用为你启动的独立 Java 进程。",  // shinkai/views/extensions.js
+  "Aniyomi and Mihon extensions are Android programs. Yomi runs them through the AnymeX desktop bridge — a separate Java process that Yomi starts for you.": "Aniyomi 与 Mihon 的扩展是安卓程序。本应用通过 AnymeX 桌面桥接运行它们 —— 那是本应用为你启动的独立 Java 进程。",
+  "Aniyomi and Mihon extensions are Android programs. Yomi runs them with the AnymeX desktop bridge, a separate Java process it starts for you.": "Aniyomi 与 Mihon 的扩展是安卓程序。本应用通过 AnymeX 桌面桥接运行它们 —— 那是一个由它为你启动的独立 Java 进程。",  // yomi/views/extensions.js
   "Any format": "任意形式",  // shinkai/views/browse.js, yomi/views/browse.js
   "Any genre": "任意类型",  // shinkai/views/browse.js, yomi/views/browse.js
   "Any status": "任意状态",  // shinkai/views/browse.js, yomi/views/browse.js
@@ -216,7 +216,7 @@ export const ZH = {
   "Check now": "立即检查",  // yomi/views/settings.js
   "Checking your Windows version…": "正在检查你的 Windows 版本…",  // yomi/views/settings.js
   "Checks for a new version in the background and i": "在后台检查新版本，并",
-  "Checks for a new version in the background and installs it quietly when you close Yomi.": "在后台检查新版本，关闭 Yomi 时静默安装。",  // yomi/views/settings.js
+  "Checks for a new version in the background and installs it quietly when you close Yomi.": "在后台检查新版本，关闭本应用时静默安装。",  // yomi/views/settings.js
   "Chinese": "中文",  // shinkai/views/shared.js, yomi/views/shared.js
   "Choose an episode to begin watching": "选择一集开始观看",  // shinkai/overlays.js, yomi/overlays.js
   "Choose file": "选择文件",  // shinkai/onboarding.js, yomi/onboarding.js
@@ -291,6 +291,7 @@ export const ZH = {
   "Dark, light, or follow your system": "深色、浅色，或跟随系统",  // shinkai/views/settings.js
   "Data & backup": "数据与备份",
   "Data folder": "数据文件夹",  // shinkai/views/settings.js, yomi/views/settings.js
+  "Data source": "数据源",  // yomi/metadata.js
   "Default reading mode": "默认阅读模式",  // shinkai/views/settings.js, yomi/views/settings.js
   "Default voice": "默认声音",  // shinkai/reader-settings.js, yomi/reader-settings.js
   "Defaults for titles you open for the first time. Each title then remembers its own choices; use the button at the bottom to make every title follow these again.": "首次打开作品时使用的默认设置。之后每部作品会记住自己的选择；点底部的按钮可让所有作品重新遵循这些设置。",  // shinkai/views/settings.js, yomi/views/settings.js
@@ -324,7 +325,7 @@ export const ZH = {
   "Ep": "集",  // shinkai/views/details.js, shinkai/views/lists.js
   "Episode": "集",  // shinkai/ext-ui.js, shinkai/overlays.js
   "Episode:": "第几集：",
-  "Episodes": "集数",  // shinkai/views/details.js, shinkai/views/shared.js
+  "Episodes": "剧集",  // shinkai/overlays.js, shinkai/views/details.js
   "Episodes on Bangumi": "Bangumi 章节表",  // shinkai/views/details.js, yomi/views/details.js
   "Episodes watched": "看过的剧集",  // shinkai/overlays.js, shinkai/views/stats.js
   "Eps": "集",  // shinkai/views/watch.js, yomi/views/watch.js
@@ -341,10 +342,10 @@ export const ZH = {
   "Export, import, cache": "导出、导入、缓存",
   "Extension runtime": "扩展运行时",  // shinkai/views/extensions.js, yomi/views/extensions.js
   "Extension runtime ready": "扩展运行时已就绪",  // shinkai/views/extensions.js, yomi/views/extensions.js
-  "Extensions": "扩展源",  // shinkai/components.js, shinkai/views/extensions.js
+  "Extensions": "扩展",  // shinkai/components.js, shinkai/overlays.js
   "Extensions are third-party programs written by o": "扩展是由第三方编写的程序",
-  "Extensions are third-party programs written by other people. When you install one, it runs on your computer with your user permissions and can access the network and your files. Shinkai does not review them.": "扩展是他人编写的第三方程序。安装后，它会以你的用户权限在你的电脑上运行，能够访问网络和你的文件。Shinkai 不审查这些扩展。",  // shinkai/views/extensions.js
-  "Extensions are third-party programs written by other people. When you install one, it runs on your computer with your user permissions and can access the network and your files. Yomi does not review them.": "扩展是别人写的第三方程序。安装后它会以你的用户权限在本机运行，能访问网络与你的文件。Yomi 不审查扩展内容。",  // yomi/views/extensions.js
+  "Extensions are third-party programs written by other people. When you install one, it runs on your computer with your user permissions and can access the network and your files. Shinkai does not review them.": "扩展是他人编写的第三方程序。安装后，它会以你的用户权限在你的电脑上运行，能够访问网络和你的文件。本应用不审查这些扩展。",  // shinkai/views/extensions.js
+  "Extensions are third-party programs written by other people. When you install one, it runs on your computer with your user permissions and can access the network and your files. Yomi does not review them.": "扩展是别人写的第三方程序。安装后它会以你的用户权限在本机运行，能访问网络与你的文件。本应用不审查扩展内容。",  // yomi/views/extensions.js
   "Extensions unavailable": "扩展不可用",  // shinkai/ext-ui.js, yomi/ext-ui.js
   "Extra": "额外",
   "Eye break: look at something far away for 20 seconds": "护眼休息：看向远处 20 秒",  // shinkai/overlays.js, yomi/overlays.js
@@ -354,7 +355,7 @@ export const ZH = {
   "Favourites": "收藏",  // shinkai/components.js, shinkai/views/favourites.js
   "Favourites (": "收藏（",
   "Fields the extension sent for this stream:": "扩展为此流提交的字段：",  // shinkai/overlays.js, yomi/overlays.js
-  "Files go in a DeepSync folder. Plain http is only accepted for hosts on your own network.": "文件会放在 DeepSync 文件夹中。只有你自网络内的主机才接受明文 http。",  // shinkai/sync-ui.js, yomi/sync-ui.js
+  "Files go in a DeepSync folder. Plain http is only accepted for hosts on your own network.": "文件会放在同步文件夹中。只有你自网络内的主机才接受明文 http。",  // shinkai/sync-ui.js, yomi/sync-ui.js
   "Filter by name…": "按名称筛选…",  // shinkai/views/extensions.js, yomi/views/extensions.js
   "Filter chapters…": "筛选章节…",  // shinkai/views/chapters.js, shinkai/views/novel-chapters.js
   "Filter episodes…": "筛选剧集…",  // shinkai/views/watch.js, yomi/views/watch.js
@@ -394,6 +395,7 @@ export const ZH = {
   "Genre and release status filters": "题材与连载状态筛选",  // shinkai/metadata.js, yomi/metadata.js
   "Genre shortcuts": "题材快捷入口",
   "Genre shortcuts ": "分类快捷入口 ",
+  "Genres and tags": "题材与标签",  // yomi/views/details.js
   "German": "德语",
   "Get started": "开始使用",  // shinkai/onboarding.js, yomi/onboarding.js
   "GitHub OAuth client ID (optional)": "GitHub OAuth 客户端 ID（可选）",  // shinkai/sync-ui.js, yomi/sync-ui.js
@@ -447,7 +449,7 @@ export const ZH = {
   "Italian": "意大利语",
   "Japanese": "日语",
   "Java": "Java",  // shinkai/views/extensions.js, yomi/views/extensions.js
-  "Java 17 (downloaded by Yomi: ": "Java 17（由 Yomi 下载：",
+  "Java 17 (downloaded by Yomi: ": "Java 17（由本应用下载：",
   "Jump": "跳转",  // shinkai/overlays.js, yomi/overlays.js
   "Jump to this moment": "跳到此刻",  // shinkai/views/watch.js, yomi/views/watch.js
   "Justify": "两端对齐",
@@ -471,7 +473,7 @@ export const ZH = {
   "Library": "书架",  // shinkai/views/chapters.js, shinkai/views/novel-chapters.js
   "Library filters": "书架筛选",  // shinkai/metadata.js, yomi/metadata.js
   "Library scans and Java runtime setup notify you ": "书架扫描与 Java 运行时设置会通知你 ",
-  "Library scans and Java runtime setup notify you when Yomi is in the background. Windows Focus Assist and quiet hours apply.": "Yomi 在后台时，书架扫描与 Java 运行时安装会通知你。Windows 专注助手与免打扰时段生效。",  // yomi/views/settings.js
+  "Library scans and Java runtime setup notify you when Yomi is in the background. Windows Focus Assist and quiet hours apply.": "本应用在后台时，书架扫描与 Java 运行时安装会通知你。Windows 专注助手与免打扰时段生效。",  // yomi/views/settings.js
   "Light": "浅色",
   "Light novels": "轻小说",
   "Line spacing": "行距",  // shinkai/reader-settings.js, shinkai/views/settings.js
@@ -577,7 +579,7 @@ export const ZH = {
   "No local EPUB found. Add your novel folder in Se": "未找到本地 EPUB。在「设置 > 书架」中添加小说文件夹，",
   "No local EPUB found. Add your novel folder in Settings > Library.": "未找到本地 EPUB。在「设置 → 书架」里添加你的轻小说文件夹。",  // shinkai/views/details.js, yomi/views/details.js
   "No local file": "没有本地文件",  // shinkai/overlays.js, yomi/overlays.js
-  "No local file for episode": "第",  // shinkai/overlays.js, yomi/overlays.js
+  "No local file for episode": "没有本地文件",  // shinkai/overlays.js, yomi/overlays.js
   "No online source yet": "还没有在线源",  // shinkai/ext-ui.js, yomi/ext-ui.js
   "No playable links": "没有可播放的链接",  // shinkai/overlays.js, yomi/overlays.js
   "No recent episodes": "没有最近的剧集",  // shinkai/views/lists.js, yomi/views/lists.js
@@ -594,6 +596,7 @@ export const ZH = {
   "No titles could be loaded.": "无法加载任何作品。",  // shinkai/views/home.js, yomi/views/home.js
   "No.": "第",  // shinkai/ext-ui.js, yomi/ext-ui.js
   "None": "无",
+  "Not available for this type": "这个类型下该源不可用",  // yomi/metadata.js
   "Not installed": "未安装",
   "Not set up": "未配置",  // yomi/views/extensions.js
   "Not synced yet.": "尚未同步。",  // shinkai/sync-ui.js, yomi/sync-ui.js
@@ -619,6 +622,7 @@ export const ZH = {
   "Off": "关闭",
   "Official / unofficial scanlations": "官方 / 非官方翻译",
   "Official first": "官方优先",
+  "On air now": "正在播",  // yomi/views/lists.js
   "On hold": "搁置",  // shinkai/views/details.js, yomi/views/details.js
   "On the first open of a title, checks its pages and uses Webtoon for long strips (when the default below is not Webtoon)": "首次打开作品时检查其页面，长条图自动使用条漫模式（前提是下面的默认值不是条漫）",  // shinkai/views/settings.js, yomi/views/settings.js
   "On your list": "在你的列表中",  // shinkai/views/lists.js, yomi/views/lists.js
@@ -645,8 +649,8 @@ export const ZH = {
   "Open tracker settings": "打开追踪器设置",  // shinkai/overlays.js, shinkai/views/lists.js
   "Opened in mpv": "已在 mpv 中打开",  // shinkai/overlays.js, yomi/overlays.js
   "Opened in mpv. Progress is not tracked automatically.": "已在 mpv 中打开。进度不会自动记录。",  // shinkai/overlays.js, yomi/overlays.js
-  "Opens Yomi when you sign in (hidden in the tray ": "登录时打开 Yomi（隐藏在托盘中 ",
-  "Opens Yomi when you sign in (hidden in the tray when the close button hides to tray).": "登录 Windows 时启动 Yomi（关闭按钮设为隐藏到托盘时会在托盘运行）。",  // yomi/views/settings.js
+  "Opens Yomi when you sign in (hidden in the tray ": "登录时打开本应用（隐藏在托盘中 ",
+  "Opens Yomi when you sign in (hidden in the tray when the close button hides to tray).": "登录 Windows 时启动本应用（关闭按钮设为隐藏到托盘时会在托盘运行）。",  // yomi/views/settings.js
   "Original": "原文",
   "Other": "其他",  // shinkai/views/details.js, yomi/views/details.js
   "Other services": "其他服务",  // shinkai/views/settings.js, yomi/views/settings.js
@@ -686,17 +690,17 @@ export const ZH = {
   "Play / pause (K)": "播放 / 暂停（K）",  // shinkai/overlays.js, yomi/overlays.js
   "Play in mpv": "用 mpv 播放",  // shinkai/overlays.js, yomi/overlays.js
   "Play next automatically": "自动播放下一集",  // shinkai/views/settings.js, yomi/views/settings.js
-  "Play the Shinkai boot screen when the app opens": "启动应用时显示 Shinkai 启动画面",  // shinkai/views/settings.js
-  "Play the Yomi splash screen when the app opens": "启动时播放 Yomi 启动画面",  // yomi/views/settings.js
+  "Play the Shinkai boot screen when the app opens": "启动应用时显示本应用启动画面",  // shinkai/views/settings.js
+  "Play the Yomi splash screen when the app opens": "启动时播放本应用启动画面",  // yomi/views/settings.js
   "Playback": "播放",  // shinkai/views/settings.js, yomi/views/settings.js
   "Playback speed": "播放速度",
   "Player": "播放器",
   "Player only": "仅播放器",
   "Playing": "播放中",  // shinkai/views/watch.js, yomi/views/watch.js
   "Plus one": "加一",  // shinkai/overlays.js, yomi/overlays.js
-  "Point Shinkai at the folders that hold your anime, manga (.cbz or image folders) and novels (.epub).": "把 Shinkai 指向存放动画、漫画（.cbz 或图片文件夹）和小说（.epub）的文件夹。",  // shinkai/views/library.js
-  "Point Yomi at the folders that hold your anime, ": "把 Yomi 指向存放动画、",
-  "Point Yomi at the folders that hold your anime, manga (.cbz or image folders) and novels (.epub).": "把 Yomi 指向存放动画、漫画（.cbz 或图片文件夹）和轻小说（.epub）的文件夹。",  // yomi/views/library.js
+  "Point Shinkai at the folders that hold your anime, manga (.cbz or image folders) and novels (.epub).": "把本应用指向存放动画、漫画（.cbz 或图片文件夹）和小说（.epub）的文件夹。",  // shinkai/views/library.js
+  "Point Yomi at the folders that hold your anime, ": "把本应用指向存放动画、",
+  "Point Yomi at the folders that hold your anime, manga (.cbz or image folders) and novels (.epub).": "把本应用指向存放动画、漫画（.cbz 或图片文件夹）和轻小说（.epub）的文件夹。",  // yomi/views/library.js
   "Polish": "波兰语",
   "Popular": "人气",  // shinkai/views/home.js, yomi/views/home.js
   "Popular on ": "人气 · ",
@@ -736,7 +740,7 @@ export const ZH = {
   "Readers": "阅读器",
   "Reading": "阅读",  // shinkai/core.js, yomi/core.js
   "Reading status": "阅读状态",  // shinkai/views/chapters.js, shinkai/views/novel-chapters.js
-  "Reads a .bk.zip from the Android app, Kototoro or Usagi. Only titles tracked with AniList there can be brought over (favourites, categories, history).": "读取安卓应用、Kototoro 或 Usagi 的 .bk.zip。只有其中用 AniList 追踪过的作品可以带过来（收藏、分类、历史记录）。",  // shinkai/views/settings.js, yomi/views/settings.js
+  "Reads a .bk.zip from the Android app, Kototoro or Usagi. Only titles tracked with AniList there can be brought over (favourites, categories, history).": "读取安卓端的 .bk.zip。只有其中用 AniList 追踪过的作品可以带过来（收藏、分类、历史记录）。",  // shinkai/views/settings.js, yomi/views/settings.js
   "Ready": "就绪",  // yomi/views/extensions.js
   "Recently released": "最近上架",  // shinkai/views/home.js, yomi/views/home.js
   "Recommended": "推荐",  // shinkai/views/details.js, shinkai/views/watch.js
@@ -767,8 +771,8 @@ export const ZH = {
   "Reset this manga to defaults": "把此作品重置为默认",  // shinkai/reader-settings.js, yomi/reader-settings.js
   "Reset to defaults": "恢复默认",  // shinkai/overlays.js, shinkai/reader-settings.js
   "Resize video (R)": "缩放视频（R）",
-  "Restart Shinkai to apply": "重启 Shinkai 以生效",  // shinkai/views/settings.js
-  "Restart Yomi to apply": "重启 Yomi 后生效",  // yomi/views/settings.js
+  "Restart Shinkai to apply": "重启本应用以生效",  // shinkai/views/settings.js
+  "Restart Yomi to apply": "重启本应用后生效",  // yomi/views/settings.js
   "Restore from another computer through cloud sync, or from a backup file. Skip it if this is a fresh start.": "通过云同步从另一台电脑恢复，或从备份文件恢复。如果是全新开始，可以跳过。",  // shinkai/onboarding.js, yomi/onboarding.js
   "Resume reading": "继续阅读",  // shinkai/views/chapters.js, shinkai/views/novel-chapters.js
   "Retry": "重试",  // shinkai/core.js, shinkai/views/shared.js
@@ -826,22 +830,22 @@ export const ZH = {
   "Sets the mode Home opens in. Anime, manga and novels each have their own mode; switch any time with the round button in the corner.": "设置主页打开时所处的模式。动画、漫画和小说各有各的模式；随时可用角落的圆形按钮切换。",  // shinkai/onboarding.js, yomi/onboarding.js
   "Settings": "设置",  // shinkai/components.js, shinkai/metadata.js
   "Settings, progress, library links, favourites, history and stats as a JSON file. Tracker tokens are never included.": "以 JSON 文件导出设置、进度、书架关联、收藏、历史记录和统计。追踪器令牌绝不包含在内。",  // shinkai/views/settings.js, yomi/views/settings.js
-  "Shinkai": "Shinkai",  // shinkai/views/settings.js
-  "Shinkai / Yomi backup": "Shinkai / Yomi 备份",  // shinkai/onboarding.js, yomi/onboarding.js
+  "Shinkai": "本应用",  // shinkai/views/settings.js
+  "Shinkai / Yomi backup": "本应用备份",  // shinkai/onboarding.js, yomi/onboarding.js
   "Shinkai is the desktop companion to DeepSync (Yugen) for Android; the Android app is built on Kotatsu and DropSauce. The layout takes its design cues from Seanime. Metadata comes from AniList; chapter pages from MangaDex or your own files.": "Shinkai 是 DeepSync（Yugen，安卓版）的桌面搭档；安卓应用基于 Kotatsu 和 DropSauce 构建。界面布局参考 Seanime。元数据来自 AniList，章节页面来自 MangaDex 或你自己的文件。",  // shinkai/views/settings.js
-  "Shinkai preferences": "Shinkai 偏好设置",
+  "Shinkai preferences": "本应用偏好设置",
   "Shortcuts": "快捷键",  // shinkai/reader-settings.js, yomi/reader-settings.js
   "Shortcuts can’t use Ctrl, Alt or ⌘": "快捷键不能使用 Ctrl、Alt 或 ⌘",  // shinkai/views/settings.js, yomi/views/settings.js
   "Show 18+": "显示 18+",
   "Show adult content": "显示成人内容",  // shinkai/metadata.js, yomi/metadata.js
-  "Show all": "展开全部",  // shinkai/views/details.js, yomi/views/details.js
+  "Show all": "展开全部",  // shinkai/views/details.js, yomi/components.js
   "Show installed source lists in Home": "在主页显示已安装源的列表",  // shinkai/metadata.js, yomi/metadata.js
   "Show more (": "显示更多（",  // shinkai/views/extensions.js, yomi/views/extensions.js
   "Show or hide this group": "显示或隐藏此分组",  // shinkai/views/chapters.js, yomi/views/chapters.js
   "Show read chapters": "显示已读章节",  // shinkai/views/chapters.js, shinkai/views/novel-chapters.js
   "Show “3 / 40” at the bottom": "在底部显示「3 / 40」",  // shinkai/reader-settings.js, yomi/reader-settings.js
-  "Shows scan and download progress on the Yomi tas": "在 Yomi 任务栏上显示扫描与下载进度",
-  "Shows scan and download progress on the Yomi taskbar button.": "在 Yomi 的任务栏按钮上显示扫描与下载进度。",  // yomi/views/settings.js
+  "Shows scan and download progress on the Yomi tas": "在本应用任务栏上显示扫描与下载进度",
+  "Shows scan and download progress on the Yomi taskbar button.": "在本应用的任务栏按钮上显示扫描与下载进度。",  // yomi/views/settings.js
   "Sign in": "登录",  // shinkai/views/home.js, yomi/views/home.js
   "Sign in in browser": "在浏览器中登录",  // shinkai/sync-ui.js, yomi/sync-ui.js
   "Sign in to AniList": "登录 AniList",  // shinkai/components.js, yomi/components.js
@@ -948,10 +952,13 @@ export const ZH = {
   "Theme, color mode, banner style": "主题、配色模式、横幅样式",
   "This chapter has no readable text.": "本章没有可读的文字。",  // shinkai/views/novel-chapters.js, yomi/views/novel-chapters.js
   "This list is empty.": "此列表为空。",  // shinkai/views/lists.js, yomi/views/lists.js
+  "This season": "本季",  // yomi/views/lists.js
+  "This source cannot tell which episode aired. Showing this season's titles instead.": "该源没有「更新到第几集」的信息，下面是本季作品。",
   "This source doesn't filter by format": "这个源不支持按形式筛选",
   "This source doesn't filter by genre": "这个源不支持按题材筛选",
   "This source doesn't filter by status": "这个源不支持按状态筛选",
   "This source has a fixed order": "这个源的排序是固定的",  // shinkai/views/browse.js, yomi/views/browse.js
+  "This source has no airing schedule. Showing what is on air now.": "该源没有播出日程，下面是在播作品。",  // yomi/views/lists.js
   "This source returned no chapters or episodes for the title.": "此源没有返回该作品的章节或剧集。",  // shinkai/ext-ui.js, yomi/ext-ui.js
   "This stream failed to load": "该播放源加载失败",  // shinkai/overlays.js, yomi/overlays.js
   "This stream has a single audio track": "此流只有一条音轨",  // shinkai/overlays.js, yomi/overlays.js
@@ -1037,13 +1044,13 @@ export const ZH = {
   "Words": "字数",  // shinkai/views/novel-chapters.js, yomi/views/novel-chapters.js
   "Write a note…": "写备注…",  // shinkai/overlays.js, yomi/overlays.js
   "Yesterday": "昨天",  // shinkai/views/history.js, yomi/views/history.js
-  "Yomi": "Yomi",  // shinkai/app.js, yomi/app.js
-  "Yomi also looks in the usual install folders.": "Yomi 也会在常见的安装目录中查找。",
+  "Yomi": "本应用",  // shinkai/app.js, yomi/app.js
+  "Yomi also looks in the usual install folders.": "本应用也会在常见的安装目录中查找。",
   "Yomi is the Windows companion to DeepSync (Yugen": "Yomi 是 DeepSync（Yugen",
   "Yomi is the Windows companion to DeepSync (Yugen) for Android; the Android app is built on Kotatsu and DropSauce. The layout takes its design cues from Seanime. Metadata comes from AniList; chapter pages from MangaDex or your own files.": "Yomi 是 Android 版 DeepSync（Yugen）的 Windows 姊妹应用；安卓版基于 Kotatsu 与 DropSauce 构建，界面布局参考 Seanime。作品数据来自 AniList（也可切换到中文的 Bangumi）；章节来自 MangaDex 或你自己的文件。",  // yomi/views/settings.js
-  "Yomi keeps running in the notification area (rig": "Yomi 继续在通知区域运行（右键",
-  "Yomi keeps running in the notification area (right-click the tray icon to quit).": "Yomi 会继续在通知区域运行（右键托盘图标退出）。",  // yomi/views/settings.js
-  "Yomi preferences": "Yomi 偏好设置",  // shinkai/components.js, shinkai/metadata.js
+  "Yomi keeps running in the notification area (rig": "本应用继续在通知区域运行（右键",
+  "Yomi keeps running in the notification area (right-click the tray icon to quit).": "本应用会继续在通知区域运行（右键托盘图标退出）。",  // yomi/views/settings.js
+  "Yomi preferences": "本应用偏好设置",  // shinkai/components.js, shinkai/metadata.js
   "You can create bookmark while reading manga": "阅读漫画时可以创建书签",  // shinkai/views/chapters.js, yomi/views/chapters.js
   "Your AniList “Current” list": "你的 AniList「在看」列表",
   "You’re set": "设置完成",  // shinkai/onboarding.js, yomi/onboarding.js
@@ -1127,7 +1134,7 @@ export const ZH = {
   "words • ~": "字 · 约",  // shinkai/views/novel-chapters.js, yomi/views/novel-chapters.js
   "yet, pick a mode": "，先选一个模式",  // shinkai/fab.js, yomi/fab.js
   "your source catalogue": "你的源目录",
-  "{n} episodes": "{n} 集",
+  "{n} episodes": "{n} 集",  // shinkai/overlays.js, yomi/overlays.js
   "· GPL-3.0 · Windows": "· GPL-3.0 · Windows",  // yomi/views/settings.js
   "· tap to continue, drag to switch mode, hold for details": "· 点击继续，拖动切换模式，长按查看详情",
   "· v": "",  // shinkai/views/extensions.js, yomi/views/extensions.js

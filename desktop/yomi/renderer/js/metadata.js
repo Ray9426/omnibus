@@ -16,6 +16,35 @@ export const PROVIDERS = {
 }
 export const MODE_NAMES = { anime: 'Anime', manga: 'Manga', novel: 'Novel' }
 
+// ---- 数据源切换控件 ----------------------------------------------------------------
+// 日程 / 发现 / 搜索 / 更新 四页的顶部都放这个：换源不用去设置里翻。
+// 当前模式不支持的源（ MangaBaka 没有动画）置灰并说明原因，不让用户点了才发现是空的。
+export const PROVIDER_ORDER = ['anilist', 'mal', 'mangabaka', 'bangumi']
+
+// 切源：写设置（同时关掉「源站目录」——用户明确选了平台，目录模式就没意义了）+ 重渲染当前页。
+export async function switchProvider(p) {
+  if (!PROVIDERS[p]) return
+  await saveSettings({ metadata: p, catalogue: false })
+  window.dispatchEvent(new Event('ds:refresh'))
+}
+
+// 一排平台按钮。onPick 不传时走默认的 switchProvider。
+export function sourceSwitcher(mode = S.mode, onPick) {
+  const cur = activeProvider(mode)
+  const wrap = h('div', { class: 'src-switch', role: 'group', 'aria-label': t("Data source") })
+  for (const p of PROVIDER_ORDER) {
+    const ok = supports(p, mode)
+    const b = h('button', {
+      class: 'src-btn' + (p === cur ? ' on' : '') + (ok ? '' : ' off'),
+      title: ok ? PROVIDERS[p].name : t("Not available for this type"),
+      'aria-pressed': p === cur ? 'true' : 'false',
+      onclick: () => { if (!ok || p === cur) return; onPick ? onPick(p) : switchProvider(p) },
+    }, h('i', { class: 'src-logo ' + p }, PROVIDERS[p].short), h('span', null, PROVIDERS[p].name))
+    wrap.append(b)
+  }
+  return wrap
+}
+
 export const supports = (provider, mode) => provider === 'anilist' || provider === 'mal' || (provider === 'mangabaka' && mode !== 'anime') || provider === 'bangumi'
 
 // ---- 每家 provider 的搜索筛选能力（全部实测得出，不是照文档抄的）------------------------

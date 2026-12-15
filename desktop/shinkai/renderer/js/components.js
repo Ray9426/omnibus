@@ -5,6 +5,66 @@ import { openMedia, openPrefsSheet } from './metadata.js'
 import { zhFormat, zhGenre, zhStatus } from './i18n/zh-title.js'
 export const mediaLink = (m) => `/media/${modeOf(m)}/${m.id}`
 
+// ---- 原地浮层（详情页的区块展开）----------------------------------------------------
+// 点某个区块 → 在它下面弹一个浮层看完整内容，不跳页、不重排。
+// 遮罩点一下就关，Esc 也关。
+export function popover(anchor, content, { width = 640, align = 'left' } = {}) {
+  const ov = h('div', { class: 'pop-ov' })
+  const pop = h('div', { class: 'pop', style: { width: Math.min(width, innerWidth - 32) + 'px' } })
+  const head = h('div', { class: 'pop-head' }, h('div', { class: 'h3', style: { margin: 0 } }, content.title || ''), h('button', { class: 'ibtn', 'aria-label': t("Close"), onclick: () => close() }, icon('x', 18)))
+  const body = h('div', { class: 'pop-body' })
+  pop.append(head, body)
+  ov.append(pop)
+  const close = () => {
+    ov.remove()
+    document.removeEventListener('keydown', onKey)
+    window.removeEventListener('resize', close)
+  }
+  const onKey = (e) => { if (e.key === 'Escape') close() }
+  document.addEventListener('keydown', onKey)
+  window.addEventListener('resize', close)
+  ov.addEventListener('click', (e) => { if (e.target === ov) close() })
+  body.append(content.node)
+  document.body.append(ov)
+  // 定位：优先放在锚点下方；下方放不下就放到上方。
+  requestAnimationFrame(() => {
+    const r = anchor.getBoundingClientRect()
+    const ph = pop.offsetHeight
+    const pw = pop.offsetWidth
+    let top = r.bottom + 10
+    if (top + ph > innerHeight - 16) top = Math.max(16, r.top - ph - 10)
+    pop.style.top = top + 'px'
+    const left = align === 'right' ? r.right - pw : r.left
+    pop.style.left = Math.min(Math.max(16, left), innerWidth - pw - 16) + 'px'
+  })
+  return { close, body }
+}
+
+// 可展开区块：折叠时只给几行摘要，点一下在原地弹浮层看全的。
+// preview：折叠态的节点；full：浮层里的完整节点（函数，惰性构造）。
+export function expandable({ title, badge, preview, full, wide = false, more = false, extra = null }) {
+  const card = h('div', { class: 'card blk' + (wide ? ' bgm-wide' : '') })
+  const head = h('div', { class: 'blk-head' },
+    h('div', { class: 'h3', style: { margin: 0 } }, title),
+    badge ? h('span', { class: 'chip' }, badge) : null,
+    extra,
+    more ? h('button', { class: 'btn sm', onclick: (e) => { e.stopPropagation(); openFull() } }, t("Show all")) : null)
+  const body = h('div', { class: 'blk-body' })
+  body.append(preview)
+  card.append(head, body)
+  const openFull = () => {
+    if (card.dataset.open) { card.querySelector('.pop-ov')?.remove(); return }
+    const node = typeof full === 'function' ? full() : full
+    popover(card, { title, node })
+  }
+  card.addEventListener('click', (e) => {
+    if (e.target.closest('button, a, .pop-ov')) return
+    openFull()
+  })
+  card.style.cursor = 'pointer'
+  return card
+}
+
 // ---- cards ------------------------------------------------------------------------------------------------------------
 export function posterCard(m, { entry, sub, onclick } = {}) {
   const total = totalOf(m)

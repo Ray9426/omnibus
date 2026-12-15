@@ -74,6 +74,9 @@ async function handleProtocol(req) {
   }
 }
 
+// 系统 caption 按钮的原始配色（隐藏/恢复时用）。
+let captionBase = null
+
 function createWindow() {
   const custom = store.settings.customTitlebar
   const icon = path.join(__dirname, '..', 'renderer', 'assets', 'icon.png') // build/ is not packaged; renderer/ is
@@ -136,6 +139,18 @@ if (gotLock) app.whenReady().then(() => {
     else if (action === 'max') (win.isMaximized() ? win.unmaximize() : win.maximize())
     else if (action === 'close') win.close()
     else if (action === 'fullscreen') win.setFullScreen(!win.isFullScreen())
+    // 播放时把系统 caption 按钮藏掉：它们是原生层，永远浮在网页内容之上，
+    // 全屏看视频时三个按钮就压在画面右上角。藏掉后播放器自己提供最小化/关闭。
+    else if (action === 'captions') {
+      if (!isWin || !win || win.isDestroyed()) return null
+      if (!captionBase) captionBase = (winx.windowOptions().titleBarOverlay || { color: '#00000000', symbolColor: '#ffffff', height: 32 })
+      if (arg === 'hide') win.setTitleBarOverlay({ ...captionBase, color: '#00000000', symbolColor: '#00000000' })
+      else if (arg === 'show') win.setTitleBarOverlay(captionBase)
+      // 把 caption 按钮区域涂成与页面背景同色 —— 系统按钮浮在网页内容之上，
+      // 颜色不一致时就像一块补丁贴在界面角上（尤其浅色主题）。
+      else if (typeof arg === 'string' && /^#[0-9a-f]{6}$/i.test(arg)) win.setTitleBarOverlay({ ...captionBase, color: arg })
+      return true
+    }
     else if (action === 'relaunch') (winx?.setQuitting(), app.relaunch(), app.exit(0))
     else if (winx) {
       // Windows-only actions: window material, tray, taskbar, toasts, updates, launch-argument hand-off.

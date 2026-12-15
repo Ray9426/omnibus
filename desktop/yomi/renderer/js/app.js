@@ -112,8 +112,14 @@ async function boot() {
 
 // 自己用 replaceState 改 URL 时也会派发 hashchange —— 那不是导航，别整页重渲染
 // （重渲染会把页面重建，翻页状态随之丢失）。标记由调用方设置，用完即清。
+//
+// 标记必须带目标 hash：只用一个布尔量的话，它会残留到下一次真正的导航 ——
+// 搜索页跑完一次 replaceState 后标记还挂着，用户再点左侧「收藏」时，
+// hashchange 被误判成「自己改的」而跳过渲染，收藏页就再也切不过去了。
 window.addEventListener('hashchange', () => {
-  if (window.__dsSkipHash) { window.__dsSkipHash = false; return }
+  const skip = window.__dsSkipHash
+  window.__dsSkipHash = null
+  if (skip && skip === location.hash) return
   closeOverlays(); render()
 })
 window.addEventListener('ds:refresh', () => render())

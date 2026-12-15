@@ -1030,7 +1030,17 @@ export function openPlayer(opts) {
   const below = [...(document.getElementById('overlay')?.children || [])]
   below.forEach((n) => { n.dataset.pv = n.style.visibility || '-'; n.style.visibility = 'hidden'; n.inert = true })
   const p = createPlayer({ ...opts, onClose: () => close() })
-  const close = overlay(p.el, { onClose: () => { p.destroy(); below.forEach((n) => { n.style.visibility = n.dataset.pv === '-' ? '' : n.dataset.pv; n.inert = false; delete n.dataset.pv }) } })
+  // Windows: 播放器浮层是全屏的，系统 caption 按钮（原生层）会一直浮在画面右上角。
+  // 播的时候把它们藏掉，改由播放器自己提供最小化 / 关闭。
+  const isWin = window.deepsync.platform === 'win32'
+  if (isWin) window.deepsync.win.action('captions', 'hide').catch?.(() => {})
+  if (isWin) {
+    const w = window.deepsync.win
+    p.el.append(h('div', { class: 'win-ctl' },
+      h('button', { class: 'ibtn', title: t("Minimise"), 'aria-label': t("Minimise"), onclick: () => w.action('min') }, icon('minus', 16)),
+      h('button', { class: 'ibtn', title: t("Close"), 'aria-label': t("Close"), onclick: () => w.action('close') }, icon('x', 16))))
+  }
+  const close = overlay(p.el, { onClose: () => { p.destroy(); if (isWin) window.deepsync.win.action('captions', 'show').catch?.(() => {}); below.forEach((n) => { n.style.visibility = n.dataset.pv === '-' ? '' : n.dataset.pv; n.inert = false; delete n.dataset.pv }) } })
   return close
 }
 

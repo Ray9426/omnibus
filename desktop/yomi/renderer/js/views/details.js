@@ -1,6 +1,6 @@
 import { t } from '../i18n/index.js'
 import { h, icon, S, api, data, go, menu, titleOf, coverOf, bannerOf, unit, totalOf, pretty, stripHtml, STATUS, STATUS_ICON, toast, freshWatch, trackerProvider } from '../core.js'
-import { carousel, posterCard } from '../components.js'
+import { carousel, posterCard, expandable } from '../components.js'
 import { openTrackingSheet, openEpisodesSheet, openChaptersSheet, openNovelReader, openPlayer } from '../overlays.js'
 import { createSession, sourceChip, openSourcePicker } from '../source-session.js'
 import { chapterOrder, setChapterOrder } from '../prefs.js'
@@ -30,12 +30,15 @@ function bgmInfoBox(bgm) {
   const alias = bgm.infobox.find((i) => i.key === '别名')
   const rest = bgm.infobox.filter((i) => i !== alias)
   const rows = [...(alias ? [alias] : []), ...rest]
-  return h('div', { class: 'card' },
-    h('div', { class: 'h3', style: { marginTop: 0 } }, t("All information on Bangumi")),
-    h('dl', { class: 'kv' }, rows.flatMap((i) => [
-      h('dt', null, i.key),
-      h('dd', null, i.values.join(' · ') || '—'),
-    ])))
+  // 折叠态只给前 6 行，剩下的点开在原地浮层里看（详情页一屏放不下这么多字段）。
+  const dl = (list) => h('dl', { class: 'kv' }, list.flatMap((i) => [
+    h('dt', null, i.key),
+    h('dd', null, i.values.join(' · ') || '—'),
+  ]))
+  return expandable({
+    title: t("All information on Bangumi"), badge: `${rows.length}`,
+    preview: dl(rows.slice(0, 6)), full: () => dl(rows), wide: true,
+  })
 }
 
 function bgmRatingBox(bgm, score) {
@@ -85,24 +88,18 @@ function bgmCharactersBox(chars) {
   if (!chars?.length) return null
   const ORDER = { '主角': 0, '主要角色': 0, '配角': 1, '次要角色': 1, '闲角': 2, '路人': 3, '旁白': 4 }
   const sorted = [...chars].sort((a, b) => (ORDER[a.relation] ?? 1) - (ORDER[b.relation] ?? 1))
-  const MAX = 18
-  const show = sorted.slice(0, MAX)
-  const rest = sorted.length - MAX
+  const MAX = 8
   const card = (c) => h('div', { class: 'bc' },
     h('img', { src: c.images?.medium || c.images?.large || '', alt: '', loading: 'lazy' }),
     h('div', { class: 'n' }, c.name),
     h('div', { class: 'r' }, c.relation || ''),
     c.actors?.length ? h('div', { class: 'a' }, c.actors.map((a) => a.name).join(' / ')) : null)
-  const grid = h('div', { class: 'bgm-chars' }, show.map(card))
-  if (rest > 0) {
-    grid.appendChild(h('button', {
-      class: 'btn sm', style: { gridColumn: '1 / -1' },
-      onclick: (e) => { e.currentTarget.remove(); sorted.slice(MAX).forEach((c) => grid.appendChild(card(c))) },
-    }, t("Show all") + ` (+${rest})`))
-  }
-  return h('div', { class: 'card bgm-wide' },
-    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Characters"), h('span', { class: 'chip' }, `${chars.length}`)),
-    grid)
+  const grid = (list) => h('div', { class: 'bgm-chars' }, list.map(card))
+  // 折叠态 8 个，浮层里给全部。
+  return expandable({
+    title: t("Characters"), badge: `${chars.length}`,
+    preview: grid(sorted.slice(0, MAX)), full: () => grid(sorted), wide: true,
+  })
 }
 
 // 制作人员：按职位分组（导演 / 脚本 / 分镜 / 原画 …），每组一行。
@@ -125,22 +122,18 @@ function bgmStaffBox(persons) {
     if (pb !== -1) return 1
     return a[0].localeCompare(b[0], 'zh')
   })
+  // 一部动画有几百条（实测 426）：折叠态只给前 6 个职位的完整名单，
+  // 其余职位在浮层里展开，每个职位最多 12 人（再多的在浮层里也只列 12 + 计数）。
   const MAX = 12
-  const rows = entries.map(([role, names]) => {
-    const shown = names.slice(0, MAX).join('、')
-    const rest = names.length - MAX
-    const dd = h('dd', null, shown + (rest > 0 ? ` … +${rest}` : ''))
-    if (rest > 0) {
-      dd.appendChild(h('button', {
-        class: 'btn sm', style: { marginLeft: '8px' },
-        onclick: () => { dd.textContent = names.join('、'); dd.querySelector('button')?.remove() },
-      }, t("Show all")))
-    }
-    return [h('dt', null, role), dd]
+  const dl = (list, cap = 0) => h('dl', { class: 'kv' }, list.flatMap(([role, names]) => {
+    const shown = cap ? names.slice(0, cap) : names
+    const rest = names.length - shown.length
+    return [h('dt', null, role), h('dd', null, shown.join('、') + (rest > 0 ? ` … +${rest}` : ''))]
+  }))
+  return expandable({
+    title: t("Staff"), badge: `${persons.length}`,
+    preview: dl(entries.slice(0, 6)), full: () => dl(entries, MAX), wide: true,
   })
-  return h('div', { class: 'card bgm-wide' },
-    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Staff"), h('span', { class: 'chip' }, `${persons.length}`)),
-    h('dl', { class: 'kv' }, rows))
 }
 
 // 关联条目：书籍 / 续集 / 片头曲 / 广播剧 …（网页版的「关联条目」栏）。
@@ -160,34 +153,43 @@ function bgmRelationsBox(rels) {
       },
     }, h('b', null, r.name_cn || r.name), r.relation ? h('span', { style: { opacity: 0.65, marginLeft: 6 } }, r.relation) : null)
   }
-  return h('div', { class: 'card' },
-    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Related works")),
-    h('div', { class: 'd-chips', style: { marginTop: 8 } }, rels.map(chip)))
+  const chips = (list) => h('div', { class: 'd-chips', style: { marginTop: 4 } }, list.map(chip))
+  return expandable({
+    title: t("Related works"), badge: `${rels.length}`,
+    preview: chips(rels.slice(0, 6)), full: () => chips(rels), wide: true,
+  })
 }
 
 // 章节表：Bangumi 的章节名是中文的（网页版那一栏），带放送日期与每集简介。
 function bgmEpisodesBox(eps) {
   if (!eps?.length) return null
-  return h('div', { class: 'card bgm-wide' },
-    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Episodes on Bangumi"), h('span', { class: 'chip' }, `${eps.length}`)),
-    h('div', { class: 'bgm-eps' }, eps.map((e) => h('div', { class: 'be' },
-      h('div', { class: 'n' }, e.name_cn || e.name),
-      h('div', { class: 'm' }, `EP ${e.ep}` + (e.airdate ? ` · ${e.airdate}` : '') + (e.comment ? ` · ${e.comment} ${t("comments")}` : '')),
-      e.desc ? h('div', { class: 'd' }, e.desc.replace(/\r/g, '').split('\n')[0].slice(0, 160)) : null))))
+  const row = (e) => h('div', { class: 'be' },
+    h('div', { class: 'n' }, e.name_cn || e.name),
+    h('div', { class: 'm' }, `EP ${e.ep}` + (e.airdate ? ` · ${e.airdate}` : '') + (e.comment ? ` · ${e.comment} ${t("comments")}` : '')),
+    e.desc ? h('div', { class: 'd' }, e.desc.replace(/\r/g, '').split('\n')[0].slice(0, 160)) : null)
+  const list = (arr) => h('div', { class: 'bgm-eps' }, arr.map(row))
+  // 折叠态给前 5 集，浮层里给全部（每集带剧情简介）。
+  return expandable({
+    title: t("Episodes on Bangumi"), badge: `${eps.length}`,
+    preview: list(eps.slice(0, 5)), full: () => list(eps), wide: true,
+  })
 }
 
 // 站内评论：网页版每页 20 条，后面还有（实测某条目 373 页），所以给「加载更多」。
 function bgmCommentsBox(comments, siteUrl, onMore, hasNext) {
   if (!comments?.length) return null
-  const list = h('div', { style: { marginTop: 8 } })
   const row = (c) => h('div', { class: 's-row' },
     h('div', null, h('b', null, c.user), c.status ? h('span', { class: 'chip', style: { marginLeft: 8 } }, c.status) : null,
       h('div', { class: 'd' }, c.time ? `@ ${c.time}` : ''),
-      h('div', { style: { marginTop: 4, color: 'var(--fg-1)' } }, c.text)),
+      // 评论正文原样保留段落换行（pre-wrap），但限宽 —— 不限宽时行会被拉得很长。
+      h('div', { class: 'cmt-text' }, c.text)),
     c.score ? h('span', { class: 'chip acc' }, `★ ${c.score}`) : null)
-  list.replaceChildren(...comments.map(row))
-  const more = hasNext && onMore
-    ? h('button', { class: 'btn sm', style: { marginTop: 10 }, onclick: async (e) => {
+  // 浮层里的分页按钮：网页版每页 20 条，后面还有（实测某条目 373 页）。
+  const full = () => {
+    const list = h('div', { class: 'cmt-list' })
+    list.replaceChildren(...comments.map(row))
+    if (hasNext && onMore) {
+      list.append(h('button', { class: 'btn sm', style: { marginTop: 10 }, onclick: async (e) => {
         const b = e.currentTarget
         b.disabled = true; b.textContent = t("Loading…")
         let got = null
@@ -195,7 +197,6 @@ function bgmCommentsBox(comments, siteUrl, onMore, hasNext) {
           got = await onMore()
         } catch (err) {
           // 请求失败不能把按钮删掉 —— 那样用户没法重试。
-          // 留一个按钮 + 一句提示，让他能再点一次。
           b.disabled = false
           b.textContent = t("Load more")
           b.title = err?.message || ''
@@ -208,12 +209,17 @@ function bgmCommentsBox(comments, siteUrl, onMore, hasNext) {
           // 真的没有更多了才移除按钮。
           b.remove()
         }
-      } }, t("Load more"))
-    : null
-  return h('div', { class: 'card' },
-    h('div', { class: 'h3', style: { marginTop: 0 } }, t("Comments on Bangumi"),
-      siteUrl ? h('a', { href: '#', class: 'note', style: { marginLeft: 10 }, onclick: (e) => { e.preventDefault(); window.open(siteUrl + '/comments') } }, t("Open on Bangumi")) : null),
-    list, more)
+      } }, t("Load more")))
+    }
+    return list
+  }
+  // 折叠态只给 4 条，正文限宽（原来挤在 320px 的窄列里，每行只有 4-6 个字）。
+  return expandable({
+    title: t("Comments on Bangumi"), badge: `${comments.length}`,
+    extra: siteUrl ? h('a', { href: '#', class: 'chip btn-like', onclick: (e) => { e.preventDefault(); window.open(siteUrl + '/comments') } }, t("Open on Bangumi")) : null,
+    preview: h('div', { class: 'cmt-list' }, comments.slice(0, 4).map(row)),
+    full, wide: true,
+  })
 }
 
 async function loadCtx(params) {
@@ -344,43 +350,54 @@ function classic({ media, mode, entry, local, cacheKey }) {
     media.nextAiringEpisode && h('span', { class: 'chip' }, `Ep ${media.nextAiringEpisode.episode} in ${countdown(media.nextAiringEpisode.airingAt - Date.now() / 1000)}`)].filter(Boolean)
   const byline = [media.studios?.nodes?.[0]?.name, media.title.native].filter(Boolean).join(' · ')
   // Bangumi 的日文原文简介在中文界面下不显示（比空正文更糟）—— 过滤后回落占位文案。
-  const descText = zhDescription(media.description)
-  const desc = h('div', { class: 'desc clamp' }, stripHtml(descText) || 'No description.')
-  const more = h('button', { class: 'btn sm', style: { marginTop: 10 }, onclick: () => { desc.classList.toggle('clamp'); more.textContent = desc.classList.contains('clamp') ? 'Read more' : 'Show less' } }, t("Read more"))
+  let descText = zhDescription(media.description)
+  // 折叠态只给 3 行；全文在原地浮层里看（不再用「Read more」把版面撑长）。
+  const desc = h('div', { class: 'desc clamp clamp-3' }, stripHtml(descText) || 'No description.')
   const recs = (media.recommendations?.nodes || []).map((n) => n.mediaRecommendation).filter(Boolean)
   const rel = media.relations?.edges || []
   const chars = media.characters?.edges || []
   // AniList 的角色是分页连接（实测某条目 500+ 角色），首屏只给 14 个 —— 加「加载更多」。
   const charsHost = h('div', { class: 'chars' })
   const charCard = (c) => h('div', { class: 'c' }, h('img', { src: c.node.image?.large || '', alt: '', loading: 'lazy' }), h('div', null, c.node.name.userPreferred))
-  charsHost.replaceChildren(...chars.map(charCard))
+  const charAll = chars.map(charCard)
+  charsHost.replaceChildren(...charAll.slice(0, 8))
   let charPage = 1, charBusy = false
   // 角色分页只有 AniList 有（meta- 前缀的条目是 MAL / MangaBaka / Bangumi 的，接口不适用）。
   const anilistId = typeof media.id === 'number' ? media.id : null
-  const moreChars = anilistId == null ? null : h('button', { class: 'btn sm', style: { marginTop: 8 }, onclick: async (e) => {
-    if (charBusy) return
-    charBusy = true
-    const b = e.currentTarget
-    b.disabled = true; b.textContent = t("Loading…")
-    try {
-      const r = await api('meta:characters', { id: anilistId, page: charPage + 1, perPage: 14 })
-      if (r.items?.length) { charPage++; charsHost.append(...r.items.map(charCard)) }
-      if (!r.hasNext) b.remove()
-      else b.textContent = t("Load more")
-    } catch { b.remove() }
-    charBusy = false
-  } }, t("Load more"))
+  // 「加载更多」按钮：浮层里追加后续页（实测某条目 500+ 角色）。
+  const makeMoreChars = (host) => {
+    if (anilistId == null) return null
+    return h('button', { class: 'btn sm', style: { marginTop: 8 }, onclick: async (e) => {
+      if (charBusy) return
+      charBusy = true
+      const b = e.currentTarget
+      b.disabled = true; b.textContent = t("Loading…")
+      try {
+        const r = await api('meta:characters', { id: anilistId, page: charPage + 1, perPage: 14 })
+        if (r.items?.length) { charPage++; host.append(...r.items.map(charCard)) }
+        if (!r.hasNext) b.remove()
+        else b.textContent = t("Load more")
+      } catch { b.remove() }
+      charBusy = false
+    } }, t("Load more"))
+  }
   const isBgm = media.meta?.provider === 'bangumi'
   const tags = (media.tags || []).filter((t) => !t.isMediaSpoiler).slice(0, isBgm ? 24 : 10)
   const genresBox = h('div', { class: 'd-chips', style: { marginTop: 16 } })
   const tagsBox = h('div', { class: 'd-chips', style: { marginTop: 10 } })
+  // 折叠态与浮层里各一份容器：live 更新只刷新折叠态那份，浮层那份在打开时按最新数据重建。
+  const genresPrev = h('div', { class: 'd-chips' })
+  const tagsPrev = h('div', { class: 'd-chips', style: { marginTop: 8 } })
   const scoreBox = h('span', { class: 'chip' })
-  const fillGenres = (list) => genresBox.replaceChildren(...(list || []).map((g) => h('span', { class: 'chip btn-like', onclick: () => go(`/search?mode=${mode}&genre=${encodeURIComponent(g)}`) }, zhGenre(g))))
+  const fillGenres = (list, host = genresBox) => host.replaceChildren(...(list || []).map((g) => h('span', { class: 'chip btn-like', onclick: () => go(`/search?mode=${mode}&genre=${encodeURIComponent(g)}`) }, zhGenre(g))))
   // AniList 的标签带百分比（rank），Bangumi 的标签带打标人数（count）—— 两者不能混。
-  const fillTags = (list) => tagsBox.replaceChildren(...(list || []).map((x) => h('span', { class: 'chip', style: { opacity: 0.7 } },
+  const fillTags = (list, host = tagsBox) => host.replaceChildren(...(list || []).map((x) => h('span', { class: 'chip', style: { opacity: 0.7 } },
     isBgm ? `${zhTag(x.name)} ${(x.count || 0).toLocaleString()} ${t("marked")}` : `${zhTag(x.name)} ${x.rank}%`)))
   fillGenres(media.genres)
   fillTags(tags)
+  fillGenres(media.genres, genresPrev)
+  // 折叠态只给 6 个标签：Bangumi 有 24 个打标标签，全铺出来占掉半屏。
+  fillTags(tags.slice(0, 6), tagsPrev)
   scoreBox.replaceChildren(icon('star', 14), (media.averageScore / 10).toFixed(1))
   // 后台缓存刷新完这一条详情：把简介、评分、题材、标签就地换掉（不整页重载）
   if (cacheKey) freshWatch(cacheKey.prefix, cacheKey.args, (fresh) => {
@@ -391,12 +408,12 @@ function classic({ media, mode, entry, local, cacheKey }) {
       media.genres = fresh.genres || media.genres
       media.tags = fresh.tags || media.tags
       media.title = fresh.title || media.title
-      const t2 = zhDescription(media.description)
-      desc.replaceChildren(stripHtml(t2) || 'No description.')
-      more.style.display = stripHtml(t2).length > 380 ? '' : 'none'
+      descText = zhDescription(media.description)
+      desc.replaceChildren(stripHtml(descText) || 'No description.')
       scoreBox.replaceChildren(icon('star', 14), media.averageScore ? (media.averageScore / 10).toFixed(1) : '')
-      fillGenres(media.genres)
-      fillTags((media.tags || []).filter((x) => !x.isMediaSpoiler).slice(0, isBgm ? 24 : 10))
+      const freshTags = (media.tags || []).filter((x) => !x.isMediaSpoiler)
+      fillGenres(media.genres, genresPrev)
+      fillTags(freshTags.slice(0, 6), tagsPrev)
       window.dispatchEvent(new Event('ds:title'))
     } catch {}
   })
@@ -456,7 +473,8 @@ function classic({ media, mode, entry, local, cacheKey }) {
 
   return h('div', { class: 'd-page' },
     h('div', { class: 'd-hero' },
-      h('div', { class: 'bgimg', style: { backgroundImage: `url(t("${bannerOf(media)}"))` } }),
+      // 没有 banner 的条目（Bangumi 只有封面）：把封面放大模糊当背景，别留一片灰。
+      h('div', { class: 'bgimg' + (media.bannerImage ? '' : ' blur'), style: { backgroundImage: `url(t("${bannerOf(media)}"))` } }),
       h('button', { class: 'ibtn back', onclick: () => history.back(), 'aria-label': t("Back") }, icon('back')),
       h('div', { class: 'd-top' },
         h('div', { class: 'd-cover' }, h('img', { src: coverOf(media), alt: '' })),
@@ -464,9 +482,35 @@ function classic({ media, mode, entry, local, cacheKey }) {
           h('div', { class: 'd-chips' }, ...chips, sourceChip(session, media)), hero))),
     h('div', { class: 'd-body' },
       h('div', null, progCard,
-        h('div', { class: 'card', style: { marginTop: 14 } }, h('div', { class: 'desc-head' }, h('div', { class: 'h3', style: { margin: 0 } }, t("Description")), media.averageScore ? scoreBox : null), desc, stripHtml(descText).length > 380 ? more : null,
-          genresBox, tagsBox),
-        chars.length ? [h('div', { class: 'h3' }, t("Characters")), charsHost, moreChars] : null),
+        // 简介：折叠 3 行，点开在原地浮层里看全文
+        expandable({
+          title: t("Description"), badge: media.averageScore ? scoreBox : null, wide: true,
+          preview: desc,
+          full: () => h('div', { class: 'desc' }, stripHtml(descText) || 'No description.'),
+        }),
+        // 题材与标签：折叠态给前 8 个，浮层里给全部
+        expandable({
+          title: t("Genres and tags"), badge: `${(media.genres || []).length + tags.length}`, wide: true,
+          preview: h('div', {}, genresPrev, tagsPrev),
+          full: () => {
+            const g = h('div', { class: 'd-chips' }), tg = h('div', { class: 'd-chips', style: { marginTop: 10 } })
+            fillGenres(media.genres, g)
+            fillTags((media.tags || []).filter((x) => !x.isMediaSpoiler).slice(0, isBgm ? 24 : 10), tg)
+            return h('div', {}, g, tg)
+          },
+        }),
+        // 角色：折叠 8 个，浮层里给全部并能往后翻页
+        chars.length ? expandable({
+          title: t("Characters"), badge: `${chars.length}`, wide: true,
+          preview: charsHost,
+          full: () => {
+            const host = h('div', { class: 'chars' })
+            host.replaceChildren(...charAll)
+            const btn = makeMoreChars(host)
+            if (btn) host.append(btn)
+            return host
+          },
+        }) : null),
       h('div', { class: 'd-side' }, infoGrid(media, mode, total), altTitles(media))),
     bgmHost,
     rel.length ? carousel(t("Related"), rel, { render: (e) => posterCard(e.node, { sub: pretty(e.relationType) }) }) : null,

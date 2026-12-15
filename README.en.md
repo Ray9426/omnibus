@@ -2,7 +2,7 @@
 
 # Omnibus
 
-**A Chinese-localised build of Yomi / DeepSync** · Android · Windows · Linux
+**A reader for anime, manga and light novels** · Android · Windows · Linux
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/Ray9426/omnibus?include_prereleases&style=for-the-badge&logo=github&label=Release)](https://github.com/Ray9426/omnibus/releases)

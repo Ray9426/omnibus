@@ -77,6 +77,20 @@ function getTargets() {
     if (r.exceptionDetails) console.log('EVAL-ERR:', JSON.stringify(r.exceptionDetails).slice(0, 600))
   }
   if (shotFile) {
+    // 软件渲染（--in-process-gpu / swiftshader）下 Chromium 的合成器不会为 DOM 变化重绘，
+    // captureScreenshot 拿到的是上一帧 —— 看着像页面空了，其实是没画。
+    // 截之前强制整页重绘一次，截图才是真的。
+    try {
+      await send('Runtime.evaluate', { expression: "document.body.style.filter='opacity(0.999)';void document.body.offsetHeight;document.body.style.filter='';void document.body.offsetHeight;", returnByValue: true })
+      await new Promise((r) => setTimeout(r, 900))
+      // 再用视口 override 逼 Chromium 重新排版 + 合成一次 —— 软件渲染下合成器不主动重绘。
+      try {
+        await send('Emulation.setDeviceMetricsOverride', { width: 1441, height: 900, deviceScaleFactor: 1, mobile: false })
+        await new Promise((r) => setTimeout(r, 500))
+        await send('Emulation.clearDeviceMetricsOverride')
+        await new Promise((r) => setTimeout(r, 700))
+      } catch {}
+    } catch {}
     const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true })
     require('fs').writeFileSync(shotFile, Buffer.from(shot.data, 'base64'))
     console.log('SHOT:', shotFile)

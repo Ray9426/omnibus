@@ -2,7 +2,7 @@
 
 # Omnibus
 
-**三端中文化的 Yomi / DeepSync** · Android · Windows · Linux
+**一个追番 / 追漫 / 追轻小说的阅读器** · Android · Windows · Linux
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/Ray9426/omnibus?include_prereleases&style=for-the-badge&logo=github&label=Release)](https://github.com/Ray9426/omnibus/releases)

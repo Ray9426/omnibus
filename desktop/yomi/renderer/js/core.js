@@ -315,7 +315,12 @@ export function overlay(node, { onClose } = {}) {
 }
 export const overlayCount = () => stack.length
 // Closes every open sheet / player / reader (newest first). Called when the route changes, so nothing keeps playing behind the next page.
-export const closeOverlays = () => [...stack].reverse().forEach((o) => o.close())
+export const closeOverlays = () => {
+  [...stack].reverse().forEach((o) => o.close())
+  // 详情页的区块浮层挂在 body 上（不在 overlay 栈里），路由切换时也得收掉 ——
+  // 否则上一页的浮层会压在新页面上。
+  document.querySelectorAll('.pop-ov').forEach((n) => n.remove())
+}
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && stack.length) {
     const top = stack[stack.length - 1]

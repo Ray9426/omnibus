@@ -1,7 +1,7 @@
 import { t } from '../i18n/index.js'
 import { h, icon, S, api, data, go, errorBox, segmented, clear, setMode } from '../core.js'
 import { carousel, posterCard } from '../components.js'
-import { homeRow, activeProvider, catalogueOn, providerLabel, PROVIDERS, filterCapability, FILTER_CAPABILITY } from '../metadata.js'
+import { homeRow, activeProvider, catalogueOn, providerLabel, PROVIDERS, filterCapability, FILTER_CAPABILITY, sourceSwitcher } from '../metadata.js'
 import { zhGenre, zhFormat, zhStatus } from '../i18n/zh-title.js'
 
 const MODES = [['anime', 'Anime'], ['manga', 'Manga'], ['novel', 'Novels']].map(([v, l]) => [v, t(l)])
@@ -15,7 +15,7 @@ export async function discover({ params }) {
   const page = h('div', { class: 'page', style: { paddingLeft: 0, paddingRight: 0 } })
   const head = h('div', { style: { padding: '0 var(--pad)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 } },
     h('h1', { class: 'page-title', style: { margin: 0 } }, t(mode === 'anime' ? "Discover" : mode === 'manga' ? "Manga" : "Light novels")),
-    h('div', { style: { display: 'flex', gap: 10 } }, segmented(MODES, mode, (m) => setMode(m)), h('button', { class: 'btn', onclick: () => go(`/search?mode=${mode}`) }, icon('search', 18), t("Search & filter"))))
+    h('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } }, sourceSwitcher(mode), segmented(MODES, mode, (m) => setMode(m)), h('button', { class: 'btn', onclick: () => go(`/search?mode=${mode}`) }, icon('search', 18), t("Search & filter"))))
   const defs = [
     ['Trending', { sort: 'TRENDING_DESC' }], [mode === 'anime' ? 'Airing now' : 'Releasing now', { sort: 'POPULARITY_DESC', status: 'RELEASING' }],
     ['Popular', { sort: 'POPULARITY_DESC' }], ['Top rated', { sort: 'SCORE_DESC' }], ['Upcoming', { sort: 'POPULARITY_DESC', status: 'NOT_YET_RELEASED' }],
@@ -83,8 +83,10 @@ export async function search({ query }) {
       // replaceState 改了 hash 仍会派发 hashchange —— app.js 收到就整页重渲染，
       // 页面重建后 pageNo 归 1，翻页的结果会被第 1 页覆盖掉。
       // 标记一下，让 app.js 跳过这一次重渲染（自己改的 URL 不需要重渲染）。
-      window.__dsSkipHash = true
-      history.replaceState(null, '', '#/search?' + new URLSearchParams(Object.entries(f).filter(([, v]) => v)))
+      // 标记要带目标 hash：布尔量会在下一次真正导航时残留，把「收藏」这类跳转吃掉。
+      const url = '#/search?' + new URLSearchParams(Object.entries(f).filter(([, v]) => v))
+      window.__dsSkipHash = url
+      history.replaceState(null, '', url)
     }
     state.textContent = t("Loading…")
     try {
@@ -109,5 +111,6 @@ export async function search({ query }) {
     } catch (e) { state.textContent = ''; grid.replaceChildren(errorBox(e, () => run(true))) }
   }
   run(true)
-  return h('div', { class: 'page' }, h('h1', { class: 'page-title' }, t("Search"), segmented(MODES, f.mode, (m) => setMode(m))), filters, capNote, state, grid, more)
+  return h('div', { class: 'page' }, h('h1', { class: 'page-title' }, t("Search"), segmented(MODES, f.mode, (m) => setMode(m))),
+    h('div', { class: 'src-bar' }, sourceSwitcher(f.mode)), filters, capNote, state, grid, more)
 }
