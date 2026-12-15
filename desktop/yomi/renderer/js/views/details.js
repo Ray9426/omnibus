@@ -190,10 +190,24 @@ function bgmCommentsBox(comments, siteUrl, onMore, hasNext) {
     ? h('button', { class: 'btn sm', style: { marginTop: 10 }, onclick: async (e) => {
         const b = e.currentTarget
         b.disabled = true; b.textContent = t("Loading…")
-        const got = await onMore()
+        let got = null
+        try {
+          got = await onMore()
+        } catch (err) {
+          // 请求失败不能把按钮删掉 —— 那样用户没法重试。
+          // 留一个按钮 + 一句提示，让他能再点一次。
+          b.disabled = false
+          b.textContent = t("Load more")
+          b.title = err?.message || ''
+          toast(err?.message || t("Request failed"), true)
+          return
+        }
         b.disabled = false
         if (got?.length) { list.append(...got.map(row)); b.textContent = t("Load more") }
-        else { b.remove() }
+        else {
+          // 真的没有更多了才移除按钮。
+          b.remove()
+        }
       } }, t("Load more"))
     : null
   return h('div', { class: 'card' },
@@ -244,6 +258,8 @@ function classic({ media, mode, entry, local, cacheKey }) {
 
   const onProgress = (r) => { entry = { ...(entry || {}), ...r }; draw() }
   const progress = () => entry?.progress || 0
+  // Bangumi 详情页拉到的真实章节名（bgm:detail 到达后填进来）—— 播放器的集数列表用它。
+  let bgmEpisodes = null
 
   // ---- continue: the linked source is already resolved, so this opens the next chapter / episode straight away ----
   async function cont(fromStart) {
@@ -255,7 +271,7 @@ function classic({ media, mode, entry, local, cacheKey }) {
     if (anime) {
       const files = local?.files.filter((f) => f.episode != null) || [], f = files.find((x) => x.episode === next)
       if (f) return openPlayer({ title: titleOf(media), files, index: files.indexOf(f), onWatched: async (x) => { const r = await api('track:progress', { mode, mediaId: media.id, progress: x.episode, total }).catch(() => null); if (r?.saved) onProgress(r.saved) } })
-      return openEpisodesSheet({ media, entry, local, onProgress })
+      return openEpisodesSheet({ media, entry, local, onProgress, episodes: bgmEpisodes })
     }
     if (local?.files.some((f) => f.chapter === next)) return openChaptersSheet({ media, mode, entry, local, onProgress })
     if (session.status === 'nomatch') return openSourcePicker(session, media)
@@ -421,7 +437,8 @@ function classic({ media, mode, entry, local, cacheKey }) {
           // 关联条目
           const rl = bgmRelationsBox(d.relations)
           if (rl) lower.append(rl)
-          // 中文章节表
+          // 中文章节表（同时存一份给播放器用 —— 列表里显示真章节名而不是「第 N 集」）
+          bgmEpisodes = d.episodes || null
           const ep = bgmEpisodesBox(d.episodes)
           if (ep) lower.append(ep)
           // 站内评论（网页版分页：每页 20 条，「加载更多」往后取）

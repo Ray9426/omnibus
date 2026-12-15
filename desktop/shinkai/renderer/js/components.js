@@ -1,5 +1,5 @@
 import { t } from './i18n/index.js'
-import { h, icon, S, api, go, onLeave, titleOf, coverOf, bannerOf, modeOf, unit, totalOf, pretty, menu, switchEl, segmented, saveSettings, currentPath, toast, trackerProvider } from './core.js'
+import { h, icon, S, api, go, onLeave, titleOf, coverOf, bannerOf, imgUrl, modeOf, unit, totalOf, pretty, menu, switchEl, segmented, saveSettings, currentPath, toast, trackerProvider } from './core.js'
 
 import { openMedia, openPrefsSheet } from './metadata.js'
 import { zhFormat, zhGenre, zhStatus } from './i18n/zh-title.js'
@@ -29,7 +29,7 @@ export function wideCard(entry) {
   const se = m.streamingEpisodes?.find((e) => new RegExp(`episode\\s*${next}\\b`, 'i').test(e.title))
   const epTitle = se?.title?.replace(/^.*?episode\s*\d+\s*[-–:]?\s*/i, '').trim()
   const pct = total ? (entry.progress / total) * 100 : 0
-  const bannerImg = se?.thumbnail || m.bannerImage
+  const bannerImg = imgUrl(se?.thumbnail || m.bannerImage)
   const cover = coverOf(m)
   const statusTxt = m.status === 'RELEASING' ? zhStatus('RELEASING') : zhFormat(m.format)
 

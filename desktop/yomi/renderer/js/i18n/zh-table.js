@@ -324,7 +324,7 @@ export const ZH = {
   "Ep": "集",  // shinkai/views/details.js, shinkai/views/lists.js
   "Episode": "集",  // shinkai/ext-ui.js, shinkai/overlays.js
   "Episode:": "第几集：",
-  "Episodes": "剧集",  // shinkai/views/details.js, shinkai/views/shared.js
+  "Episodes": "集数",  // shinkai/views/details.js, shinkai/views/shared.js
   "Episodes on Bangumi": "Bangumi 章节表",  // shinkai/views/details.js, yomi/views/details.js
   "Episodes watched": "看过的剧集",  // shinkai/overlays.js, shinkai/views/stats.js
   "Eps": "集",  // shinkai/views/watch.js, yomi/views/watch.js
@@ -341,7 +341,7 @@ export const ZH = {
   "Export, import, cache": "导出、导入、缓存",
   "Extension runtime": "扩展运行时",  // shinkai/views/extensions.js, yomi/views/extensions.js
   "Extension runtime ready": "扩展运行时已就绪",  // shinkai/views/extensions.js, yomi/views/extensions.js
-  "Extensions": "扩展",  // shinkai/components.js, shinkai/views/extensions.js
+  "Extensions": "扩展源",  // shinkai/components.js, shinkai/views/extensions.js
   "Extensions are third-party programs written by o": "扩展是由第三方编写的程序",
   "Extensions are third-party programs written by other people. When you install one, it runs on your computer with your user permissions and can access the network and your files. Shinkai does not review them.": "扩展是他人编写的第三方程序。安装后，它会以你的用户权限在你的电脑上运行，能够访问网络和你的文件。Shinkai 不审查这些扩展。",  // shinkai/views/extensions.js
   "Extensions are third-party programs written by other people. When you install one, it runs on your computer with your user permissions and can access the network and your files. Yomi does not review them.": "扩展是别人写的第三方程序。安装后它会以你的用户权限在本机运行，能访问网络与你的文件。Yomi 不审查扩展内容。",  // yomi/views/extensions.js
@@ -376,7 +376,7 @@ export const ZH = {
   "Font size": "字号",  // shinkai/reader-settings.js, shinkai/views/settings.js
   "Forget cached AniList responses": "清除缓存的 AniList 响应",
   "Forgets cached responses so the next page load fetches them again.": "清除已缓存的响应，下次打开页面会重新拉取。",
-  "Format": "形式",  // shinkai/views/shared.js, yomi/views/browse.js
+  "Format": "形式",  // shinkai/views/browse.js, shinkai/views/shared.js
   "Forward 10 s": "前进 10 秒",  // shinkai/keys.js, yomi/keys.js
   "Forward 10 s (L)": "前进 10 秒（L）",  // shinkai/overlays.js, yomi/overlays.js
   "Forward 5 s": "前进 5 秒",  // shinkai/keys.js, yomi/keys.js
@@ -390,7 +390,7 @@ export const ZH = {
   "GPL-3.0 · Windows": "GPL-3.0 · Windows",  // yomi/views/settings.js
   "Gap between pages": "页面间距",  // shinkai/reader-settings.js, shinkai/views/settings.js
   "Gaps, fit, width, gestures & background": "间距、适应、宽度、手势与背景",  // shinkai/reader-settings.js, yomi/reader-settings.js
-  "Genre": "题材",  // yomi/views/browse.js
+  "Genre": "题材",  // shinkai/views/browse.js, yomi/views/browse.js
   "Genre and release status filters": "题材与连载状态筛选",  // shinkai/metadata.js, yomi/metadata.js
   "Genre shortcuts": "题材快捷入口",
   "Genre shortcuts ": "分类快捷入口 ",
@@ -576,7 +576,8 @@ export const ZH = {
   "No local EPUB": "没有本地 EPUB",  // shinkai/views/details.js, yomi/views/details.js
   "No local EPUB found. Add your novel folder in Se": "未找到本地 EPUB。在「设置 > 书架」中添加小说文件夹，",
   "No local EPUB found. Add your novel folder in Settings > Library.": "未找到本地 EPUB。在「设置 → 书架」里添加你的轻小说文件夹。",  // shinkai/views/details.js, yomi/views/details.js
-  "No local file for episode": "没有本地文件",  // shinkai/overlays.js, yomi/overlays.js
+  "No local file": "没有本地文件",  // shinkai/overlays.js, yomi/overlays.js
+  "No local file for episode": "第",  // shinkai/overlays.js, yomi/overlays.js
   "No online source yet": "还没有在线源",  // shinkai/ext-ui.js, yomi/ext-ui.js
   "No playable links": "没有可播放的链接",  // shinkai/overlays.js, yomi/overlays.js
   "No recent episodes": "没有最近的剧集",  // shinkai/views/lists.js, yomi/views/lists.js
@@ -758,6 +759,7 @@ export const ZH = {
   "Repo added": "仓库已添加",  // shinkai/views/extensions.js, yomi/views/extensions.js
   "Repo problem:": "仓库问题：",  // shinkai/views/extensions.js, yomi/views/extensions.js
   "Repos": "仓库",  // shinkai/views/extensions.js, yomi/views/extensions.js
+  "Request failed": "",  // shinkai/views/details.js, yomi/views/details.js
   "Rereading": "重读中",  // shinkai/core.js, yomi/core.js
   "Rescan": "重新扫描",  // shinkai/views/library.js, yomi/views/library.js
   "Reset colors": "重置颜色",  // shinkai/reader-settings.js, yomi/reader-settings.js
@@ -862,7 +864,8 @@ export const ZH = {
   "Solid": "纯色",
   "Something went wrong": "出错了",  // shinkai/core.js, yomi/core.js
   "Soon": "即将",  // shinkai/views/settings.js, yomi/views/settings.js
-  "Sort": "排序",  // shinkai/views/browse.js, yomi/views/browse.js
+  "Sort": "排序",
+  "Sort by": "排序方式",  // shinkai/views/browse.js, yomi/views/browse.js
   "Source": "来源",  // shinkai/ext-ui.js, shinkai/overlays.js
   "Source catalogue": "源目录",  // shinkai/metadata.js, yomi/metadata.js
   "Source code": "源代码",  // shinkai/views/settings.js, yomi/views/settings.js
@@ -884,7 +887,7 @@ export const ZH = {
   "Start with Windows": "开机自动启动",  // yomi/views/settings.js
   "Startup animation": "启动动画",  // shinkai/views/settings.js, yomi/views/settings.js
   "Stats": "统计",  // shinkai/components.js, shinkai/views/stats.js
-  "Status": "状态",  // shinkai/overlays.js, shinkai/views/chapters.js
+  "Status": "状态",  // shinkai/overlays.js, shinkai/views/browse.js
   "Still finding your source…": "仍在查找你的源…",  // shinkai/views/chapters.js, shinkai/views/details.js
   "Stop": "停止",  // shinkai/reader-settings.js, shinkai/views/extensions.js
   "Stops the screen from sleeping while you read": "阅读时阻止屏幕休眠",  // shinkai/reader-settings.js, yomi/reader-settings.js
@@ -948,7 +951,7 @@ export const ZH = {
   "This source doesn't filter by format": "这个源不支持按形式筛选",
   "This source doesn't filter by genre": "这个源不支持按题材筛选",
   "This source doesn't filter by status": "这个源不支持按状态筛选",
-  "This source has a fixed order": "这个源的排序是固定的",  // yomi/views/browse.js
+  "This source has a fixed order": "这个源的排序是固定的",  // shinkai/views/browse.js, yomi/views/browse.js
   "This source returned no chapters or episodes for the title.": "此源没有返回该作品的章节或剧集。",  // shinkai/ext-ui.js, yomi/ext-ui.js
   "This stream failed to load": "该播放源加载失败",  // shinkai/overlays.js, yomi/overlays.js
   "This stream has a single audio track": "此流只有一条音轨",  // shinkai/overlays.js, yomi/overlays.js
@@ -1124,6 +1127,7 @@ export const ZH = {
   "words • ~": "字 · 约",  // shinkai/views/novel-chapters.js, yomi/views/novel-chapters.js
   "yet, pick a mode": "，先选一个模式",  // shinkai/fab.js, yomi/fab.js
   "your source catalogue": "你的源目录",
+  "{n} episodes": "{n} 集",
   "· GPL-3.0 · Windows": "· GPL-3.0 · Windows",  // yomi/views/settings.js
   "· tap to continue, drag to switch mode, hold for details": "· 点击继续，拖动切换模式，长按查看详情",
   "· v": "",  // shinkai/views/extensions.js, yomi/views/extensions.js

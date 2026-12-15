@@ -4,7 +4,7 @@ import { pickSubtitle, langOf } from './subs.js'
 import { actionFor, tokenOf } from './keys.js'
 import { skipDuplicates } from './prefs.js'
 import { mangaQuickSettings, novelQuickSettings, listenBar, mangaPrefs, saveMangaPrefs, novelPrefs, saveNovelPrefs, MANGA_DEFAULTS, hasTitlePrefs, NOVEL_DEFAULTS, NOVEL_THEMES, NOVEL_FONTS } from './reader-settings.js'
-import { h, icon, S, api, data, go, overlay, sheet, menu, toast, titleOf, coverOf, modeOf, unit, totalOf, STATUS, STATUS_ICON, pageUrl, mediaUrl, norm, segmented, clear, trackerProvider, trackerSignedIn } from './core.js'
+import { h, icon, S, api, data, go, overlay, sheet, menu, toast, titleOf, coverOf, imgUrl, modeOf, unit, totalOf, STATUS, STATUS_ICON, pageUrl, mediaUrl, norm, segmented, clear, trackerProvider, trackerSignedIn } from './core.js'
 
 const store = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') } } catch { return d } }
 const persist = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} }
@@ -52,10 +52,14 @@ export function openTrackingSheet({ media, mode, entry, done }) {
 }
 
 // ---- episodes sheet -------------------------------------------------------------------------------------------------------
-export function openEpisodesSheet({ media, entry, local, onProgress }) {
+export function openEpisodesSheet({ media, entry, local, onProgress, episodes }) {
   const total = totalOf(media) || media.streamingEpisodes?.length || (entry?.progress || 0) + 12
   const body = h('div')
   const byEp = new Map((local?.files || []).map((f) => [f.episode, f]))
+  // Bangumi 详情页有真实章节名（「始与终的序章-Turning Point-」这种），
+  // 源站解析不出名字时用它，别让列表全是「第 N 集」。
+  const byEpName = new Map((episodes || []).map((e) => [Number(e.ep), e.name_cn || e.name]).filter(([, v]) => !!v))
+  const epName = (n) => byEpName.get(n)
   let progress = entry?.progress || 0
   const draw = () => {
     body.replaceChildren()
@@ -63,9 +67,9 @@ export function openEpisodesSheet({ media, entry, local, onProgress }) {
       const se = media.streamingEpisodes?.find((e) => new RegExp(`episode\\s*${n}\\b`, 'i').test(e.title))
       const file = byEp.get(n)
       const title = se?.title?.replace(/^.*?episode\s*\d+\s*[-–:]?\s*/i, '').trim()
-      body.append(h('div', { class: 'ep-row' + (n <= progress ? ' done' : ''), onclick: () => file ? playFiles(local, file, media, entry, onProgress) : toast(`No local file for episode ${n}${t(". Add the folder in Settings > Library.")}`) },
-        h('div', { class: 'th' }, se?.thumbnail ? h('img', { src: se.thumbnail, alt: '', loading: 'lazy' }) : n),
-        h('div', { class: 'tx' }, h('b', null, `${t("Episode")} ${n}`), h('span', null, title || (file ? file.name : 'No local file'))),
+      body.append(h('div', { class: 'ep-row' + (n <= progress ? ' done' : ''), onclick: () => file ? playFiles(local, file, media, entry, onProgress) : toast(`${t("No local file for episode")} ${n}${t(". Add the folder in Settings > Library.")}`) },
+        h('div', { class: 'th' }, se?.thumbnail ? h('img', { src: imgUrl(se.thumbnail), alt: '', loading: 'lazy' }) : n),
+        h('div', { class: 'tx' }, h('b', null, `${t("Episode")} ${n}`), h('span', null, title || epName(n) || (file ? file.name : t("No local file")))),
         h('div', { class: 'st' }, file && h('span', { class: 'chip acc' }, icon('play', 12), t("Local")),
           h('button', { class: 'ibtn', style: { background: n <= progress ? 'rgb(var(--accent) / .2)' : 'var(--surface-3)' }, title: n <= progress ? 'Watched' : 'Mark watched up to here', onclick: async (e) => {
             e.stopPropagation()
@@ -77,13 +81,16 @@ export function openEpisodesSheet({ media, entry, local, onProgress }) {
   const tabs = h('div', { class: 'tabs' })
   const panel = h('div')
   let closeSheet
-  const showTab = (t) => {
-    tabs.replaceChildren(...[['eps', 'Episodes'], ['ext', 'Extensions']].map(([k, l]) => h('div', { class: 'tab' + (k === t ? ' on' : ''), onclick: () => showTab(k) }, l)))
-    panel.replaceChildren(t === 'eps' ? body : extPanel({ media, mode: 'anime', progress, onProgress: (r) => { progress = r.progress; onProgress?.(r) }, close: () => closeSheet?.() }))
+  // 参数别叫 t —— 它会遮蔽本文件顶部 import 的翻译函数 t（0.1.1 清过一次，
+  // 这里加 t("Episodes") 时又踩了同一个坑，报 "t is not a function"）。
+  const showTab = (tab) => {
+    tabs.replaceChildren(...[['eps', t("Episodes")], ['ext', t("Extensions")]].map(([k, l]) => h('div', { class: 'tab' + (k === tab ? ' on' : ''), onclick: () => showTab(k) }, l)))
+    panel.replaceChildren(tab === 'eps' ? body : extPanel({ media, mode: 'anime', progress, onProgress: (r) => { progress = r.progress; onProgress?.(r) }, close: () => closeSheet?.() }))
   }
   showTab('eps')
   wrap.append(tabs, panel)
-  closeSheet = sheet({ title: `${total} episodes`, body: wrap })
+  // t() 不接插值参数 —— 占位符自己替换
+  closeSheet = sheet({ title: t("{n} episodes").replace('{n}', String(total)), body: wrap })
 }
 
 function playFiles(local, file, media, entry, onProgress) {

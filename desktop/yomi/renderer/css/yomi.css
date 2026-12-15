@@ -55,7 +55,11 @@ body.nav-open .nav .badge { left: auto; right: 12px; top: 12px; }
 .chips-row { justify-content: flex-start; gap: 8px; padding: 18px var(--pad) 2px; }
 .chips-row a { padding: 6px 14px; border-radius: 4px; background: rgb(var(--fg) / .06); border: 1px solid var(--stroke); font-size: 13.5px; color: var(--text); }
 .chips-row a:hover { background: rgb(var(--fg) / .1); color: var(--text); }
-.input, select.input { height: 32px; padding: 0 10px; border-radius: 4px; background: rgb(var(--fg) / .05); border: 1px solid var(--stroke); border-bottom-color: rgb(var(--fg) / .5); }
+/* 输入框：行高要放得下中文字形。
+   原来 height:32px + padding:0 + line-height:20.3px(14px 字号)——
+   中文字体的 ascent/descent 比拉丁字形高，上下会被裁掉一截（搜索框里打「葬送」只显示上半）。
+   行高提到 1.4、padding 上下各留 1px，容器高度加到 34px。 */
+.input, select.input { height: 34px; padding: 1px 10px; line-height: 1.4; border-radius: 4px; background: rgb(var(--fg) / .05); border: 1px solid var(--stroke); border-bottom-color: rgb(var(--fg) / .5); }
 .input:hover { background: rgb(var(--fg) / .07); }
 .input:focus { background: var(--surface); border-color: var(--stroke); border-bottom-color: rgb(var(--accent)); box-shadow: inset 0 -1px 0 rgb(var(--accent)); }
 textarea.input { height: auto; padding: 8px 10px; }

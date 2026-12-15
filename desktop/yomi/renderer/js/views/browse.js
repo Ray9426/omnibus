@@ -66,13 +66,13 @@ export async function search({ query }) {
     sel('genre', GENRES.map((g) => [g, zhGenre(g)]), t("Any genre"), cap.genre, whyGenre),
     FORMATS[f.mode].length ? sel('format', FORMATS[f.mode].map((x) => [x, zhFormat(x)]), t("Any format"), cap.format, whyFormat) : h('div'),
     sel('status', STATUSES.map(([v]) => [v, zhStatus(v)]), t("Any status"), cap.status, whyStatus),
-    sel('sort', SORTS, t("Sort"), cap.sort, whySort))
+    sel('sort', SORTS, t("Sort by"), cap.sort, whySort))
   // 被禁用的筛选器要看得见原因 —— 悬停提示之外再加一行说明。
   const disabledNote = []
   if (!cap.genre) disabledNote.push(t("Genre"))
   if (!cap.format) disabledNote.push(t("Format"))
   if (!cap.status) disabledNote.push(t("Status"))
-  if (!cap.sort) disabledNote.push(t("Sort"))
+  if (!cap.sort) disabledNote.push(t("Sort by"))
   const capNote = disabledNote.length
     ? h('div', { class: 'note', style: { margin: '-6px 0 12px' } }, `${PROVIDERS[catalogueOn() ? 'anilist' : prov0].name} ${t("doesn't support filtering by")} ${disabledNote.join(' / ')}`)
     : null

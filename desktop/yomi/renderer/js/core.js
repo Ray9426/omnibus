@@ -185,8 +185,22 @@ export function titleOf(m) {
   }
   return (lang === 'english' ? titles.english : lang === 'native' ? titles.native : titles.romaji) || titles.userPreferred || titles.romaji || titles.english || 'Untitled'
 }
-export const coverOf = (m) => m.coverImage?.extraLarge || m.coverImage?.large || ''
-export const bannerOf = (m) => m.bannerImage || coverOf(m)
+// 图片 URL 规范化。
+// Bangumi 早期返回的是 http://lain.bgm.tv/pic/cover/m/... 这种地址，
+// 落进内容缓存后即使 API 早改成 https 也还是老地址 —— 而 CSP 的 img-src
+// 只放行 https:（不含 http:），于是这些封面被浏览器直接拦掉，永远显示不出来。
+// 这里统一把 Bangumi 的 http 升成 https（CDN 两个协议都支持），并把旧的
+// /pic/cover/m/ 换成现在的 /r/800/ 缩放路径。
+export const imgUrl = (u) => {
+  if (!u || typeof u !== 'string') return u
+  if (!u.includes('bgm.tv')) return u
+  // 用字符串替换而不是正则：省得跟转义打架。
+  let out = u
+  if (out.startsWith('http://')) out = 'https://' + out.slice(7)
+  return out.replace('/pic/cover/m/', '/r/800/pic/cover/l/')
+}
+export const coverOf = (m) => imgUrl(m.coverImage?.extraLarge || m.coverImage?.large || '')
+export const bannerOf = (m) => imgUrl(m.bannerImage || coverOf(m))
 export const modeOf = (m) => (m.type === 'ANIME' ? 'anime' : m.format === 'NOVEL' ? 'novel' : 'manga')
 export const unit = (mode) => (mode === 'anime' ? t("Episode") : t("Chapter"))
 export const totalOf = (m) => m.episodes || m.chapters || m.nextAiringEpisode?.episode - 1 || 0
