@@ -144,14 +144,25 @@ function bgmStaffBox(persons) {
 }
 
 // 关联条目：书籍 / 续集 / 片头曲 / 广播剧 …（网页版的「关联条目」栏）。
+// 深链：能进应用内条目页的（动画 / 书籍）走应用内路由；
+// 音乐 / 三次元这类应用里没有对应模式的，才退回开网页。
+// Bangumi 的 type：1=书籍 2=动画 3=音乐 6=三次元；platform 决定书籍是漫画还是小说。
 function bgmRelationsBox(rels) {
   if (!rels?.length) return null
+  const chip = (r) => {
+    const t2 = r.type === 2 ? 'anime' : r.type === 1 ? (r.platform === '小说' || r.platform === '轻小说' ? 'novel' : 'manga') : null
+    return h('a', {
+      class: 'chip btn-like', href: '#', rel: 'noreferrer',
+      onclick: (e) => {
+        e.preventDefault()
+        if (t2) return go(`/media/${t2}/meta-bangumi-${r.id}`)
+        window.open(`https://bgm.tv/subject/${r.id}`)
+      },
+    }, h('b', null, r.name_cn || r.name), r.relation ? h('span', { style: { opacity: 0.65, marginLeft: 6 } }, r.relation) : null)
+  }
   return h('div', { class: 'card' },
     h('div', { class: 'h3', style: { marginTop: 0 } }, t("Related works")),
-    h('div', { class: 'd-chips', style: { marginTop: 8 } }, rels.map((r) => h('a', {
-      class: 'chip btn-like', href: '#', target: '_blank', rel: 'noreferrer',
-      onclick: (e) => { e.preventDefault(); window.open(`https://bgm.tv/subject/${r.id}`) },
-    }, h('b', null, r.name_cn || r.name), r.relation ? h('span', { style: { opacity: 0.65, marginLeft: 6 } }, r.relation) : null))))
+    h('div', { class: 'd-chips', style: { marginTop: 8 } }, rels.map(chip)))
 }
 
 // 章节表：Bangumi 的章节名是中文的（网页版那一栏），带放送日期与每集简介。
@@ -165,16 +176,30 @@ function bgmEpisodesBox(eps) {
       e.desc ? h('div', { class: 'd' }, e.desc.replace(/\r/g, '').split('\n')[0].slice(0, 160)) : null))))
 }
 
-function bgmCommentsBox(comments, siteUrl) {
+// 站内评论：网页版每页 20 条，后面还有（实测某条目 373 页），所以给「加载更多」。
+function bgmCommentsBox(comments, siteUrl, onMore, hasNext) {
   if (!comments?.length) return null
+  const list = h('div', { style: { marginTop: 8 } })
+  const row = (c) => h('div', { class: 's-row' },
+    h('div', null, h('b', null, c.user), c.status ? h('span', { class: 'chip', style: { marginLeft: 8 } }, c.status) : null,
+      h('div', { class: 'd' }, c.time ? `@ ${c.time}` : ''),
+      h('div', { style: { marginTop: 4, color: 'var(--fg-1)' } }, c.text)),
+    c.score ? h('span', { class: 'chip acc' }, `★ ${c.score}`) : null)
+  list.replaceChildren(...comments.map(row))
+  const more = hasNext && onMore
+    ? h('button', { class: 'btn sm', style: { marginTop: 10 }, onclick: async (e) => {
+        const b = e.currentTarget
+        b.disabled = true; b.textContent = t("Loading…")
+        const got = await onMore()
+        b.disabled = false
+        if (got?.length) { list.append(...got.map(row)); b.textContent = t("Load more") }
+        else { b.remove() }
+      } }, t("Load more"))
+    : null
   return h('div', { class: 'card' },
     h('div', { class: 'h3', style: { marginTop: 0 } }, t("Comments on Bangumi"),
       siteUrl ? h('a', { href: '#', class: 'note', style: { marginLeft: 10 }, onclick: (e) => { e.preventDefault(); window.open(siteUrl + '/comments') } }, t("Open on Bangumi")) : null),
-    h('div', { style: { marginTop: 8 } }, comments.map((c) => h('div', { class: 's-row' },
-      h('div', null, h('b', null, c.user), c.status ? h('span', { class: 'chip', style: { marginLeft: 8 } }, c.status) : null,
-        h('div', { class: 'd' }, c.time ? `@ ${c.time}` : ''),
-        h('div', { style: { marginTop: 4, color: 'var(--fg-1)' } }, c.text)),
-      c.score ? h('span', { class: 'chip acc' }, `★ ${c.score}`) : null))))
+    list, more)
 }
 
 async function loadCtx(params) {
@@ -309,6 +334,26 @@ function classic({ media, mode, entry, local, cacheKey }) {
   const recs = (media.recommendations?.nodes || []).map((n) => n.mediaRecommendation).filter(Boolean)
   const rel = media.relations?.edges || []
   const chars = media.characters?.edges || []
+  // AniList 的角色是分页连接（实测某条目 500+ 角色），首屏只给 14 个 —— 加「加载更多」。
+  const charsHost = h('div', { class: 'chars' })
+  const charCard = (c) => h('div', { class: 'c' }, h('img', { src: c.node.image?.large || '', alt: '', loading: 'lazy' }), h('div', null, c.node.name.userPreferred))
+  charsHost.replaceChildren(...chars.map(charCard))
+  let charPage = 1, charBusy = false
+  // 角色分页只有 AniList 有（meta- 前缀的条目是 MAL / MangaBaka / Bangumi 的，接口不适用）。
+  const anilistId = typeof media.id === 'number' ? media.id : null
+  const moreChars = anilistId == null ? null : h('button', { class: 'btn sm', style: { marginTop: 8 }, onclick: async (e) => {
+    if (charBusy) return
+    charBusy = true
+    const b = e.currentTarget
+    b.disabled = true; b.textContent = t("Loading…")
+    try {
+      const r = await api('meta:characters', { id: anilistId, page: charPage + 1, perPage: 14 })
+      if (r.items?.length) { charPage++; charsHost.append(...r.items.map(charCard)) }
+      if (!r.hasNext) b.remove()
+      else b.textContent = t("Load more")
+    } catch { b.remove() }
+    charBusy = false
+  } }, t("Load more"))
   const isBgm = media.meta?.provider === 'bangumi'
   const tags = (media.tags || []).filter((t) => !t.isMediaSpoiler).slice(0, isBgm ? 24 : 10)
   const genresBox = h('div', { class: 'd-chips', style: { marginTop: 16 } })
@@ -379,8 +424,13 @@ function classic({ media, mode, entry, local, cacheKey }) {
           // 中文章节表
           const ep = bgmEpisodesBox(d.episodes)
           if (ep) lower.append(ep)
-          // 站内评论
-          const cm = bgmCommentsBox(d.comments, media.siteUrl)
+          // 站内评论（网页版分页：每页 20 条，「加载更多」往后取）
+          let cmPage = d.commentsPage || 1
+          const cm = bgmCommentsBox(d.comments, media.siteUrl, async () => {
+            const r = await api('bgm:commentsPage', { subjectId: media.meta.id, page: cmPage + 1, limit: 20 })
+            if (r.items?.length) { cmPage++; return r.items }
+            return []
+          }, d.commentsHasNext)
           if (cm) lower.append(cm)
         })
         .catch(() => {})
@@ -399,7 +449,7 @@ function classic({ media, mode, entry, local, cacheKey }) {
       h('div', null, progCard,
         h('div', { class: 'card', style: { marginTop: 14 } }, h('div', { class: 'desc-head' }, h('div', { class: 'h3', style: { margin: 0 } }, t("Description")), media.averageScore ? scoreBox : null), desc, stripHtml(descText).length > 380 ? more : null,
           genresBox, tagsBox),
-        chars.length ? [h('div', { class: 'h3' }, t("Characters")), h('div', { class: 'chars' }, chars.map((c) => h('div', { class: 'c' }, h('img', { src: c.node.image?.large || '', alt: '', loading: 'lazy' }), h('div', null, c.node.name.userPreferred))))] : null),
+        chars.length ? [h('div', { class: 'h3' }, t("Characters")), charsHost, moreChars] : null),
       h('div', { class: 'd-side' }, infoGrid(media, mode, total), altTitles(media))),
     bgmHost,
     rel.length ? carousel(t("Related"), rel, { render: (e) => posterCard(e.node, { sub: pretty(e.relationType) }) }) : null,

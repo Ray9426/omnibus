@@ -15,7 +15,7 @@
 const BGM_API = 'https://api.bgm.tv/v0'
 const season = require('./season')
 const BGM_WEB = 'https://bgm.tv'
-const APP_UA = 'Ray9426/Omnibus/0.1.5 (https://github.com/Ray9426/omnibus)'
+const APP_UA = 'Ray9426/Omnibus/0.1.6 (https://github.com/Ray9426/omnibus)'
 const MIN = 60 * 1000
 
 // Bangumi tag → AniList genre。与渲染层 zh-data.js 的 BGM_GENRE 同源（由 gen_zh_data.py 生成）。
@@ -357,9 +357,21 @@ function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '
 
   // ---- 关联条目 --------------------------------------------------------------------
   // /v0/subjects/{id}/subjects：relation 是关系类型（书籍 / 续集 / 片头曲 / 广播剧 …）。
+  // 这个端点只给 type（1=书籍 2=动画 3=音乐 6=三次元），不给 platform ——
+  // 书籍到底是漫画还是小说（app 的 manga / novel 两个模式）要再查一次条目本体。
+  // 只对书籍类补 platform：动画与音乐的归属由 type 就够了。
   const relations = async (subjectId) => {
     const j = await getJson(`${BGM_API}/subjects/${subjectId}/subjects`)
-    return Array.isArray(j) ? j : (j?.data || [])
+    const list = Array.isArray(j) ? j : (j?.data || [])
+    const books = list.filter((r) => r.type === TYPE_BOOK).map((r) => r.id)
+    if (!books.length) return list
+    // 批量补：逐个拉条目本体取 platform（并发会被 Bangumi 边缘节点掐断，串行）。
+    const platforms = new Map()
+    for (const id of books) {
+      const s = await getJson(`${BGM_API}/subjects/${id}`).catch(() => null)
+      if (s?.platform) platforms.set(id, s.platform)
+    }
+    return list.map((r) => (platforms.has(r.id) ? { ...r, platform: platforms.get(r.id) } : r))
   }
 
   // ---- 日程（周视图）---------------------------------------------------------------
@@ -428,11 +440,16 @@ function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '
   // ---- 站内评论（吐槽）-------------------------------------------------------------
   // Bangumi 的 v0 API 没有评论端点，评论只在网页端（/subject/{id}/comments）。
   // 页面是服务端渲染的 HTML，这里解析出：用户名、评分、收藏状态、时间、正文。
-  const comments = async (subjectId, limit = 20) => {
-    const url = `${BGM_WEB}/subject/${subjectId}/comments`
+  // 网页版评论分页：?page=N，每页 20 条，末页有总页数（实测某条目 373 页）。
+  // 返回 { items, hasNext }：hasNext 取自分页控件里还有没有更大的页码。
+  const comments = async (subjectId, limit = 20, page = 1) => {
+    const url = `${BGM_WEB}/subject/${subjectId}/comments${page > 1 ? `?page=${page}` : ''}`
     const r = await fetchImpl(url, { headers: { 'User-Agent': APP_UA, accept: 'text/html' } })
-    if (!r.ok) return []
+    if (!r.ok) return { items: [], hasNext: false }
     const html = await r.text()
+    // 分页控件的最后一页号（形如 ?page=373）
+    let lastPage = 1
+    for (const m of html.matchAll(/\?page=(\d+)/g)) lastPage = Math.max(lastPage, Number(m[1]))
     const out = []
     // 每条评论是一个 <div class="item clearit" data-item-user="..."> 块
     const re = /<div class="item clearit" data-item-user="([^"]*)"([\s\S]*?)(?=<div class="item clearit"|<\/div>\s*<\/div>\s*<\/div>)/g
@@ -451,7 +468,7 @@ function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '
       if (!text) continue
       out.push({ user: display, userId: user, score: stars ? Number(stars) : 0, status: status || '', time: time || '', text })
     }
-    return out
+    return { items: out, hasNext: page < lastPage }
   }
 
   // ---- 写操作：收藏（追踪）--------------------------------------------------------
@@ -601,8 +618,9 @@ function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '
     const staff = await safe(() => persons(subjectId), [])
     const rels = await safe(() => relations(subjectId), [])
     const eps = await safe(() => episodes(subjectId), [])
-    const cmts = opts.withComments === false ? [] : await safe(() => comments(subjectId, opts.commentLimit || 20), [])
-    return { media, characters: chars, persons: staff, relations: rels, episodes: eps, comments: cmts }
+    // comments 现在返回 { items, hasNext }（网页版分页），这里拆成两半带出去。
+    const cm = opts.withComments === false ? { items: [], hasNext: false } : await safe(() => comments(subjectId, opts.commentLimit || 20, opts.commentPage || 1), { items: [], hasNext: false })
+    return { media, characters: chars, persons: staff, relations: rels, episodes: eps, comments: cm.items, commentsHasNext: cm.hasNext, commentsPage: opts.commentPage || 1 }
   }
 
   return { list, browse, byId: byIdWithDesc, detail, episodes, collections, me, comments, schedule, recent, calendar, categories: CATEGORIES, categoriesFor, isJapanese, saveCollection, patchCollection, collectionFor, saveEpisodes, episodesFor, characters, persons, relations }

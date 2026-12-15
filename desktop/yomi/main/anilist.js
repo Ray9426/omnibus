@@ -94,6 +94,28 @@ function createClient({ getToken, cache, fetchImpl = globalThis.fetch }) {
       )
     ).Media
 
+  // 角色与推荐都是可分页的连接（characters / recommendations 各自带 pageInfo），
+  // 详情页首屏只取一部分，后续页用这两个通道按需拉。
+  const characters = async (id, page = 1, perPage = 14) => {
+    const d = await request(
+      `query ($id: Int, $page: Int, $perPage: Int) { Media(id: $id) { characters(page: $page, perPage: $perPage, sort: [ROLE, FAVOURITES_DESC]) { pageInfo { hasNextPage total } edges { role node { id name { userPreferred } image { large } } } } } }`,
+      { id, page, perPage },
+      { ttl: 60 * MIN },
+    )
+    const c = d.Media.characters
+    return { items: c.edges, hasNext: c.pageInfo.hasNextPage, total: c.pageInfo.total }
+  }
+
+  const recommendations = async (id, page = 1, perPage = 12) => {
+    const d = await request(
+      `query ($id: Int, $page: Int, $perPage: Int) { Media(id: $id) { recommendations(page: $page, perPage: $perPage, sort: RATING_DESC) { pageInfo { hasNextPage total } nodes { mediaRecommendation { ${CARD} } } } } }`,
+      { id, page, perPage },
+      { ttl: 60 * MIN },
+    )
+    const r = d.Media.recommendations
+    return { items: r.nodes.map((n) => n.mediaRecommendation).filter(Boolean), hasNext: r.pageInfo.hasNextPage, total: r.pageInfo.total }
+  }
+
   async function schedule(from, to) {
     const out = []
     for (let page = 1; page <= 4; page++) {
@@ -167,7 +189,7 @@ function createClient({ getToken, cache, fetchImpl = globalThis.fetch }) {
     return best && best.score >= 0.55 ? best : null
   }
 
-  return { request, browse, details, schedule, viewer, userList, entryFor, saveEntry, deleteEntry, match }
+  return { request, browse, details, characters, recommendations, schedule, viewer, userList, entryFor, saveEntry, deleteEntry, match }
 }
 
 function similarity(a, b) {

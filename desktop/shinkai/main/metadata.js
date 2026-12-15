@@ -53,11 +53,14 @@ function fromMal(node, mode) {
 function fromMangaBaka(j, mode) {
   const labels = (a) => (Array.isArray(a) ? a : []).map((x) => (typeof x === 'string' ? x : x?.name)).filter((x) => text(x) && !String(x).startsWith('{'))
   const secondary = (Array.isArray(j.secondary_titles) ? j.secondary_titles : []).map((x) => (typeof x === 'string' ? x : x?.title)).filter(text)
-  const title = text(j.title) || text(j.romanized_title) || text(j.native_title) || `#${j.id}`
+  // MangaBaka 有些条目的 title 字段本身就是占位符 'unknown title (please report on Discord)'
+  // （实测 id 69746 / 47720 / 62492 都是），但 romanized_title 有真名 —— 占位符要跳过。
+  const placeholder = (v) => (typeof v === 'string' && /^unknown title/i.test(v.trim()) ? null : text(v))
+  const title = placeholder(j.title) || placeholder(j.romanized_title) || placeholder(j.native_title) || `#${j.id}`
   const rating = String(j.content_rating || '')
   const type = String(j.type || '')
   return shape({
-    provider: 'mangabaka', mode, rawId: j.id, title, names: [j.romanized_title, j.native_title, ...secondary].filter(text), native: text(j.native_title),
+    provider: 'mangabaka', mode, rawId: j.id, title, names: [j.romanized_title, j.native_title, ...secondary].map(placeholder).filter(Boolean), native: placeholder(j.native_title),
     cover: j.cover?.x250?.x1 || j.cover?.raw?.url || null, genres: labels(j.genres), tags: labels(j.tags), adult: rating === 'pornographic' || rating === 'erotica',
     score10: j.rating > 0 ? j.rating / 10 : null, url: `${MB_WEB}/${j.id}`, description: text(j.description), format: type === 'novel' ? 'NOVEL' : 'MANGA',
     status: MB_STATUS[String(j.status || '').toLowerCase()], year: Number(j.year) || null, chapters: Number(j.final_chapter || j.total_chapters) || null,
@@ -131,33 +134,41 @@ function createMetadata({ fetchImpl = globalThis.fetch, cache, getHideAdult = ()
   }
   const mal = (path, params) => getJson(`${MAL_API}${path}?${new URLSearchParams(params)}`, { 'X-MAL-CLIENT-ID': getClientId() || MAL_CLIENT_ID })
 
-  const malList = async ({ kind, mode, limit, search }) => {
+  // MAL 的分页用 offset（实测 paging.next 存在即还有下一页）。
+  // limit 上限 100，超出 MAL 会报错，所以这里夹住。
+  const malList = async ({ kind, mode, limit, search, offset = 0 }) => {
     const seg = mode === 'anime' ? 'anime' : 'manga', hideAdult = getHideAdult()
-    const params = { limit: String(Math.min(limit, 100)), nsfw: String(!hideAdult), fields: 'alternative_titles,synopsis,genres,mean,nsfw,media_type,start_date,status,num_episodes,num_chapters' }
+    const params = { limit: String(Math.min(limit, 100)), offset: String(Math.max(0, offset)), nsfw: String(!hideAdult), fields: 'alternative_titles,synopsis,genres,mean,nsfw,media_type,start_date,status,num_episodes,num_chapters' }
     let path
     if (search) { path = `/${seg}`; params.q = search }
     else if (mode === 'anime' && kind === 'RECENT') {
       const d = new Date(), season = ['winter', 'spring', 'summer', 'fall'][Math.floor(d.getMonth() / 3)]
       path = `/anime/season/${d.getFullYear()}/${season}`; params.sort = 'anime_num_list_users'
-    } else if (kind === 'RECENT') return [] // MAL has no recently-started manga list
+    } else if (kind === 'RECENT') return { items: [], hasNext: false } // MAL has no recently-started manga list
     else { path = `/${seg}/ranking`; params.ranking_type = mode === 'anime' ? (kind === 'TRENDING' ? 'airing' : 'bypopularity') : mode === 'novel' ? 'novels' : kind === 'TRENDING' ? 'favorite' : 'bypopularity' }
     const j = await mal(path, params)
-    return (j.data || []).map((e) => e.node).filter(Boolean)
+    const items = (j.data || []).map((e) => e.node).filter(Boolean)
       .filter((n) => mode === 'anime' || NOVEL_TYPES.has(String(n.media_type || '')) === (mode === 'novel'))
       .map((n) => fromMal(n, mode)).filter((m) => !(hideAdult && m.isAdult))
+    return { items, hasNext: !!j.paging?.next }
   }
   const malById = async (id, mode) => {
     const j = await mal(`/${mode === 'anime' ? 'anime' : 'manga'}/${id}`, { fields: 'alternative_titles,synopsis,genres,mean,nsfw,media_type,start_date,status,num_episodes,num_chapters,main_picture' })
     return j?.id ? fromMal(j, mode) : null
   }
 
-  const mbList = async ({ mode, limit, search }) => {
-    if (mode === 'anime') return []
+  // MangaBaka 用 page（1 起）而不是 offset —— 传 offset 会被它 400 拒掉。
+  // 响应里的 pagination.next 存在即还有下一页；limit 上限 100。
+  const mbList = async ({ mode, limit, search, page = 1 }) => {
+    if (mode === 'anime') return { items: [], hasNext: false }
     const hideAdult = getHideAdult()
     const params = new URLSearchParams(search ? { q: search } : { sort_by: 'popularity_desc' })
-    params.set(mode === 'novel' ? 'type' : 'type_not', 'novel'); params.set('limit', String(limit))
+    params.set(mode === 'novel' ? 'type' : 'type_not', 'novel')
+    params.set('limit', String(Math.min(limit, 100)))
+    params.set('page', String(Math.max(1, page)))
     const j = await getJson(`${MB_API}/series/search?${params}`)
-    return (j.data || []).map((x) => fromMangaBaka(x, mode)).filter((m) => !(hideAdult && m.isAdult))
+    const items = (j.data || []).map((x) => fromMangaBaka(x, mode)).filter((m) => !(hideAdult && m.isAdult))
+    return { items, hasNext: !!j.pagination?.next }
   }
   const mbById = async (id, mode) => {
     const j = await getJson(`${MB_API}/series/${id}`)
@@ -168,10 +179,17 @@ function createMetadata({ fetchImpl = globalThis.fetch, cache, getHideAdult = ()
   // Bangumi：中文原生数据源。分类按它自己的体系走（见 bangumi.js 的 CATEGORIES）。
   const bgm = createBangumi({ fetchImpl, cache, getToken: getBangumiToken })
 
-  const bgmList = async ({ kind, mode, limit, search, category }) => {
+  // Bangumi 的 POST /v0/search/subjects 单页上限 20 条（实测传 50/100 也只回 20）。
+  // offset 在「关键词 + filter」同时存在时会被服务端忽略（实测 offset=5 直接回 0 条），
+  // 所以只有无关键词时才能真正翻页 —— 有关键词时最多一页，hasNext 直接为 false。
+  const bgmList = async ({ kind, mode, limit, search, category, offset = 0 }) => {
     const hideAdult = getHideAdult()
-    const items = await bgm.list({ categoryId: category, kind, mode, limit: Math.min(limit, 20), search })
-    return items.filter((m) => !(hideAdult && m.isAdult))
+    const per = Math.min(limit, 20)
+    const items = await bgm.list({ categoryId: category, kind, mode, limit: per, search, offset })
+    const visible = items.filter((m) => !(hideAdult && m.isAdult))
+    // 有关键词时 offset 无效（服务端忽略），只能取到第一页。
+    const canPage = !search
+    return { items: visible, hasNext: canPage && visible.length >= per }
   }
   const bgmById = async (id, mode) => bgm.byId(Number(id), mode)
   const bgmBrowse = async ({ mode, limit, sort = 'rank', category, year, offset = 0 }) =>
@@ -179,7 +197,19 @@ function createMetadata({ fetchImpl = globalThis.fetch, cache, getHideAdult = ()
 
   return {
     supports: (provider, mode) => provider === 'anilist' || provider === 'mal' || (provider === 'mangabaka' && mode !== 'anime') || provider === 'bangumi',
-    list: ({ provider, ...o }) => (provider === 'mal' ? malList(o) : provider === 'mangabaka' ? mbList(o) : provider === 'bangumi' ? bgmList(o) : Promise.resolve([])),
+    list: async ({ provider, ...o }) => {
+      if (provider === 'mal') return (await malList(o)).items
+      if (provider === 'mangabaka') return (await mbList(o)).items
+      if (provider === 'bangumi') return (await bgmList(o)).items
+      return []
+    },
+    // 分页版：返回 { items, hasNext }，供搜索页「加载更多」用。
+    listPage: async ({ provider, ...o }) => {
+      if (provider === 'mal') return malList(o)
+      if (provider === 'mangabaka') return mbList(o)
+      if (provider === 'bangumi') return bgmList(o)
+      return { items: [], hasNext: false }
+    },
     byId: ({ provider, id, mode }) => (provider === 'mal' ? malById(id, mode) : provider === 'mangabaka' ? mbById(id, mode) : provider === 'bangumi' ? bgmById(id, mode) : Promise.resolve(null)),
     browse: ({ provider, ...o }) => (provider === 'bangumi' ? bgmBrowse(o) : Promise.resolve([])),
     categories: ({ provider, mode = 'anime' }) => (provider === 'bangumi' ? categoriesFor(mode) : []),
@@ -191,8 +221,10 @@ function createMetadata({ fetchImpl = globalThis.fetch, cache, getHideAdult = ()
     bgmCollectionFor: ({ provider, subjectId }) => (provider === 'bangumi' ? bgm.collectionFor(subjectId) : Promise.resolve(null)),
     bgmEpisodesFor: ({ provider, subjectId }) => (provider === 'bangumi' ? bgm.episodesFor(subjectId) : Promise.resolve([])),
     bgmSaveEpisodes: ({ provider, ...o }) => (provider === 'bangumi' ? bgm.saveEpisodes(o) : Promise.reject(new Error('not bangumi'))),
-    // Bangumi 站内评论（吐槽）：网页端解析
-    bgmComments: ({ provider, subjectId, limit = 20 }) => (provider === 'bangumi' ? bgm.comments(subjectId, limit) : Promise.resolve([])),
+    // Bangumi 站内评论（吐槽）：网页端解析（可分页）
+    bgmComments: ({ provider, subjectId, limit = 20, page = 1 }) => (provider === 'bangumi' ? bgm.comments(subjectId, limit, page).then((r) => r.items) : Promise.resolve([])),
+    // 同上，但带 hasNext（渲染层「加载更多」要靠它判断还有没有下一页）
+    bgmCommentsPage: ({ provider, subjectId, limit = 20, page = 1 }) => (provider === 'bangumi' ? bgm.comments(subjectId, limit, page) : Promise.resolve({ items: [], hasNext: false })),
     // Bangumi 详情页全量：条目 + 角色（含声优）+ 制作人员 + 关联条目 + 章节 + 评论
     bgmDetail: ({ provider, subjectId, mode = 'anime', commentLimit = 20 }) =>
       (provider === 'bangumi' ? bgm.detail(Number(subjectId), mode, { commentLimit }) : Promise.resolve(null)),

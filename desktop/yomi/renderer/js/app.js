@@ -110,7 +110,12 @@ async function boot() {
   badge()
 }
 
-window.addEventListener('hashchange', () => { closeOverlays(); render() })
+// 自己用 replaceState 改 URL 时也会派发 hashchange —— 那不是导航，别整页重渲染
+// （重渲染会把页面重建，翻页状态随之丢失）。标记由调用方设置，用完即清。
+window.addEventListener('hashchange', () => {
+  if (window.__dsSkipHash) { window.__dsSkipHash = false; return }
+  closeOverlays(); render()
+})
 window.addEventListener('ds:refresh', () => render())
 window.addEventListener('ds:offline', offlinePill)
 window.addEventListener('ds:boot', async () => { await boot(); render() })

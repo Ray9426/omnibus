@@ -1,5 +1,5 @@
 import { t } from '../i18n/index.js'
-import { h, icon, S, data, go, errorBox, segmented, clear, setMode } from '../core.js'
+import { h, icon, S, api, data, go, errorBox, segmented, clear, setMode } from '../core.js'
 import { carousel, posterCard } from '../components.js'
 import { homeRow, activeProvider, catalogueOn, providerLabel, PROVIDERS } from '../metadata.js'
 import { zhGenre, zhFormat, zhStatus } from '../i18n/zh-title.js'
@@ -54,20 +54,30 @@ export async function search({ query }) {
   const filters = h('div', { class: 'filters' }, q, sel('genre', GENRES.map((g) => [g, zhGenre(g)]), t("Any genre")),
     FORMATS[f.mode].length ? sel('format', FORMATS[f.mode].map((x) => [x, zhFormat(x)]), t("Any format")) : h('div'), sel('status', STATUSES.map(([v]) => [v, zhStatus(v)]), t("Any status")), sel('sort', SORTS, t("Sort")))
   async function run(reset) {
-    if (reset) { pageNo = 1; clear(grid); history.replaceState(null, '', '#/search?' + new URLSearchParams(Object.entries(f).filter(([, v]) => v))) }
+    if (reset) {
+      pageNo = 1
+      clear(grid)
+      // replaceState 改了 hash 仍会派发 hashchange —— app.js 收到就整页重渲染，
+      // 页面重建后 pageNo 归 1，翻页的结果会被第 1 页覆盖掉。
+      // 标记一下，让 app.js 跳过这一次重渲染（自己改的 URL 不需要重渲染）。
+      window.__dsSkipHash = true
+      history.replaceState(null, '', '#/search?' + new URLSearchParams(Object.entries(f).filter(([, v]) => v)))
+    }
     state.textContent = t("Loading…")
     try {
       const prov = activeProvider(f.mode)
-      if (prov !== 'anilist' && !catalogueOn() && !f.genre && !f.format && !f.status) { // MyAnimeList / MangaBaka search (no paging, no AniList filters)
-        const items = await data(f.q ? 'meta:search' : 'meta:list', f.q ? { provider: prov, query: f.q, mode: f.mode, perPage: 30 } : { provider: prov, kind: 'POPULAR', mode: f.mode, perPage: 30 })
-        grid.append(...items.map((m) => posterCard(m)))
-        state.textContent = grid.children.length ? `${t("From")} ${PROVIDERS[prov].name}` : t("No results.")
-        more.replaceChildren()
-        return
-      }
-      const r = await data('anilist:browse', { mode: f.mode, search: f.q || undefined, genre_in: f.genre ? [f.genre] : undefined, format: f.format || undefined, status: f.status || undefined, sort: f.sort, page: pageNo, perPage: 30 })
+      // 「源站目录」开着时搜索的是源站（不走 metadata provider）；否则按当前 provider 查。
+      // genre/format/status 是 AniList 专有筛选器 —— MAL / MangaBaka / Bangumi 不认，
+      // 所以带这些筛选时统一回落到 AniList（和 0.1.2 起的旧行为一致）。
+      const anilistOnly = prov === 'anilist' || catalogueOn() || !!(f.genre || f.format || f.status)
+      const provider = anilistOnly ? 'anilist' : prov
+      const r = await api('meta:query', {
+        provider, query: f.q, mode: f.mode,
+        genre: f.genre, format: f.format, status: f.status,
+        sort: f.sort, page: pageNo, perPage: 30,
+      })
       grid.append(...r.items.map((m) => posterCard(m)))
-      state.textContent = grid.children.length ? '' : 'No results.'
+      state.textContent = grid.children.length ? (anilistOnly ? '' : `${t("From")} ${PROVIDERS[prov].name}`) : t("No results.")
       more.replaceChildren(r.hasNext ? h('button', { class: 'btn', onclick: () => (pageNo++, run(false)) }, t("Load more")) : '')
     } catch (e) { state.textContent = ''; grid.replaceChildren(errorBox(e, () => run(true))) }
   }

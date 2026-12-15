@@ -122,13 +122,18 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     'anilist:browse': async ({ mode = 'anime', ...o }) => {
       // live() 保住「离线时回落 demo 数据」的语义；cached() 外面再套一层做内容缓存。
       // offline 只在真的走了回落时为 true —— 缓存命中说明之前成功拿到过数据。
+      // 注意：这里的 data 必须是 { items, hasNext } 而不是裸数组 —— 渲染层按 r.items / r.hasNext 取值。
       let off = false
       const r = await cached('search', 'anilist:browse', { mode, ...o }, async () => {
-        const res = await live(async () => (await al.browse({ ...modeFilter(mode), ...adult(), ...o })).items, () => demo.browse({ ...modeFilter(mode), ...o }).items)
+        const res = await live(async () => await al.browse({ ...modeFilter(mode), ...adult(), ...o }), () => demo.browse({ ...modeFilter(mode), ...o }))
         off = res.offline
         return res.data
       })
-      return { data: r.data, offline: off, fromCache: r.fromCache, hasNext: r.data?.length >= (o.perPage || 20) }
+      // data 字段本身就是 { items, hasNext } —— 渲染层用 data() 拆包后直接读 .items / .hasNext。
+      // （早期版本返回裸数组，0.1.3 加内容缓存时改成 { data: 数组 }，把 .items 读法打断了。）
+      const d = r.data
+      const payload = Array.isArray(d) ? { items: d, hasNext: d.length >= (o.perPage || 20) } : (d || { items: [], hasNext: false })
+      return { data: payload, offline: off, fromCache: r.fromCache }
     },
     // ---- metadata providers (AniList / MyAnimeList / MangaBaka), the same calls the mobile app makes ---------------------------
     'meta:supports': ({ provider, mode }) => metadata.supports(provider, mode),
@@ -154,6 +159,44 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       if (provider === 'anilist') return live(async () => (await al.browse({ ...modeFilter(mode), ...adult(), search: query, sort: 'SEARCH_MATCH', perPage })).items, () => [])
       return cached('search', 'meta:search', { provider, query, mode, perPage, category }, async () =>
         await metadata.list({ provider, mode, limit: perPage, search: query, kind: 'POPULAR', category }))
+    },
+    // 统一的分页搜索：四家 provider 的翻页口径各不相同，这里归一成 { items, hasNext }。
+    //   AniList    : page + Page.pageInfo.hasNextPage
+    //   MAL        : offset + paging.next
+    //   MangaBaka  : page（1 起，传 offset 会被 400 拒）+ pagination.next
+    //   Bangumi    : offset，但「关键词 + filter」同时存在时服务端会忽略 offset → 只能一页
+    'meta:query': async ({ provider = 'anilist', query = '', mode = 'anime', genre = '', format = '', status = '', sort = '', page = 1, perPage = 30, category = '' }) => {
+      const p = Math.max(1, Number(page) || 1)
+      const n = Math.max(1, Math.min(Number(perPage) || 30, 100))
+      if (provider === 'anilist') {
+        const f = { ...modeFilter(mode), ...adult(), sort: sort || (query ? 'SEARCH_MATCH' : 'POPULARITY_DESC'), perPage: n, page: p }
+        if (query) f.search = query
+        if (genre) f.genre_in = [genre]
+        if (format) f.format = format
+        if (status) f.status = status
+        const r = await live(async () => await al.browse(f), () => demo.browse({ ...modeFilter(mode), sort: f.sort, perPage: n, page: p }))
+        return { items: r.data.items, hasNext: !!r.data.hasNext, offline: r.offline }
+      }
+      const r = await metadata.listPage({
+        provider, mode, kind: 'POPULAR', limit: n,
+        search: query || undefined, category,
+        offset: (p - 1) * n, page: p,
+      })
+      return { items: r.items, hasNext: !!r.hasNext, offline: false }
+    },
+    // 详情页分页：AniList 角色 / 推荐（都有 page + pageInfo）。
+    'meta:characters': async ({ id, page = 1, perPage = 14 }) => {
+      const r = await cached('detail', 'meta:characters', { id, page, perPage }, async () => await al.characters(Number(id), page, perPage))
+      return { items: r.data.items, hasNext: r.data.hasNext, total: r.data.total }
+    },
+    'meta:recommendations': async ({ id, page = 1, perPage = 12 }) => {
+      const r = await cached('detail', 'meta:recommendations', { id, page, perPage }, async () => await al.recommendations(Number(id), page, perPage))
+      return { items: r.data.items, hasNext: r.data.hasNext, total: r.data.total }
+    },
+    // Bangumi 站内评论分页（网页版 ?page=N，每页 20 条）
+    'bgm:commentsPage': async ({ subjectId, page = 1, limit = 20 }) => {
+      const r = await metadata.bgmCommentsPage({ provider: 'bangumi', subjectId, limit, page })
+      return { items: r.items, hasNext: r.hasNext }
     },
     // 注意：这一通道返回**裸 media**（不是 {data,...} 包）—— 渲染层的 buildMetaMedia 直接用返回值。
     'meta:byId': async ({ provider, id, mode }) => {
@@ -247,7 +290,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       return { data: r.data, offline: r.offline, fromCache: r.fromCache }
     },
     // 详情页全量：条目 + 角色（含声优）+ 制作人员 + 关联条目 + 章节 + 站内评论。
-    // 子请求在 bangumi.js 里串行跑（Bangumi 边缘节点会掐断并发 TLS 握手）。
+    // 六个请求并发跑，任一失败只影响对应区块。
     'bgm:detail': async ({ subjectId, mode = 'anime', commentLimit = 20 }) => {
       const r = await cached('detail', 'bgm:detail', { subjectId, mode, commentLimit }, async () =>
         await metadata.bgmDetail({ provider: 'bangumi', subjectId, mode, commentLimit }))

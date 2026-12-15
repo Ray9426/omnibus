@@ -67,3 +67,49 @@ test('mode fan: the thumb picks the mode it is closest to, and nothing near the 
   assert.equal(pickMode(...at(80, 120), R), 'anime', 'between the button and a node the angle zone decides')
   assert.equal(pickMode(...at(10, 120), R), 'novel'); assert.equal(pickMode(...at(40, 120), R), 'manga')
 })
+
+test('paging: MAL uses offset, MangaBaka uses page (not offset), Bangumi uses offset and stops at one page with a keyword', async () => {
+  // --- MAL：offset 翻页，paging.next 决定还有没有下一页 ---
+  const malSeen = []
+  const malBody = (id) => ({ data: [{ node: malNode({ id }) }], paging: id === 1 ? { next: 'x' } : {} })
+  const mal = createMetadata({ fetchImpl: fakeFetch({ '/anime/ranking': malBody(1) }, malSeen), getHideAdult: () => false })
+  let r = await mal.listPage({ provider: 'mal', kind: 'POPULAR', mode: 'anime', limit: 10, offset: 0 })
+  assert.equal(r.items.length, 1); assert.equal(r.hasNext, true)
+  assert.match(malSeen[0].url, /offset=0/)
+  const mal2 = createMetadata({ fetchImpl: fakeFetch({ '/anime/ranking': malBody(2) }, malSeen), getHideAdult: () => false })
+  r = await mal2.listPage({ provider: 'mal', kind: 'POPULAR', mode: 'anime', limit: 10, offset: 10 })
+  assert.equal(r.hasNext, false, 'no paging.next means the last page')
+  assert.match(malSeen[1].url, /offset=10/)
+
+  // --- MangaBaka：page（1 起），传 offset 会被它 400 拒掉 ---
+  const mbSeen = []
+  const mbBody = (page) => ({ data: [{ id: 9, title: 'X', year: 2020 }], pagination: { count: 100, page, limit: 3, next: page < 3 ? 'x' : null } })
+  const mb = createMetadata({ fetchImpl: fakeFetch({ '/series/search': mbBody(1) }, mbSeen), getHideAdult: () => false })
+  r = await mb.listPage({ provider: 'mangabaka', mode: 'manga', limit: 3, page: 1 })
+  assert.equal(r.items.length, 1); assert.equal(r.hasNext, true)
+  assert.match(mbSeen[0].url, /page=1/)
+  assert.doesNotMatch(mbSeen[0].url, /offset=/, 'MangaBaka rejects offset with a 400')
+  const mb3 = createMetadata({ fetchImpl: fakeFetch({ '/series/search': mbBody(3) }, mbSeen), getHideAdult: () => false })
+  r = await mb3.listPage({ provider: 'mangabaka', mode: 'manga', limit: 3, page: 3 })
+  assert.equal(r.hasNext, false)
+
+  // --- Bangumi：有关键词时服务端忽略 offset，只能取到一页 ---
+  const bgmSeen = []
+  const bgmBody = { data: [{ id: 1, name: 'A', name_cn: '甲', type: 2, date: '2024-01-01' }] }
+  const bgm = createMetadata({ fetchImpl: fakeFetch({ '/search/subjects': bgmBody }, bgmSeen), getHideAdult: () => false })
+  r = await bgm.listPage({ provider: 'bangumi', kind: 'POPULAR', mode: 'anime', limit: 20, search: 'x', category: 'anime-tv' })
+  assert.equal(r.hasNext, false, 'a keyword search only ever returns one page')
+  const bgm2 = createMetadata({ fetchImpl: fakeFetch({ '/search/subjects': bgmBody }, bgmSeen), getHideAdult: () => false })
+  r = await bgm2.listPage({ provider: 'bangumi', kind: 'POPULAR', mode: 'anime', limit: 20, offset: 20, category: 'anime-tv' })
+  assert.equal(r.hasNext, false, 'a short page means the end')
+  assert.match(bgmSeen[1].url, /offset=20/)
+})
+
+test('paging: list() keeps returning a bare array while listPage() adds hasNext', async () => {
+  const api = createMetadata({ fetchImpl: fakeFetch({ '/anime/ranking': { data: [{ node: malNode({}) }], paging: { next: 'x' } } }), getHideAdult: () => false })
+  const plain = await api.list({ provider: 'mal', kind: 'POPULAR', mode: 'anime', limit: 5 })
+  assert.ok(Array.isArray(plain), 'list() is the array shape the Home rows expect')
+  const paged = await api.listPage({ provider: 'mal', kind: 'POPULAR', mode: 'anime', limit: 5 })
+  assert.equal(typeof paged.hasNext, 'boolean')
+  assert.ok(Array.isArray(paged.items))
+})

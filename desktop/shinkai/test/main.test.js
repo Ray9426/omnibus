@@ -188,9 +188,13 @@ test('api: demo mode, offline fallback, tracking, incognito, path guard', async 
   const offline = async () => { throw new Error('down') }
   const api = createApi({ store, zipUrl: (f, e) => e, fetchImpl: offline })
 
+  // anilist:browse 带缓存：返回 { data: { items, hasNext }, offline, fromCache }。
+  // data 里是 { items, hasNext } 而不是裸数组 —— 渲染层用 data() 拆包后直接读 .items / .hasNext
+  // （overlays.js / srcmedia.js / suggestions.js / browse.js 都按这个形状取）。
   let r = await api.call('anilist:browse', { mode: 'novel', sort: 'TRENDING_DESC', perPage: 5 })
   assert.ok(r.ok && r.value.offline && r.value.data.items.length > 0)
   assert.ok(r.value.data.items.every((m) => m.format === 'NOVEL'))
+  assert.equal(typeof r.value.data.hasNext, 'boolean')
   r = await api.call('anilist:browse', { mode: 'manga', perPage: 50 })
   assert.ok(r.value.data.items.every((m) => m.type === 'MANGA' && m.format !== 'NOVEL'))
 
