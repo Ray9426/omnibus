@@ -113,3 +113,28 @@ test('paging: list() keeps returning a bare array while listPage() adds hasNext'
   assert.equal(typeof paged.hasNext, 'boolean')
   assert.ok(Array.isArray(paged.items))
 })
+
+test('filters: MAL sends no filter at all (it ignores them); MangaBaka passes status and type', async () => {
+  // --- MAL：实测它把 genre / status / type / media_type 全部静默忽略（只认 limit + offset），
+  //     所以主进程根本不传 —— 界面上这几个筛选器也已禁用。
+  const malSeen = []
+  // fakeFetch 按 URL 片段匹配 —— 用 'q=frieren' 命中带关键词的那次请求。
+  const mal = createMetadata({ fetchImpl: fakeFetch({ 'q=frieren': { data: [{ node: malNode({}) }] } }, malSeen), getHideAdult: () => false })
+  await mal.listPage({ provider: 'mal', kind: 'POPULAR', mode: 'anime', limit: 5, search: 'frieren', status: 'airing', format: 'tv' })
+  assert.doesNotMatch(malSeen[0].url, /status=/, 'MAL ignores every filter, so none is sent')
+  assert.doesNotMatch(malSeen[0].url, /media_type=/)
+  assert.match(malSeen[0].url, /limit=5/, 'only the paging parameters reach MAL')
+  assert.match(malSeen[0].url, /offset=0/)
+
+  // --- MangaBaka：status 与 type 都生效；显式 type 覆盖 type_not ---
+  const mbSeen = []
+  const mb = createMetadata({ fetchImpl: fakeFetch({ '/series/search': { data: [{ id: 1, title: 'X' }], pagination: {} } }, mbSeen), getHideAdult: () => false })
+  await mb.listPage({ provider: 'mangabaka', mode: 'manga', limit: 5, search: 'x', status: 'completed', format: 'manga' })
+  assert.match(mbSeen[0].url, /status=completed/)
+  assert.match(mbSeen[0].url, /type=manga/)
+  assert.doesNotMatch(mbSeen[0].url, /type_not=/, 'an explicit type wins over type_not')
+  const mb2Seen = []
+  await createMetadata({ fetchImpl: fakeFetch({ '/series/search': { data: [], pagination: {} } }, mb2Seen), getHideAdult: () => false })
+    .listPage({ provider: 'mangabaka', mode: 'manga', limit: 5 })
+  assert.match(mb2Seen[0].url, /type_not=novel/, 'manga mode keeps type_not=novel when no format is given')
+})

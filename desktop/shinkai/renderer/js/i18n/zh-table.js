@@ -376,7 +376,7 @@ export const ZH = {
   "Font size": "字号",  // shinkai/reader-settings.js, shinkai/views/settings.js
   "Forget cached AniList responses": "清除缓存的 AniList 响应",
   "Forgets cached responses so the next page load fetches them again.": "清除已缓存的响应，下次打开页面会重新拉取。",
-  "Format": "形式",  // shinkai/views/shared.js, yomi/views/shared.js
+  "Format": "形式",  // shinkai/views/shared.js, yomi/views/browse.js
   "Forward 10 s": "前进 10 秒",  // shinkai/keys.js, yomi/keys.js
   "Forward 10 s (L)": "前进 10 秒（L）",  // shinkai/overlays.js, yomi/overlays.js
   "Forward 5 s": "前进 5 秒",  // shinkai/keys.js, yomi/keys.js
@@ -390,6 +390,7 @@ export const ZH = {
   "GPL-3.0 · Windows": "GPL-3.0 · Windows",  // yomi/views/settings.js
   "Gap between pages": "页面间距",  // shinkai/reader-settings.js, shinkai/views/settings.js
   "Gaps, fit, width, gestures & background": "间距、适应、宽度、手势与背景",  // shinkai/reader-settings.js, yomi/reader-settings.js
+  "Genre": "题材",  // yomi/views/browse.js
   "Genre and release status filters": "题材与连载状态筛选",  // shinkai/metadata.js, yomi/metadata.js
   "Genre shortcuts": "题材快捷入口",
   "Genre shortcuts ": "分类快捷入口 ",
@@ -483,7 +484,7 @@ export const ZH = {
   "Listen": "收听",  // shinkai/overlays.js, yomi/overlays.js
   "Live Chapter Inspector": "实时章节查看器",  // shinkai/views/novel-chapters.js, yomi/views/novel-chapters.js
   "Live Page Inspector": "实时页面查看器",  // shinkai/views/chapters.js, yomi/views/chapters.js
-  "Load more": "加载更多",  // shinkai/views/browse.js, shinkai/views/source.js
+  "Load more": "加载更多",  // shinkai/views/browse.js, shinkai/views/details.js
   "Loading chapter…": "正在加载章节…",  // shinkai/views/novel-chapters.js, yomi/views/novel-chapters.js
   "Loading from": "正在从",  // shinkai/views/shared.js, yomi/views/shared.js
   "Loading pages…": "正在加载页面…",  // shinkai/views/chapters.js, yomi/views/chapters.js
@@ -944,6 +945,10 @@ export const ZH = {
   "Theme, color mode, banner style": "主题、配色模式、横幅样式",
   "This chapter has no readable text.": "本章没有可读的文字。",  // shinkai/views/novel-chapters.js, yomi/views/novel-chapters.js
   "This list is empty.": "此列表为空。",  // shinkai/views/lists.js, yomi/views/lists.js
+  "This source doesn't filter by format": "这个源不支持按形式筛选",
+  "This source doesn't filter by genre": "这个源不支持按题材筛选",
+  "This source doesn't filter by status": "这个源不支持按状态筛选",
+  "This source has a fixed order": "这个源的排序是固定的",  // yomi/views/browse.js
   "This source returned no chapters or episodes for the title.": "此源没有返回该作品的章节或剧集。",  // shinkai/ext-ui.js, yomi/ext-ui.js
   "This stream failed to load": "该播放源加载失败",  // shinkai/overlays.js, yomi/overlays.js
   "This stream has a single audio track": "此流只有一条音轨",  // shinkai/overlays.js, yomi/overlays.js
@@ -1060,6 +1065,7 @@ export const ZH = {
   "d ago": "天前",
   "day": "天",
   "days": "天",
+  "doesn't support filtering by": "不支持按",
   "downloaded. It installs when you close the app.": "已下载，关闭应用时安装。",  // shinkai/app.js, yomi/app.js
   "ds.amoled": "",  // shinkai/theme-boot.js, yomi/theme-boot.js
   "ds.colorMode": "",  // shinkai/theme-boot.js, yomi/theme-boot.js

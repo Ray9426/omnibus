@@ -136,6 +136,10 @@ function createMetadata({ fetchImpl = globalThis.fetch, cache, getHideAdult = ()
 
   // MAL 的分页用 offset（实测 paging.next 存在即还有下一页）。
   // limit 上限 100，超出 MAL 会报错，所以这里夹住。
+  //
+  // 过滤能力（实测）：**MAL 一个筛选器都不支持** —— genre / status / type / media_type
+  // 全部被静默忽略（同一请求只改一个参数，结果集完全相同）。genre id 映射端点 404。
+  // 只有 limit + offset 分页是真的。所以这里不接 status / format。
   const malList = async ({ kind, mode, limit, search, offset = 0 }) => {
     const seg = mode === 'anime' ? 'anime' : 'manga', hideAdult = getHideAdult()
     const params = { limit: String(Math.min(limit, 100)), offset: String(Math.max(0, offset)), nsfw: String(!hideAdult), fields: 'alternative_titles,synopsis,genres,mean,nsfw,media_type,start_date,status,num_episodes,num_chapters' }
@@ -159,11 +163,16 @@ function createMetadata({ fetchImpl = globalThis.fetch, cache, getHideAdult = ()
 
   // MangaBaka 用 page（1 起）而不是 offset —— 传 offset 会被它 400 拒掉。
   // 响应里的 pagination.next 存在即还有下一页；limit 上限 100。
-  const mbList = async ({ mode, limit, search, page = 1 }) => {
+  // status 与 type 在 q 与无 q 下都生效（实测）。genre 只认一部分英文值，
+  // 且它的 genre 名表与 AniList 不同 —— 界面上直接不给 genre 筛选器。
+  const mbList = async ({ mode, limit, search, page = 1, status, format }) => {
     if (mode === 'anime') return { items: [], hasNext: false }
     const hideAdult = getHideAdult()
     const params = new URLSearchParams(search ? { q: search } : { sort_by: 'popularity_desc' })
-    params.set(mode === 'novel' ? 'type' : 'type_not', 'novel')
+    // 显式的 format 优先（type 会覆盖 type_not —— 实测两者同时给时 count 与只给 type 相同）。
+    if (format) params.set('type', format)
+    else params.set(mode === 'novel' ? 'type' : 'type_not', 'novel')
+    if (status) params.set('status', status)
     params.set('limit', String(Math.min(limit, 100)))
     params.set('page', String(Math.max(1, page)))
     const j = await getJson(`${MB_API}/series/search?${params}`)

@@ -177,10 +177,17 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
         const r = await live(async () => await al.browse(f), () => demo.browse({ ...modeFilter(mode), sort: f.sort, perPage: n, page: p }))
         return { items: r.data.items, hasNext: !!r.data.hasNext, offline: r.offline }
       }
+      // MangaBaka 的 status / format 枚举名与 AniList 不同，映射后再传。
+      // MAL 不传 —— 实测它把所有过滤参数都静默忽略，传了也没用（界面上的筛选器已禁用）。
+      const MB_STATUS = { RELEASING: 'releasing', FINISHED: 'completed', NOT_YET_RELEASED: 'upcoming', HIATUS: 'hiatus' }
+      const MB_FORMAT = { MANGA: 'manga', ONE_SHOT: 'one_shot', NOVEL: 'novel' }
+      const isMb = provider === 'mangabaka'
       const r = await metadata.listPage({
         provider, mode, kind: 'POPULAR', limit: n,
         search: query || undefined, category,
         offset: (p - 1) * n, page: p,
+        status: isMb ? MB_STATUS[status] : '',
+        format: isMb ? MB_FORMAT[format] : '',
       })
       return { items: r.items, hasNext: !!r.hasNext, offline: false }
     },

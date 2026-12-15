@@ -68,6 +68,8 @@ img { display: block; }
 .squircle { width: 46px; height: 46px; border-radius: 16px; display: grid; place-items: center; background: rgb(var(--fg) / .1); backdrop-filter: blur(12px); color: var(--text); transition: background .15s; }
 .squircle:hover { background: rgb(var(--fg) / .18); } .squircle.tracked { background: rgb(var(--accent) / .22); color: rgb(var(--accent)); }
 .input, select.input { height: 38px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); width: 100%; outline: none; }
+/* 服务端不支持的筛选器要一眼看得出来 —— 不用只是灰一点，得明显是「不可用」。 */
+select.input:disabled { opacity: .45; cursor: not-allowed; background-image: none; padding-right: 12px; }
 .input:focus { border-color: rgb(var(--accent) / .7); }
 select.input { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, #888 50%), linear-gradient(135deg, #888 50%, transparent 50%); background-position: calc(100% - 17px) 17px, calc(100% - 12px) 17px; background-size: 5px 5px; background-repeat: no-repeat; }
 .seg { display: inline-flex; padding: 3px; border-radius: 11px; background: rgb(var(--fg) / .08); backdrop-filter: blur(10px); gap: 2px; }

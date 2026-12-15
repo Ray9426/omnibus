@@ -1,7 +1,7 @@
 import { t } from '../i18n/index.js'
 import { h, icon, S, api, data, go, errorBox, segmented, clear, setMode } from '../core.js'
 import { carousel, posterCard } from '../components.js'
-import { homeRow, activeProvider, catalogueOn, providerLabel, PROVIDERS } from '../metadata.js'
+import { homeRow, activeProvider, catalogueOn, providerLabel, PROVIDERS, filterCapability, FILTER_CAPABILITY } from '../metadata.js'
 import { zhGenre, zhFormat, zhStatus } from '../i18n/zh-title.js'
 
 const MODES = [['anime', 'Anime'], ['manga', 'Manga'], ['novel', 'Novels']].map(([v, l]) => [v, t(l)])
@@ -40,9 +40,16 @@ export async function search({ query }) {
   const grid = h('div', { class: 'grid' })
   const more = h('div', { style: { textAlign: 'center', margin: '26px 0' } })
   const state = h('div', { class: 'note', style: { marginBottom: 14 } })
-  const sel = (key, opts, any) => {
-    const el = h('select', { class: 'input', 'aria-label': any }, h('option', { value: '' }, t(any)), opts.map(([v, l]) => h('option', { value: v, selected: f[key] === v }, t(l))))
-    el.onchange = () => ((f[key] = el.value), run(true))
+  // 筛选器按 provider 能力启用：服务端不认的筛选器直接禁用并说明原因，
+  // 而不是静默忽略用户的选择（0.1.7 之前是「带了筛选就整体回落到 AniList」——
+  // 用户在 MAL 源下选了题材，会突然搜到 AniList 的结果，却没有任何提示）。
+  const prov0 = activeProvider(f.mode)
+  const cap = catalogueOn() ? FILTER_CAPABILITY.anilist : filterCapability(prov0)
+  const sel = (key, opts, any, enabled = true, why = '') => {
+    // title 只在禁用时给 —— 已启用的筛选器不该挂「不支持」的提示。
+    const el = h('select', { class: 'input', 'aria-label': any, disabled: enabled ? null : true, title: enabled ? null : why },
+      h('option', { value: '' }, t(any)), opts.map(([v, l]) => h('option', { value: v, selected: f[key] === v }, t(l))))
+    if (enabled) el.onchange = () => ((f[key] = el.value), run(true))
     return el
   }
   const q = h('input', { class: 'input', placeholder: t("Search titles…"), value: f.q, autofocus: true })
@@ -51,8 +58,24 @@ export async function search({ query }) {
   let debounceTimer
   q.oninput = () => (clearTimeout(debounceTimer), (debounceTimer = setTimeout(() => ((f.q = q.value.trim()), f.q && (f.sort = 'SEARCH_MATCH'), run(true)), 350)))
   // 筛选下拉：value 保持 AniList 的英文原值（查询参数），label 显示中文。
-  const filters = h('div', { class: 'filters' }, q, sel('genre', GENRES.map((g) => [g, zhGenre(g)]), t("Any genre")),
-    FORMATS[f.mode].length ? sel('format', FORMATS[f.mode].map((x) => [x, zhFormat(x)]), t("Any format")) : h('div'), sel('status', STATUSES.map(([v]) => [v, zhStatus(v)]), t("Any status")), sel('sort', SORTS, t("Sort")))
+  const whyGenre = t("This source doesn't filter by genre")
+  const whyFormat = t("This source doesn't filter by format")
+  const whyStatus = t("This source doesn't filter by status")
+  const whySort = t("This source has a fixed order")
+  const filters = h('div', { class: 'filters' }, q,
+    sel('genre', GENRES.map((g) => [g, zhGenre(g)]), t("Any genre"), cap.genre, whyGenre),
+    FORMATS[f.mode].length ? sel('format', FORMATS[f.mode].map((x) => [x, zhFormat(x)]), t("Any format"), cap.format, whyFormat) : h('div'),
+    sel('status', STATUSES.map(([v]) => [v, zhStatus(v)]), t("Any status"), cap.status, whyStatus),
+    sel('sort', SORTS, t("Sort"), cap.sort, whySort))
+  // 被禁用的筛选器要看得见原因 —— 悬停提示之外再加一行说明。
+  const disabledNote = []
+  if (!cap.genre) disabledNote.push(t("Genre"))
+  if (!cap.format) disabledNote.push(t("Format"))
+  if (!cap.status) disabledNote.push(t("Status"))
+  if (!cap.sort) disabledNote.push(t("Sort"))
+  const capNote = disabledNote.length
+    ? h('div', { class: 'note', style: { margin: '-6px 0 12px' } }, `${PROVIDERS[catalogueOn() ? 'anilist' : prov0].name} ${t("doesn't support filtering by")} ${disabledNote.join(' / ')}`)
+    : null
   async function run(reset) {
     if (reset) {
       pageNo = 1
@@ -66,21 +89,25 @@ export async function search({ query }) {
     state.textContent = t("Loading…")
     try {
       const prov = activeProvider(f.mode)
-      // 「源站目录」开着时搜索的是源站（不走 metadata provider）；否则按当前 provider 查。
-      // genre/format/status 是 AniList 专有筛选器 —— MAL / MangaBaka / Bangumi 不认，
-      // 所以带这些筛选时统一回落到 AniList（和 0.1.2 起的旧行为一致）。
-      const anilistOnly = prov === 'anilist' || catalogueOn() || !!(f.genre || f.format || f.status)
-      const provider = anilistOnly ? 'anilist' : prov
+      // 「源站目录」开着时搜索的是源站目录（不走 metadata provider）。
+      // 各筛选器按 provider 能力分别处理：provider 不认的筛选器在界面上已禁用，
+      // 这里直接不传（0.1.7 之前是「带了任一筛选就整体回落到 AniList」——
+      // 用户在 MAL 源下选题材，会突然搜到 AniList 的结果却毫无提示）。
+      const provider = catalogueOn() ? 'anilist' : prov
+      const c = catalogueOn() ? FILTER_CAPABILITY.anilist : filterCapability(prov)
       const r = await api('meta:query', {
         provider, query: f.q, mode: f.mode,
-        genre: f.genre, format: f.format, status: f.status,
-        sort: f.sort, page: pageNo, perPage: 30,
+        genre: c.genre ? f.genre : '',
+        format: c.format ? f.format : '',
+        status: c.status ? f.status : '',
+        sort: c.sort ? f.sort : '',
+        page: pageNo, perPage: 30,
       })
       grid.append(...r.items.map((m) => posterCard(m)))
-      state.textContent = grid.children.length ? (anilistOnly ? '' : `${t("From")} ${PROVIDERS[prov].name}`) : t("No results.")
+      state.textContent = grid.children.length ? (provider === 'anilist' ? '' : `${t("From")} ${PROVIDERS[provider].name}`) : t("No results.")
       more.replaceChildren(r.hasNext ? h('button', { class: 'btn', onclick: () => (pageNo++, run(false)) }, t("Load more")) : '')
     } catch (e) { state.textContent = ''; grid.replaceChildren(errorBox(e, () => run(true))) }
   }
   run(true)
-  return h('div', { class: 'page' }, h('h1', { class: 'page-title' }, t("Search"), segmented(MODES, f.mode, (m) => setMode(m))), filters, state, grid, more)
+  return h('div', { class: 'page' }, h('h1', { class: 'page-title' }, t("Search"), segmented(MODES, f.mode, (m) => setMode(m))), filters, capNote, state, grid, more)
 }

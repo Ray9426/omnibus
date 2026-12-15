@@ -1,6 +1,5 @@
-@font-face { font-family: 'Google Sans Flex'; font-weight: 1 1000; font-style: normal; font-display: swap; src: url('../assets/fonts/GoogleSansFlex-variable.ttf') format('truetype'); }
-/* Shinkai: colors come from theme.css (the Android app's Material 3 palettes). These short names are what the rules below use.
-   Declared on .on-media-type scopes too, so banners/readers/players re-resolve them with the dark palette. */
+/* Yomi: colors come from theme.css (the Android app's Material 3 palettes). These short names are what the rules below use.
+   Declared on the "stay dark" scopes too, so banners / readers / players re-resolve them with the dark palette. */
 :root, .on-media, .hero, .d-hero, .cw-hero, .reader, .lightbox, .fan, .p-idle {
   --bg: var(--md-surface); --bg-2: var(--md-surface-container-low); --surface: var(--md-surface-container); --surface-2: var(--md-surface-container-high); --surface-3: var(--md-surface-container-highest);
   --line: rgb(var(--md-outline-variant-rgb) / .45); --text: var(--md-on-surface); --muted: var(--md-on-surface-variant); --faint: var(--md-outline);
@@ -10,8 +9,8 @@
 :root[data-mode='light'] { --sk: .35; }
 :root[data-mode='light'] :is(.on-media, .hero, .d-hero, .cw-hero, .reader, .lightbox, .fan, .p-idle) { --sk: 1; }
 :root {
-  --sidebar-w: 80px; --pad: 20px; --font: 'Google Sans Flex', 'Noto Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --r-s: 8px; --r-m: 16px; --r-l: 24px; --r-xl: 32px; /* the app's shape scale: 8 / 16 / 24 dp, 32 for sheets */
+  --sidebar-w: 80px; --pad: 20px; --font: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'Google Sans Flex', system-ui, sans-serif;
+  --r-s: 4px; --r-m: 8px; --r-l: 12px; /* Fluent shape scale: 4 controls, 8 cards and covers, 12 dialogs */
 }
 .acc { color: rgb(var(--accent)); }
 
@@ -69,6 +68,8 @@ img { display: block; }
 .squircle { width: 46px; height: 46px; border-radius: 16px; display: grid; place-items: center; background: rgb(var(--fg) / .1); backdrop-filter: blur(12px); color: var(--text); transition: background .15s; }
 .squircle:hover { background: rgb(var(--fg) / .18); } .squircle.tracked { background: rgb(var(--accent) / .22); color: rgb(var(--accent)); }
 .input, select.input { height: 38px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); width: 100%; outline: none; }
+/* 服务端不支持的筛选器要一眼看得出来 —— 不用只是灰一点，得明显是「不可用」。 */
+select.input:disabled { opacity: .45; cursor: not-allowed; background-image: none; padding-right: 12px; }
 .input:focus { border-color: rgb(var(--accent) / .7); }
 select.input { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, #888 50%), linear-gradient(135deg, #888 50%, transparent 50%); background-position: calc(100% - 17px) 17px, calc(100% - 12px) 17px; background-size: 5px 5px; background-repeat: no-repeat; }
 .seg { display: inline-flex; padding: 3px; border-radius: 11px; background: rgb(var(--fg) / .08); backdrop-filter: blur(10px); gap: 2px; }
@@ -124,7 +125,7 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .wide .t1 { margin-top: 10px; font-weight: 600; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wide .t2 { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 16px; }
 .wide .t2 span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .wide .t2 b { color: var(--text); font-weight: 600; font-size: 18px; }
-/* cover card (rounded Google Sans Flex text, soft shadow, same on banner and no-banner cards): used by Continue items that have no banner (portrait cover only) */
+/* cover card (rounded Nunito text, soft shadow, same on banner and no-banner cards): used by Continue items that have no banner (portrait cover only) */
 .wide .thumb.cc { container-type: inline-size; isolation: isolate; background: var(--surface); }
 .wide .thumb.cc .cc-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(28px) brightness(.5) saturate(1.3); transform: scale(1.4); z-index: -2; }
 .wide .thumb.cc.has-banner .cc-bg { filter: brightness(.9) saturate(1.05); transform: none; transition: transform .35s; }
@@ -557,6 +558,22 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .mode-pill { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 12px; border-radius: 19px; background: rgb(var(--fg) / .12); backdrop-filter: blur(10px); color: var(--text); font-weight: 800; font-size: 13px; letter-spacing: .08em; transition: background .15s, transform .15s; }
 .mode-pill:hover { background: rgb(var(--fg) / .2); } .mode-pill:active { transform: scale(.95); }
 
-/* Player: "no sound" notice */
+/* ---- Windows ---------------------------------------------------------------------------------------------------- */
+/* The OS draws the caption buttons (titleBarOverlay); the page only provides the drag area and the app icon. */
+.win #titlebar { height: var(--tb-h, 36px); justify-content: flex-start; gap: 9px; padding-left: 14px; border-bottom: 0; color: var(--muted); font-size: 12.5px; letter-spacing: .01em; }
+.win #titlebar .tb-ico { width: 18px; height: 18px; border-radius: 5px; }
+/* Mica / Acrylic: shell surfaces turn translucent so the system backdrop shows through, content stays readable. */
+html:has(body.material), body.material { background: transparent; }
+body.material #root, body.material #titlebar { background: transparent; }
+body.material #sidebar { background: color-mix(in srgb, var(--bg) 30%, transparent); border-right-color: rgb(var(--fg) / .05); }
+body.material #main { background: color-mix(in srgb, var(--bg) 80%, transparent); border-top-left-radius: 10px; box-shadow: inset 1px 1px 0 rgb(var(--fg) / .05); }
+body[data-material='acrylic'] #main { background: color-mix(in srgb, var(--bg) 66%, transparent); }
+/* Long grids: the browser skips layout and paint for rows that are off screen (cheap virtualisation, no framework needed). */
+body.win .grid > * { content-visibility: auto; contain-intrinsic-size: auto 270px; }
+/* Windows "Show animations" off / reduced motion requested. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+}
+
 .player .p-nosound { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: center; max-width: 92%; padding: 10px 14px; border-radius: 16px; background: #000d; color: #fff; font-size: 13px; backdrop-filter: blur(8px); }
 .player .p-nosound.hidden { display: none; }

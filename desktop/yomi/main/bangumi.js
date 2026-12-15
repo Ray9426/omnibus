@@ -15,7 +15,7 @@
 const BGM_API = 'https://api.bgm.tv/v0'
 const season = require('./season')
 const BGM_WEB = 'https://bgm.tv'
-const APP_UA = 'Ray9426/Omnibus/0.1.6 (https://github.com/Ray9426/omnibus)'
+const APP_UA = 'Ray9426/Omnibus/0.1.7 (https://github.com/Ray9426/omnibus)'
 const MIN = 60 * 1000
 
 // Bangumi tag → AniList genre。与渲染层 zh-data.js 的 BGM_GENRE 同源（由 gen_zh_data.py 生成）。

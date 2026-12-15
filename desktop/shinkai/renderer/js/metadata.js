@@ -17,6 +17,35 @@ export const PROVIDERS = {
 export const MODE_NAMES = { anime: 'Anime', manga: 'Manga', novel: 'Novel' }
 
 export const supports = (provider, mode) => provider === 'anilist' || provider === 'mal' || (provider === 'mangabaka' && mode !== 'anime') || provider === 'bangumi'
+
+// ---- 每家 provider 的搜索筛选能力（全部实测得出，不是照文档抄的）------------------------
+//
+// 判定方法：同一组请求只改一个参数，比对返回的结果集 —— 完全一样就是被服务端忽略。
+// （只看「请求没报错」会误判：MAL 与 Bangumi 都是不报错但静默忽略。）
+//
+// AniList  : 全都支持。genre 是英文原值（'Action'），format 是 MediaFormat 枚举。
+// MAL      : **一个筛选器都不支持。** genre / status / type / media_type 全部被静默忽略
+//            （实测四种 status 取值、四种 media_type 取值的结果集与 baseline 完全一致；
+//            genre id 映射端点 404）。只有 limit + offset 分页是真的。
+// MangaBaka: 支持 status 与 type（这两个在 q 与无 q 下都生效，结果集真的会变）。
+//            genre 只认一部分英文值（实测 'Horror' 生效，'Action'/'Comedy' 被忽略），
+//            且它的 genre 名表与 AniList 不同，不能直接复用 AniList 的 18 个。
+// Bangumi  : filter 里传 genre 会被**静默忽略**（加与不加结果集完全一样）——
+//            它的分类靠 type / meta_tags / tag，不是 genre。
+//
+// 只列「服务端真认」的筛选器。界面上其余的要么禁用、要么明说。
+export const FILTER_CAPABILITY = {
+  anilist: { genre: true, format: true, status: true, sort: true },
+  mal: { genre: false, format: false, status: false, sort: false },
+  mangabaka: { genre: false, format: true, status: true, sort: false },
+  bangumi: { genre: false, format: false, status: false, sort: false },
+}
+// MangaBaka 的 status 枚举（实测报错信息里给的完整取值：cancelled|completed|hiatus|releasing|unknown|upcoming）。
+export const MB_STATUS_MAP = { RELEASING: 'releasing', FINISHED: 'completed', NOT_YET_RELEASED: 'upcoming', HIATUS: 'hiatus' }
+// MangaBaka 的 type 枚举。
+export const MB_FORMAT_MAP = { MANGA: 'manga', ONE_SHOT: 'one_shot', NOVEL: 'novel' }
+// 当前 provider 支持哪些筛选器（catalogueOn 时搜索走源站目录，不走 metadata provider）。
+export const filterCapability = (provider) => FILTER_CAPABILITY[provider] || FILTER_CAPABILITY.anilist
 // The tracker actually in use for [mode]: the chosen one, or AniList when the chosen one has nothing for this mode (MangaBaka has no anime).
 export const activeProvider = (mode = S.mode) => (supports(S.settings.metadata, mode) ? S.settings.metadata : 'anilist')
 // The platform's own sub-category (Bangumi: anime-tv / book-manga / …). AniList has none.
