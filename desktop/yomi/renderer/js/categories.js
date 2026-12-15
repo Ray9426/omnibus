@@ -30,6 +30,11 @@ export const BANGUMI_CATEGORIES = [
   { id: 'real-show',   mode: 'anime', label: '综艺',      icon: 'playCircle' },
 ]
 
+// 切模式时 Bangumi 分类要跟着走 —— 否则模式变了、分类还停在原来那个，
+// 页面内容看着像没切（切到「轻小说」却还是 TV 动画的作品）。
+// 每个模式取该档最贴切的那个分类：动画 → TV 动画、漫画 → 漫画、轻小说 → 轻小说。
+export const DEFAULT_CATEGORY_BY_MODE = { anime: 'anime-tv', manga: 'book-manga', novel: 'book-light' }
+
 export const categoryLabel = (id) =>
   BANGUMI_CATEGORIES.find((c) => c.id === id)?.label ||
   ANILIST_CATEGORIES.find((c) => c.id === id)?.label ||

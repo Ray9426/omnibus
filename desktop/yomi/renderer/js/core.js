@@ -1,4 +1,5 @@
 import { t } from './i18n/index.js'
+import { DEFAULT_CATEGORY_BY_MODE } from './categories.js'
 import { translateError } from './i18n/errors.js'
 import { zhTitleOf } from './i18n/zh-title.js'
 // Core runtime shared by every view. No framework: plain DOM + a tiny hyperscript helper.
@@ -234,13 +235,22 @@ function adoptRouteMode(path, params, query) {
   window.dispatchEvent(new Event('ds:mode'))
 }
 const navTo = (target) => (location.hash === '#' + target ? window.dispatchEvent(new Event('ds:refresh')) : go(target))
-export async function setMode(mode) {
+// keepCategory：调用方已经自己设好了分类（模式菜单里手动选 Bangumi 分类）时传 true，
+// 别用默认分类把它盖掉。
+export async function setMode(mode, { keepCategory = false } = {}) {
   if (!MODES.includes(mode)) return
   const [path, qs] = (location.hash.slice(1) || '/').split('?')
   const q = new URLSearchParams(qs || '')
   S.mode = mode
   window.dispatchEvent(new Event('ds:mode'))
-  await saveSettings({ mode })
+  // Bangumi 源的「分类」与 app 的「模式」是两套东西：只改模式不改分类，
+  // 页面内容还是原来那个分类的（切到「轻小说」却还是 TV 动画）。
+  const patch = { mode }
+  if (!keepCategory && S.settings?.metadata === 'bangumi') {
+    const cat = DEFAULT_CATEGORY_BY_MODE[mode]
+    if (cat && S.settings.category !== cat) patch.category = cat
+  }
+  await saveSettings(patch)
   if (path.startsWith('/discover/')) return navTo('/discover/' + mode)
   if (['/search', '/lists', '/suggestions'].includes(path)) {
     q.set('mode', mode); ['genre', 'format', 'status', 'page'].forEach((k) => q.delete(k))

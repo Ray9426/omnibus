@@ -39,7 +39,7 @@ export async function home(ctx) {
   const activeCategory = () => (activeProvider() === 'bangumi' ? S.settings.category : '')
   const pickCategory = async (provider, cat) => {
     await saveSettings({ metadata: provider, category: provider === 'bangumi' ? cat.id : '', mode: cat.mode })
-    if (cat.mode !== S.mode) await setMode(cat.mode)
+    if (cat.mode !== S.mode) await setMode(cat.mode, { keepCategory: true })
     window.dispatchEvent(new Event('ds:refresh'))
   }
   const modePill = h('button', { class: 'mode-pill', title: t("Switch mode"), onclick: () => menu2(modePill, [
