@@ -5,6 +5,7 @@ const fs = require('fs')
 const path = require('path')
 const { spawn } = require('child_process')
 const { createClient, modeFilter } = require('./anilist')
+const season = require('./season')
 const metadataLib = require('./metadata')
 const { COLLECTION_STATUS } = require('./bangumi')
 const bgmAuth = require('./bangumi-auth')
@@ -133,8 +134,13 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     'meta:supports': ({ provider, mode }) => metadata.supports(provider, mode),
     'meta:list': async ({ provider = 'anilist', kind = 'TRENDING', mode = 'anime', perPage = 20, include = [], exclude = [], category }) => {
       if (provider === 'anilist') {
-        const sort = kind === 'POPULAR' ? 'POPULARITY_DESC' : kind === 'RECENT' ? 'START_DATE_DESC' : 'TRENDING_DESC'
-        const f = { ...modeFilter(mode), ...adult(), sort, perPage, genre_in: include, genre_not_in: exclude, ...(kind === 'RECENT' ? { status: 'RELEASING' } : {}) }
+        // SEASON / UPCOMING：本季热门 / 下季待播。季节档期由主进程按当前日期算（main/season.js），
+        // 口径与 anilist.co 首页的 Popular this season / Upcoming next season 一致：
+        // 本季 = 当前自然季度（AniList 的冬季档跨年），下季 = 再下一个季度。
+        const seasonal = kind === 'SEASON' || kind === 'UPCOMING'
+        const w = seasonal ? season.window(kind === 'SEASON' ? 0 : 1) : null
+        const sort = kind === 'POPULAR' || seasonal ? 'POPULARITY_DESC' : kind === 'RECENT' ? 'START_DATE_DESC' : 'TRENDING_DESC'
+        const f = { ...modeFilter(mode), ...adult(), sort, perPage, genre_in: include, genre_not_in: exclude, ...(kind === 'RECENT' ? { status: 'RELEASING' } : {}), ...(seasonal ? { season: w.season, seasonYear: w.seasonYear } : {}), ...(kind === 'UPCOMING' ? { status: 'NOT_YET_RELEASED' } : {}) }
         return live(async () => (await al.browse(f)).items, () => demo.browse({ ...modeFilter(mode), sort, perPage }).items)
       }
       const has = (m, g) => m.genres.some((x) => x.toLowerCase() === g.toLowerCase())

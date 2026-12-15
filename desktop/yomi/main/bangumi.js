@@ -13,8 +13,9 @@
 //
 // UA 必须按官方要求带「开发者 ID + 应用名 + 版本号 + 项目地址」，否则可能被拒。
 const BGM_API = 'https://api.bgm.tv/v0'
+const season = require('./season')
 const BGM_WEB = 'https://bgm.tv'
-const APP_UA = 'Ray9426/Omnibus/0.1.4 (https://github.com/Ray9426/omnibus)'
+const APP_UA = 'Ray9426/Omnibus/0.1.5 (https://github.com/Ray9426/omnibus)'
 const MIN = 60 * 1000
 
 // Bangumi tag → AniList genre。与渲染层 zh-data.js 的 BGM_GENRE 同源（由 gen_zh_data.py 生成）。
@@ -120,7 +121,12 @@ function fromBangumi(s, mode, categoryId) {
     const eps = s.eps || 0, total = s.total_episodes || 0
     if (eps && total && eps < total) status = 'RELEASING'
     else if (s.type === TYPE_BOOK) status = (eps || s.volumes) ? 'FINISHED' : 'NOT_YET_RELEASED'
-    else if (s.date) status = (Date.now() - Date.parse(s.date) < 400 * 86400_000) ? 'RELEASING' : 'FINISHED'
+    // 开播日还没到的，是「未开播」而不是「在播」——
+    // Date.now() - 未来日期 是负数，原来那个 < 400 天判断会把下季待播的作品全标成 RELEASING。
+    else if (s.date) {
+      const diff = Date.now() - Date.parse(s.date)
+      status = diff < 0 ? 'NOT_YET_RELEASED' : diff < 400 * 86400_000 ? 'RELEASING' : 'FINISHED'
+    }
   }
 
   const year = Number(String(s.date || '').slice(0, 4)) || null
@@ -284,6 +290,12 @@ function createBangumi({ fetchImpl = globalThis.fetch, cache, getToken = () => '
     if (kind === 'RECENT') {
       const since = new Date(Date.now() - 120 * 86400_000).toISOString().slice(0, 10)
       filter.air_date = [`>=${since}`]
+    }
+    // SEASON / UPCOMING：本季热门 / 下季待播。Bangumi 没有 season 字段，
+    // 用首播日期落在哪个季度窗口来等价（口径见 main/season.js）。
+    else if (kind === 'SEASON' || kind === 'UPCOMING') {
+      const w = season.window(kind === 'SEASON' ? 0 : 1)
+      filter.air_date = [`>=${w.from}`, `<=${w.to}`]
     }
     const body = { keyword: search || '', sort: 'heat', filter }
     const j = await postSearch(body, Math.min(limit, 20), offset)

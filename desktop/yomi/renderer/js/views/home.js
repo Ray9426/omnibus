@@ -14,6 +14,8 @@ export const CAROUSELS = [
   ['local', 'Local library', 'Titles found in your library folders'],
   ['recent', 'Recently released', 'Newly aired or newly started titles'],
   ['trending', 'Trending', 'Trending on your metadata source'],
+  ['season', 'Popular this season', 'Most popular titles of the current season on your metadata source'],
+  ['upcoming', 'Upcoming next season', 'Titles scheduled for the next season, not yet aired'],
   ['popular', 'Popular', 'All-time popularity on your metadata source'],
 ]
 const GENRES = ['Action', 'Adventure', 'Comedy', 'Drama', 'Ecchi', 'Fantasy', 'Mystery', 'Romance', 'Sci-Fi', 'Slice of Life', 'Supernatural']
@@ -24,7 +26,7 @@ export async function home(ctx) {
   const on = (k) => !hidden.has(k)
   const page = h('div', { class: 'home' })
   const heroBox = h('div'), contBox = h('div'), genreBox = h('div'), rows = h('div')
-  const slot = Object.fromEntries(['tracker', 'local', 'recent', 'trending', 'popular'].map((k) => [k, h('div')]))
+  const slot = Object.fromEntries(['tracker', 'local', 'recent', 'trending', 'season', 'upcoming', 'popular'].map((k) => [k, h('div')]))
   rows.append(...Object.values(slot))
   page.append(heroBox, contBox, genreBox, rows)
   const refresh = () => window.dispatchEvent(new Event('ds:refresh'))
@@ -148,6 +150,22 @@ export async function home(ctx) {
     if (r.items.length) addRow('popular', popularRow(r.items))
     watchRow('POPULAR', 'popular', popularRow)
   }).catch(() => {})
+  // 本季热门 / 下季待播：只在动画模式下有意义 ——
+  // AniList 的 season 标签只覆盖动画，漫画没有季度档期，出来会是空行。
+  if (mode === 'anime') {
+    const seasonRow = (items) => carousel(t("Popular this season"), items)
+    const upcomingRow = (items) => carousel(t("Upcoming next season"), items, { more: () => go(`/discover/${mode}`) })
+    if (on('season')) safe(slot.season, async () => {
+      const { items } = await homeRow('SEASON', mode, 20)
+      if (items.length) addRow('season', seasonRow(items))
+      watchRow('SEASON', 'season', seasonRow)
+    })
+    if (on('upcoming')) safe(slot.upcoming, async () => {
+      const { items } = await homeRow('UPCOMING', mode, 20)
+      if (items.length) addRow('upcoming', upcomingRow(items))
+      watchRow('UPCOMING', 'upcoming', upcomingRow)
+    })
+  }
 
   return page
 }

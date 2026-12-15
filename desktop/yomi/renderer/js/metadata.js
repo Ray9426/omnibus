@@ -76,15 +76,21 @@ const titleKey = (m) => m.title.romaji
 // sources; otherwise from the tracker, and when the tracker has nothing for a row (MyAnimeList has no recent manga) the sources fill in so it is never missing.
 export async function homeRow(kind, mode, limit = 20) {
   const f = filters()
-  if (catalogueOn()) return { items: await catalogueItems(kind, mode, limit).catch(() => []), from: 'sources' }
-  const provider = activeProvider(mode)
+  // 季度行（SEASON / UPCOMING）只有 AniList 与 Bangumi 有季度概念：
+  // AniList 有 season/seasonYear 标签，Bangumi 用首播日期窗口；MAL 与 MangaBaka 都没有 → 一律用 AniList。
+  const seasonal = kind === 'SEASON' || kind === 'UPCOMING'
+  if (catalogueOn() && !seasonal) return { items: await catalogueItems(kind, mode, limit).catch(() => []), from: 'sources' }
+  const provider = seasonal ? (activeProvider(mode) === 'bangumi' ? 'bangumi' : 'anilist') : activeProvider(mode)
   if (provider === 'anilist' && mode === 'anime' && kind === 'RECENT' && !f.include.length && !f.exclude.length)
     return { items: (await data('anilist:recent')).map((x) => x.media).slice(0, limit), from: provider }
   const args = { provider, kind, mode, perPage: limit, include: f.include, exclude: f.exclude, category: activeCategory() }
   let items = await data('meta:list', args).catch(() => [])
   if (!items.length && provider !== 'anilist') {
-    items = await catalogueItems(kind, mode, limit).catch(() => [])
-    if (items.length) return { items, from: 'sources' }
+    // 源站目录没有季度概念，别拿「源站热门」冒充「本季热门」—— 季度行直接回落到 AniList。
+    if (!seasonal) {
+      items = await catalogueItems(kind, mode, limit).catch(() => [])
+      if (items.length) return { items, from: 'sources' }
+    }
     items = await data('meta:list', { ...args, provider: 'anilist', category: '' }).catch(() => [])
     return { items, from: 'anilist' }
   }
