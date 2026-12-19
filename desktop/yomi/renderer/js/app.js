@@ -235,14 +235,22 @@ window.addEventListener('keydown', (e) => {
 })
 
 function switchSection(id) {
-  if (!SECTIONS[id] || id === S.section) {
-    if (!SECTIONS[id]) return
-  }
+  if (!SECTIONS[id] || id === S.section) return
+  // 切板块时保持当前页面类型：发现→发现、搜索→搜索、本地→本地、设置→设置；
+  // 详情 / 播放 / 阅读这类绑定具体作品的页面没有对应板块的同名入口，回落到目标板块书架。
+  const current = parseHash()
   S.section = id
   buildSidebar()
-  go(`#/${id}/home`)
+  let nextHash = `#/${id}/home`
+  if (current.name === 'settings') nextHash = '#/settings'
+  else if (['home', 'discover', 'search', 'local'].includes(current.name) && current.section) {
+    nextHash = `#/${id}/${current.name}`
+  }
+  go(nextHash)
+  // 设置页 / 原本没有 hash 时地址不变，侧栏和方块被重建后需要补一次高亮
+  if (location.hash === nextHash) markActive(parseHash())
   // 记住上次选的板块（失败不影响使用）
-  api('settings:set', { mode: id }).then((next) => { S.settings = next }).catch(() => {})
+  api('settings:set', { mode: id }).then((saved) => { S.settings = saved }).catch(() => {})
 }
 
 function markActive(route) {
