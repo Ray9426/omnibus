@@ -53,7 +53,7 @@ img { display: block; }
 
 #sidebar {
   min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
-  padding: 10px 12px 12px; background: var(--bg-elev); border-right: 1px solid var(--border);
+  padding: 10px 12px 12px; background: var(--side-bg, var(--bg-elev)); border-right: 1px solid var(--side-line, var(--border));
   transition: background-color .18s ease;
 }
 .side-brand { display: flex; align-items: center; gap: 10px; padding: 6px 6px 14px; }
@@ -66,29 +66,29 @@ img { display: block; }
   -webkit-mask: url('../assets/logo-mark.png') center / contain no-repeat;
   mask: url('../assets/logo-mark.png') center / contain no-repeat;
 }
-.brand-name { font-size: 16px; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; }
-.brand-sub { margin-top: 2px; font-size: 11px; color: var(--text-3); white-space: nowrap; }
-.side-label { padding: 8px 8px 6px; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--text-3); }
-.side-sep { height: 1px; margin: 8px 6px; background: var(--border); }
+.brand-name { font-size: 16px; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; color: var(--side-text, var(--text)); }
+.brand-sub { margin-top: 2px; font-size: 11px; color: var(--side-dim, var(--text-3)); white-space: nowrap; }
+.side-label { padding: 8px 8px 6px; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--side-dim, var(--text-3)); }
+.side-sep { height: 1px; margin: 8px 6px; background: var(--side-line, var(--border)); }
 .side-spacer { flex: 1; min-height: 12px; }
 
 .sections { display: flex; flex-direction: column; gap: 4px; }
 .sec-btn {
   display: flex; align-items: center; gap: 10px; width: 100%; height: 42px; padding: 0 12px;
-  border-radius: 11px; color: var(--text-2); font-size: 14px; font-weight: 600; text-align: left;
+  border-radius: 11px; color: var(--side-muted, var(--text-2)); font-size: 14px; font-weight: 600; text-align: left;
   transition: background-color .14s, color .14s;
 }
-.sec-btn:hover { background: var(--surface-2); color: var(--text); }
-.sec-btn.is-active { background: var(--accent-soft); color: var(--accent); }
+.sec-btn:hover:not(.is-active) { background: var(--side-hover, var(--surface-2)); color: var(--side-text, var(--text)); }
+.sec-btn.is-active { background: var(--side-sec-bg, var(--accent-soft)); color: var(--side-sec-fg, var(--accent)); }
 
 .side-nav { display: flex; flex-direction: column; gap: 2px; }
 .side-item {
   position: relative; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px;
-  border-radius: 9px; color: var(--text-2); font-size: 13.5px; font-weight: 500;
+  border-radius: 9px; color: var(--side-muted, var(--text-2)); font-size: 13.5px; font-weight: 500;
   transition: background-color .14s, color .14s;
 }
-.side-item:hover { background: var(--surface-2); color: var(--text); }
-.side-item.is-active { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.side-item:hover:not(.is-active) { background: var(--side-hover, var(--surface-2)); color: var(--side-text, var(--text)); }
+.side-item.is-active { background: var(--side-active-bg, var(--surface-2)); color: var(--side-text, var(--text)); font-weight: 600; }
 .side-item.is-active::before {
   content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px;
   border-radius: 3px; background: var(--accent);
@@ -189,7 +189,7 @@ img { display: block; }
 
 /* 小预览片：用 data-theme 切到对应配色的变量，看到的就是那套颜色 */
 .sw { height: 60px; display: flex; overflow: hidden; border-radius: 9px; border: 1px solid var(--border); background: var(--bg); }
-.sw-side { width: 30%; background: var(--bg-elev); border-right: 1px solid var(--border); }
+.sw-side { width: 30%; background: var(--side-bg, var(--bg-elev)); border-right: 1px solid var(--side-line, var(--border)); }
 .sw-main { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 7px; padding: 12px 10px; }
 .sw-line { width: 82%; height: 6px; border-radius: 4px; background: var(--surface-2); }
 .sw-line.short { width: 55%; }
