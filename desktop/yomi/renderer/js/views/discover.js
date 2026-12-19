@@ -1,18 +1,261 @@
-// 发现页（阶段 1 占位）：热门 / 排行 / 分类 / 标签（动画另有新番时间表）。
-import { h, SECTIONS } from '../core.js'
+// 发现页：热门 / 排行 / 分类 / 标签 / 新番时间表（仅动画）。数据来自当前元数据源（默认 Bangumi）。
+import { h, SECTIONS, api, requestRender } from '../core.js'
 import { icon } from '../icons.js'
+import { C, currentMeta, metaName, sourceBar, workCard, skeletonGrid, errorBlock, fmtCount, fmtScore, friendlyError } from '../catalog.js'
+
+const BASE_TABS = [
+  { id: 'hot', label: '热门' },
+  { id: 'rank', label: '排行' },
+  { id: 'category', label: '分类' },
+  { id: 'tag', label: '标签' },
+]
+const ANIME_EXTRA = { id: 'schedule', label: '新番时间表' }
+
+function ensure(section) {
+  const provider = currentMeta()
+  let st = C.discover[section]
+  if (!st || st.provider !== provider) {
+    st = C.discover[section] = {
+      provider, tab: 'hot', topic: '',
+      items: [], page: 0, hasMore: false, loading: false, loaded: false, error: '', total: 0, note: '',
+      facets: null, facetsLoading: false, facetsError: '',
+      days: null, today: 0, schedLoaded: false, schedLoading: false, schedError: '', schedNote: '',
+    }
+  }
+  return st
+}
+
+async function loadList(section, { append = false } = {}) {
+  const st = ensure(section)
+  if (st.loading) return
+  const page = append ? st.page + 1 : 0
+  const tab = st.tab
+  const topic = tab === 'category' || tab === 'tag' ? st.topic : ''
+  if (!append) { st.items = []; st.page = 0; st.hasMore = false; st.note = ''; st.loaded = false }
+  st.loading = true
+  st.error = ''
+  requestRender()
+  try {
+    const r = await api('catalog:discover', { provider: st.provider, mode: section, tab, topic, page })
+    // 请求回来时用户可能已经切了标签页 / 数据源：只在状态没变时写入
+    if (st.tab === tab && st.provider === currentMeta() && (tab !== 'category' && tab !== 'tag' || st.topic === topic)) {
+      st.items = append ? [...st.items, ...(r.items || [])] : (r.items || [])
+      st.page = page
+      st.hasMore = !!r.hasMore
+      st.total = r.total || st.items.length
+      st.note = r.note || ''
+      st.loaded = true
+    }
+  } catch (e) {
+    if (st.tab === tab && st.provider === currentMeta()) { st.error = friendlyError(e); st.loaded = true }
+  }
+  st.loading = false
+  requestRender()
+}
+
+async function loadFacets(section) {
+  const st = ensure(section)
+  if (st.facets || st.facetsLoading) return
+  st.facetsLoading = true
+  st.facetsError = ''
+  try {
+    const f = await api('catalog:facets', { provider: st.provider, mode: section })
+    st.facets = { categories: (f && f.categories) || [], tags: (f && f.tags) || [] }
+  } catch (e) {
+    st.facetsError = friendlyError(e)
+  }
+  st.facetsLoading = false
+  requestRender()
+}
+
+async function loadSchedule(section) {
+  const st = ensure(section)
+  if (st.schedLoading) return
+  st.schedLoading = true
+  st.schedError = ''
+  requestRender()
+  try {
+    const r = await api('catalog:schedule', { provider: st.provider, mode: 'anime' })
+    if (st.provider === currentMeta()) {
+      st.days = r.days || []
+      st.today = r.today || 0
+      st.schedNote = r.note || ''
+      st.schedLoaded = true
+    }
+  } catch (e) {
+    if (st.provider === currentMeta()) { st.schedError = friendlyError(e); st.schedLoaded = true }
+  }
+  st.schedLoading = false
+  requestRender()
+}
+
+function setTab(section, tab) {
+  const st = ensure(section)
+  if (st.tab === tab) return
+  st.tab = tab
+  st.topic = ''
+  st.items = []
+  st.page = 0
+  st.hasMore = false
+  st.loaded = false
+  st.error = ''
+  st.note = ''
+  requestRender()
+}
+
+function pickTopic(section, topic) {
+  const st = ensure(section)
+  st.topic = topic
+  st.items = []
+  st.page = 0
+  st.hasMore = false
+  st.loaded = false
+  st.error = ''
+  st.note = ''
+  requestRender()
+}
+
+function retryTab(section) {
+  const st = ensure(section)
+  if (st.tab === 'schedule') { st.schedError = ''; st.schedLoaded = false } else { st.error = ''; st.loaded = false }
+  requestRender()
+}
+
+function moreButton(section, st) {
+  if (!st.hasMore) return null
+  return h('div', { class: 'dc-more' },
+    h('button', {
+      class: 'btn btn-soft', type: 'button', 'data-act': 'more', disabled: st.loading,
+      onclick: () => loadList(section, { append: true }),
+    }, st.loading ? '加载中…' : '加载更多'))
+}
+
+function gridBlock(section, st) {
+  if (st.error) return errorBlock(st.error, () => retryTab(section))
+  if (st.loading && !st.items.length) return h('div', null, h('p', { class: 'dc-loading' }, `正在从 ${metaName(st.provider)} 加载…`), skeletonGrid(12))
+  if (!st.items.length) {
+    return h('div', { class: 'empty dc-state' }, icon('info', 22),
+      h('div', { class: 'empty-title' }, '这里暂时没有内容'),
+      h('div', { class: 'empty-sub' }, st.note || '换一个标签或稍后再试。'))
+  }
+  const ranked = st.tab === 'rank'
+  return h('div', null,
+    st.note ? h('div', { class: 'notice' }, icon('info', 16), h('span', null, st.note)) : null,
+    h('div', { class: 'poster-grid' },
+      ...st.items.map((c, i) => workCard(c, { section, rank: ranked ? (c.rank != null ? c.rank : i + 1) : null }))),
+    moreButton(section, st))
+}
+
+function topicBlock(section, st) {
+  if (st.facetsError) return errorBlock(st.facetsError, () => { st.facetsError = ''; requestRender() })
+  if (!st.facets) {
+    loadFacets(section)
+    return h('div', null, h('p', { class: 'dc-loading' }, '正在加载分类…'), h('div', { class: 'chips dc-topics' }, ...Array.from({ length: 8 }, () => h('span', { class: 'chip dc-chip-ph sk' }))))
+  }
+  const list = st.tab === 'category' ? st.facets.categories : st.facets.tags
+  if (!list.length) {
+    return h('div', { class: 'empty dc-state' }, icon('info', 22),
+      h('div', { class: 'empty-title' }, `当前数据源（${metaName(st.provider)}）不支持${st.tab === 'category' ? '分类' : '标签'}筛选`),
+      h('div', { class: 'empty-sub' }, '切到 Bangumi 或 AniList 可用；上方「数据源」可以直接换。'))
+  }
+  const chips = h('div', { class: 'chips dc-topics', role: 'group', 'aria-label': st.tab === 'category' ? '分类' : '标签' },
+    ...list.map((x) => h('button', {
+      class: 'chip' + (st.topic === x.id ? ' chip-active' : ''),
+      type: 'button', 'data-topic': x.id, 'aria-pressed': st.topic === x.id ? 'true' : 'false',
+      onclick: () => pickTopic(section, x.id),
+    }, x.label)))
+  if (!st.topic) {
+    return h('div', null, chips,
+      h('div', { class: 'empty dc-state' }, icon('discover', 22),
+        h('div', { class: 'empty-title' }, st.tab === 'category' ? '选一个分类看看' : '选一个标签看看'),
+        h('div', { class: 'empty-sub' }, `点上面的${st.tab === 'category' ? '分类' : '标签'}，下面会按热度列出${SECTIONS[section].label}作品。`)))
+  }
+  return h('div', null, chips, gridBlock(section, st))
+}
+
+function scheduleBlock(section, st) {
+  if (st.schedError) return errorBlock(st.schedError, () => retryTab(section))
+  if (st.schedLoading || !st.schedLoaded) {
+    loadSchedule(section)
+    return h('div', null,
+      h('p', { class: 'dc-loading' }, `正在从 ${metaName(st.provider)} 加载本周新番时间表…`),
+      h('div', { class: 'sched-grid' }, ...Array.from({ length: 7 }, () => h('div', { class: 'sched-col' },
+        h('div', { class: 'sched-head' }, h('span', { class: 'sk', style: { width: '54px' } })),
+        ...Array.from({ length: 3 }, () => h('div', { class: 'sched-item sched-ph' }))))))
+  }
+  if (st.schedNote) {
+    return h('div', { class: 'empty dc-state' }, icon('info', 22),
+      h('div', { class: 'empty-title' }, `当前数据源（${metaName(st.provider)}）没有新番时间表`),
+      h('div', { class: 'empty-sub' }, st.schedNote))
+  }
+  const days = st.days || []
+  if (!days.length) return h('div', { class: 'empty dc-state' }, h('div', { class: 'empty-title' }, '这周的时间表是空的'))
+
+  const itemNode = (c) => {
+    const sub = c.time
+      ? `${c.time}${c.episode ? ` · 第 ${c.episode} 话` : ''}`
+      : c.score != null ? `★ ${fmtScore(c.score)}` : (c.badge || '')
+    const cover = h('div', { class: 'sched-cover' },
+      h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(c.title || '?').slice(0, 1)),
+      c.cover ? h('img', { src: c.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null)
+    const meta = h('div', { class: 'sched-meta' },
+      h('div', { class: 'sched-title' }, c.title),
+      h('div', { class: 'sched-sub' }, sub))
+    return h('a', {
+      class: 'sched-item', href: `#/anime/work/${c.provider}/${encodeURIComponent(c.id)}`,
+      title: c.title, 'data-work': `${c.provider}-${c.id}`,
+    }, cover, meta)
+  }
+
+  const dayNode = (d) => {
+    const isToday = d.weekday === st.today
+    const head = h('div', { class: 'sched-head' },
+      h('span', { class: 'sched-day' }, d.label || `周${d.weekday}`),
+      isToday ? h('span', { class: 'sched-today' }, '今天') : null,
+      h('span', { class: 'sched-count' }, String(d.items.length)))
+    const list = h('div', { class: 'sched-list' }, ...d.items.map(itemNode))
+    return h('section', { class: 'sched-col' + (isToday ? ' is-today' : '') }, head, list)
+  }
+
+  return h('div', null,
+    h('p', { class: 'dc-note' }, '按周一到周日排；当天那一列会有高亮。点封面进详情，可以直接加入追番。'),
+    h('div', { class: 'sched-grid' }, ...days.map(dayNode)))
+}
 
 export function discoverView(section) {
   const sec = SECTIONS[section]
-  const tabs = section === 'anime'
-    ? ['热门', '排行', '分类', '标签', '新番时间表']
-    : ['热门', '排行', '分类', '标签']
-  const posters = Array.from({ length: 12 }, () => h('div', { class: 'poster-ph' }))
-  return h('div', { class: 'page' },
+  const st = ensure(section)
+  const tabs = section === 'anime' ? [...BASE_TABS, ANIME_EXTRA] : BASE_TABS
+
+  // 渲染时按当前标签页按需触发加载（最多触发一次，状态里有 loading / loaded 守卫）
+  if (st.tab === 'schedule') {
+    if (!st.schedLoaded && !st.schedLoading && !st.schedError) loadSchedule(section)
+  } else if (st.tab === 'category' || st.tab === 'tag') {
+    if (!st.facets && !st.facetsLoading && !st.facetsError) loadFacets(section)
+    else if (st.topic && !st.loaded && !st.loading && !st.error) loadList(section)
+  } else if (!st.loaded && !st.loading && !st.error) {
+    loadList(section)
+  }
+
+  let body
+  if (st.tab === 'schedule') body = scheduleBlock(section, st)
+  else if (st.tab === 'category' || st.tab === 'tag') body = topicBlock(section, st)
+  else body = gridBlock(section, st)
+
+  const ranked = st.tab === 'rank' && !st.loading && st.items.length > 0
+  return h('div', { class: 'page discover-page', 'data-view': 'discover', 'data-section': section },
     h('p', { class: 'eyebrow' }, `${sec.label} · 发现`),
-    h('h1', { class: 'page-title' }, '发现新作品'),
-    h('p', { class: 'page-sub' }, `热门、排行、分类、标签${section === 'anime' ? '和新番时间表' : ''}会在这里展开，海报卡片为主。`),
-    h('div', { class: 'chips' }, ...tabs.map((t) => h('span', { class: 'chip' }, t))),
-    h('div', { class: 'poster-grid' }, posters),
-    h('div', { class: 'notice' }, icon('info', 16), h('span', null, '发现页数据将在阶段 3 接入。')))
+    h('div', { class: 'dc-head' },
+      h('div', null,
+        h('h1', { class: 'page-title' }, '发现新作品'),
+        h('p', { class: 'page-sub' }, `热门、排行、分类、标签${section === 'anime' ? '和新番时间表' : ''}都来自 ${metaName(st.provider)}；点海报进详情。`)),
+      sourceBar()),
+    h('div', { class: 'chips dc-tabs', role: 'tablist', 'aria-label': '发现页板块' },
+      ...tabs.map((t) => h('button', {
+        class: 'chip' + (st.tab === t.id ? ' chip-active' : ''),
+        type: 'button', role: 'tab', 'data-tab': t.id, 'aria-selected': st.tab === t.id ? 'true' : 'false',
+        onclick: () => setTab(section, t.id),
+      }, t.label))),
+    body,
+    ranked ? h('p', { class: 'dc-foot' }, `排行按 ${metaName(st.provider)} 的评分排名生成，只列有排名的条目；共 ${fmtCount(st.total)} 条。`) : null)
 }

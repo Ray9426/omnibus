@@ -15,12 +15,14 @@ const sysvolume = require('./sysvolume')
 const cloudSync = require('./sync')
 const { Library, syncLibrary } = require('./library')
 const { createTrackerHub } = require('./trackers')
+const { createCatalog } = require('./catalog')
 
 function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl, openExternal, safeStorage, autoSync = true, syncFetch }) {
   const al = createClient({ getToken: () => store.settings.trackers.anilist.token, cache: store.cache, fetchImpl })
   const library = new Library({ dir: store.dir })
   const trackers = createTrackerHub({ store, fetchImpl, al })
   const metadata = metadataLib.createMetadata({ fetchImpl, cache: store.cache, getHideAdult: () => store.settings.hideAdult, getClientId: () => store.settings.trackers.mal?.clientId })
+  const catalog = createCatalog({ fetchImpl, cache: store.cache, al, metadata, getHideAdult: () => store.settings.hideAdult })
   const sources = { mangadex: mangadex.create({ fetchImpl, getHideAdult: () => store.settings.hideAdult }) }
   const ext = extensionsManager.create({ dir: store.dir, store, fetchImpl, proxyUrl })
   const cloud = cloudSync.create({ store, fetchImpl: syncFetch, openExternal, safeStorage, autoStart: autoSync })
@@ -96,6 +98,15 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       if (!conf.connected) throw new Error(`还没有连接 ${conf.name} 账号`)
       return syncLibrary({ library, provider: active, adapter: trackers.get(active) })
     },
+
+    // ---- 目录（阶段 3）：发现 / 搜索 / 详情 / 短评，Bangumi / AniList / MAL 可切 ----
+    'catalog:providers': async () => catalog.providers(),
+    'catalog:facets': async ({ provider, mode } = {}) => catalog.facets({ provider, mode }),
+    'catalog:discover': async (args = {}) => catalog.discover(args),
+    'catalog:schedule': async (args = {}) => catalog.schedule(args),
+    'catalog:search': async (args = {}) => catalog.search(args),
+    'catalog:detail': async (args = {}) => catalog.detail(args),
+    'catalog:comments': async (args = {}) => catalog.comments(args),
 
     // ---- metadata (AniList) ----------------------------------------------------------------------------------
     'anilist:browse': ({ mode = 'anime', ...o }) =>
@@ -334,6 +345,12 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       return p || null
     },
     'app:openDataDir': async () => (dialogs.openDataDir?.(), true),
+    'app:openExternal': async ({ url } = {}) => {
+      const u = String(url || '')
+      if (!/^https?:\/\//i.test(u)) throw new Error('只能打开 http/https 链接')
+      if (openExternal) await openExternal(u)
+      return true
+    },
     // ---- favourites, categories, history, stats ----------------------------------------------------------------
     'fav:list': async () => ({ categories: store.favourites.categories, items: Object.values(store.favourites.items) }),
     'fav:set': async ({ item, cats }) => (store.setFavourite(item, cats), { items: Object.values(store.favourites.items) }),

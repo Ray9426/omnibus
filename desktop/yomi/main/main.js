@@ -5,6 +5,7 @@ const fs = require('fs')
 const { Readable } = require('stream')
 const { Store } = require('./store')
 const { createApi } = require('./api')
+const { createNetFetch } = require('./net')
 const { fileResponse, zipResponse, proxyResponse, proxyUrlFor, streamResponse, streamUrlFor, mime, b64, unb64 } = require('./serve')
 
 const isWin = process.platform === 'win32'
@@ -88,6 +89,7 @@ if (gotLock) app.whenReady().then(() => {
   store = new Store(app.getPath('userData'))
   api = createApi({
     store, safeStorage, openExternal: (u) => (/^https?:\/\//.test(u) ? shell.openExternal(u) : undefined), zipUrl, proxyUrl: proxyUrlFor('deepsync://proxy/'), streamUrl: streamUrlFor('deepsync://stream/'),
+    fetchImpl: createNetFetch(),
     dialogs: {
       folder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory'] })).filePaths[0],
       file: async (kind) => {

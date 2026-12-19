@@ -74,5 +74,5 @@ export function homeView(section) {
     h('p', { class: 'page-sub' }, `今天和本周的${sec.label}更新、正在追的作品、上次看到哪一${unit}，都会出现在这一页。`),
     h('div', { class: 'ph-grid hm-stats' }, ...statCards),
     contBlock,
-    h('div', { class: 'notice' }, icon('info', 16), h('span', null, '「今日更新 / 本周更新」要等接上元数据与更新源后（阶段 3 起）才会出现在这里；现在这一页的统计与进度都来自本地库。')))
+    h('div', { class: 'notice' }, icon('info', 16), h('span', null, '「今日更新 / 本周更新」要等阶段 5 接入更新检查后才会出现在这里；这一页的统计与进度都来自本地库，发现 / 搜索 / 详情已接上元数据（阶段 3）。')))
 }

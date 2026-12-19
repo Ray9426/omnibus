@@ -71,11 +71,14 @@ export function sectionOf(mode) {
   return SECTIONS[mode] ? mode : 'anime'
 }
 
-// '#/anime/home' / '#/settings' → { name, section }
+// '#/anime/home' / '#/settings' / '#/anime/work/bangumi/400602' → { name, section, provider?, id? }
 export function parseHash() {
   const parts = (location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean)
   if (parts[0] === 'settings') return { name: 'settings', section: null }
   if (SECTIONS[parts[0]]) {
+    if (parts[1] === 'work' && parts[2] && parts[3] != null) {
+      return { name: 'work', section: parts[0], provider: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) }
+    }
     return { name: PAGE_IDS.includes(parts[1]) ? parts[1] : 'home', section: parts[0] }
   }
   return { name: 'home', section: S.section }

@@ -14,7 +14,7 @@ const CARD = `id idMal type format status season seasonYear episodes chapters vo
   nextAiringEpisode { episode airingAt timeUntilAiring } startDate { year }`
 
 const ARG_TYPES = {
-  type: 'MediaType', sort: '[MediaSort]', status: 'MediaStatus', search: 'String', genre_in: '[String]', genre_not_in: '[String]',
+  type: 'MediaType', sort: '[MediaSort]', status: 'MediaStatus', search: 'String', genre_in: '[String]', genre_not_in: '[String]', tag_in: '[String]',
   format: 'MediaFormat', format_not: 'MediaFormat', isAdult: 'Boolean', seasonYear: 'Int', season: 'MediaSeason', countryOfOrigin: 'CountryCode',
 }
 

@@ -4,9 +4,9 @@ import { icon } from '../icons.js'
 import { themesOfKind } from '../themes.js'
 import { MODES, applyTheme, normalizeTheme, resolvedMode } from '../theme.js'
 import { D, loadTrackers, friendlyError } from '../data.js'
+import { META_SOURCES, currentMeta, setMetaSource } from '../catalog.js'
 
 const SOON = [
-  ['元数据与发现页数据源', '阶段 3'],
   ['播放设置：倍速 / 字幕 / 跳片头片尾 / 线路', '阶段 4'],
   ['弹幕：源站 / 弹弹play / 本地文件', '阶段 4'],
   ['本地文件夹与自动扫描', '阶段 5'],
@@ -143,6 +143,28 @@ async function disconnect(provider) {
   }
 }
 
+// 元数据与数据源：发现页 / 搜索页 / 作品详情从哪一家取数据（默认 Bangumi）
+function metaBlock() {
+  const cur = currentMeta()
+  const cards = META_SOURCES.map((s) => h('button', {
+    class: 'tk-item meta-item' + (cur === s.id ? ' is-active' : ''),
+    type: 'button', 'data-meta': s.id, 'aria-pressed': cur === s.id ? 'true' : 'false',
+    onclick: () => setMetaSource(s.id),
+  },
+  h('div', { class: 'tk-row' },
+    h('div', { class: 'tk-info' },
+      h('div', { class: 'tk-name-line' },
+        h('span', { class: 'tk-name' }, s.name),
+        cur === s.id ? h('span', { class: 'tk-badge is-on' }, '当前数据源') : null),
+      h('div', { class: 'tk-desc' }, s.desc)),
+    cur === s.id ? h('span', { class: 'meta-check' }, icon('check', 16)) : null)))
+  return h('section', { class: 'set-block', 'data-block': 'metadata' },
+    h('h2', { class: 'set-h2' }, '元数据与数据源'),
+    h('div', { class: 'card set-card tk-card' },
+      h('div', { class: 'tk-list meta-list' }, ...cards),
+      h('div', { class: 'set-hint' }, '发现页、搜索页和作品详情从这一家取数据，点一下立刻生效；它和上面「追踪与账号」选哪家同步互不影响，可以混着用。')))
+}
+
 function trackerBlock() {
   const info = D.trackers || { active: 'local', providers: {} }
   const active = info.active || 'local'
@@ -234,6 +256,7 @@ export function settingsView() {
       h('h2', { class: 'set-h2' }, '深色主题'),
       h('div', { class: 'theme-grid' }, darkCards)),
 
+    metaBlock(),
     trackerBlock(),
 
     h('section', { class: 'card set-card' },

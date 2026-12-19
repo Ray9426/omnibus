@@ -8,6 +8,7 @@ import { discoverView } from './views/discover.js'
 import { searchView } from './views/search.js'
 import { trackView } from './views/track.js'
 import { localView } from './views/local.js'
+import { detailView } from './views/detail.js'
 import { settingsView } from './views/settings.js'
 
 const VIEWS = { home: homeView, discover: discoverView, search: searchView, track: trackView, local: localView }
@@ -85,11 +86,15 @@ function render() {
     buildSidebar()
   }
   markActive(route)
-  const view = route.name === 'settings' ? settingsView() : (VIEWS[route.name] || homeView)(route.section || S.section)
+  const view = route.name === 'settings'
+    ? settingsView()
+    : route.name === 'work'
+      ? detailView(route)
+      : (VIEWS[route.name] || homeView)(route.section || S.section)
   const host = document.getElementById('view')
   const main = document.getElementById('main')
-  // 同一页面内的重绘（改设置、改进度等）保留滚动位置；换页面才回到顶部
-  const routeKey = `${route.name}:${route.section || ''}`
+  // 同一页面内的重绘（改设置、改进度、详情加载完成等）保留滚动位置；换页面 / 换作品才回到顶部
+  const routeKey = route.name === 'work' ? `work:${route.provider}:${route.id}` : `${route.name}:${route.section || ''}`
   const keepScroll = main && routeKey === S.renderedKey ? main.scrollTop : 0
   if (host) host.replaceChildren(view)
   if (main) main.scrollTop = keepScroll

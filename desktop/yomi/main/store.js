@@ -22,7 +22,7 @@ const DEFAULTS = {
   titleLanguage: 'romaji', // romaji | english | native
   hideAdult: true,
   metaSource: 'tracker', // legacy (tracker | source); fromTracker below wins once it has been set
-  metadata: 'anilist', // anilist | mal | mangabaka: the tracker whose catalogue drives Home, search and titles opened from sources (global, every mode)
+  metadata: 'bangumi', // bangumi | anilist | mal: 发现页 / 搜索 / 详情用哪一家元数据（默认 Bangumi，中文标题与简介最全）
   fromTracker: true, // covers and info on a title opened from a source come from the tracker (true) or from the source (false)
   catalogue: false, // Home lists what the installed sources offer instead of the tracker's catalogue
   catalogueSource: { anime: '', manga: '', novel: '' }, // the source whose catalogue Home shows, per mode ('' = every installed source of that kind)
