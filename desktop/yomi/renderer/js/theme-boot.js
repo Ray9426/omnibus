@@ -1,15 +1,22 @@
-// Runs before first paint (plain script in <head>, CSP forbids inline scripts) so the window never flashes the wrong mode.
-// theme.js keeps these localStorage keys in sync with the saved settings.
-;(function () {
-  var d = document.documentElement, v = function (k, f) { try { return localStorage.getItem(k) || f } catch (e) { return f } }
-  var mode = v('ds.colorMode', 'system')
-  if (mode === 'system') mode = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
-  d.dataset.theme = v('ds.theme', 'sky')
-  d.dataset.mode = mode
-  if (v('ds.amoled', '0') === '1') d.dataset.amoled = '1'
-  d.style.colorScheme = mode
-  // splash: off when disabled in settings, already played in this window session (reloads), or the OS asks for reduced motion
-  var off = v('ds.splash', '1') === '0' || matchMedia('(prefers-reduced-motion: reduce)').matches
-  try { if (sessionStorage.getItem('ds.splashDone')) off = true } catch (e) {}
-  if (off) d.dataset.splash = 'off'
+// 首帧前先把主题写到 <html> 上，避免启动时先闪一下默认配色。
+// 必须是普通脚本（不是 module），在 <head> 里同步执行；具体色值在 css/themes.css。
+(function () {
+  var root = document.documentElement
+  var light = 'catppuccin-latte'
+  var dark = 'catppuccin-mocha'
+  var mode = 'light'
+  try {
+    var m = localStorage.getItem('om.colorMode')
+    if (m === 'light' || m === 'dark' || m === 'system') mode = m
+    var l = localStorage.getItem('om.themeLight')
+    if (l) light = l
+    var d = localStorage.getItem('om.themeDark')
+    if (d) dark = d
+  } catch (e) { /* localStorage 不可用时用默认值 */ }
+  var prefersDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  var resolved = mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode
+  root.dataset.theme = resolved === 'dark' ? dark : light
+  root.dataset.mode = resolved
+  root.dataset.colorMode = mode
+  root.style.colorScheme = resolved
 })()

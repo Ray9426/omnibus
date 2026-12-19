@@ -59,7 +59,8 @@ test('matcher: the same name is not enough, kind must agree', () => {
   assert.equal(bestMatch(profileOf({ names: ['Frieren: Beyond Journey’s End'] }), [syn]).id, 3, 'synonyms count as names')
 })
 
-test('mode fan: the thumb picks the mode it is closest to, and nothing near the button', async () => {
+// 重制版：上游 renderer 的扇形板块切换（fan-math.js）不再沿用，改为侧栏三板块；本用例暂跳过，阶段 1 记录有说明。
+test('mode fan: the thumb picks the mode it is closest to, and nothing near the button', { skip: 'renderer 重制：不再使用扇形切换' }, async () => {
   const { pickMode, ANGLE } = await import('../renderer/js/fan-math.js')
   const R = 224, at = (deg, r = R) => [r * Math.cos((deg * Math.PI) / 180), r * Math.sin((deg * Math.PI) / 180)]
   assert.equal(pickMode(...at(ANGLE.anime), R), 'anime'); assert.equal(pickMode(...at(ANGLE.manga), R), 'manga'); assert.equal(pickMode(...at(ANGLE.novel), R), 'novel')

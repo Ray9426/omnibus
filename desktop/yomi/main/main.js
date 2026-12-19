@@ -11,13 +11,8 @@ const isWin = process.platform === 'win32'
 const winLayer = isWin ? require('./win/integration') : null
 let winx = null // Windows integration (tray, jump list, Mica, toasts...), created once the app is ready
 
-// The app is called Yomi (DeepSync is the project). Electron derives the settings folder from the app name, so keep using an existing
-// DeepSync folder; otherwise settings, library links and logins from earlier builds would silently disappear.
-app.setName('Yomi')
-{
-  const legacy = path.join(app.getPath('appData'), 'DeepSync')
-  if (fs.existsSync(legacy) && !fs.existsSync(path.join(app.getPath('appData'), 'Yomi'))) app.setPath('userData', legacy)
-}
+// 重制版：应用名 Omnibus-W，数据目录独立（%APPDATA%\Omnibus-W），不迁移旧 Yomi / DeepSync 的数据，全部从头开始。
+app.setName('Omnibus-W')
 if (isWin) {
   // HEVC (x265) is common in anime releases; let Chromium use the GPU's decoder where the hardware has one.
   app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport')
@@ -68,7 +63,7 @@ function createWindow() {
   const icon = path.join(__dirname, '..', 'renderer', 'assets', 'icon.png') // build/ is not packaged; renderer/ is
   const base = {
     width: 1360, height: 860, minWidth: 900, minHeight: 600,
-    backgroundColor: '#101418', title: 'Yomi', icon,
+    backgroundColor: '#eff1f5', title: 'Omnibus-W', icon,
     frame: !custom, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
   }

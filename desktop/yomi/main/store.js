@@ -13,8 +13,8 @@ const SYNCED_SETTINGS = {
 }
 
 const DEFAULTS = {
-  theme: 'sky', // one of the Android app's colour schemes (renderer/css/theme.css)
-  colorMode: 'system', // dark | light | system (Windows apps follow the OS)
+  theme: { light: 'catppuccin-latte', dark: 'catppuccin-mocha' }, // 浅色/深色各自选用的主题（renderer/css/themes.css 的 data-theme id）
+  colorMode: 'light', // light | dark | system（重制版默认浅色，可跟随系统）
   amoled: false, // pure-black background in dark mode
   startupAnimation: true, // Yomi splash screen
   bannerStyle: 'spotlight', // spotlight | card | panels  (Yugen "Home layout")

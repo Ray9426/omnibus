@@ -1,0 +1,258 @@
+/* Omnibus 主题配色：10 套（浅色 4 + 深色 6），全部取自网上被广泛使用、公认舒服的开源配色。
+ * 用法：给任意元素加 data-theme="<id>" 即可套用该套 token（:root 缺省 = Catppuccin Latte）。
+ * 新增主题时在 js/themes.js 里登记（名称 / 描述 / 类别），颜色写在这里。 */
+
+:root,
+[data-theme="catppuccin-latte"] {
+  color-scheme: light;
+  --bg: #eff1f5;
+  --bg-elev: #e6e9ef;
+  --surface: #f9f9fc;
+  --surface-2: #e6e9ef;
+  --surface-3: #dce0e8;
+  --border: #d6dae5;
+  --border-strong: #bcc0cc;
+  --text: #4c4f69;
+  --text-2: #5c5f77;
+  --text-3: #7c7f93;
+  --accent: #1e66f5;
+  --accent-hover: #1a57d0;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(30, 102, 245, .12);
+  --success: #40a02b;
+  --warning: #c97a0e;
+  --danger: #d20f39;
+  --shadow-1: 0 1px 2px rgba(35, 40, 60, .06), 0 4px 14px rgba(35, 40, 60, .06);
+  --shadow-2: 0 8px 28px rgba(35, 40, 60, .14);
+  --scroll-thumb: #c3c7d3;
+  --scroll-thumb-hover: #aeb3c2;
+}
+
+/* ---- 浅色 ---- */
+
+[data-theme="solarized-light"] {
+  color-scheme: light;
+  --bg: #fdf6e3;
+  --bg-elev: #f4edd9;
+  --surface: #fffcf0;
+  --surface-2: #eee8d5;
+  --surface-3: #e4dec8;
+  --border: #e3dcc6;
+  --border-strong: #cbc4ac;
+  --text: #586e75;
+  --text-2: #657b83;
+  --text-3: #8a9797;
+  --accent: #268bd2;
+  --accent-hover: #1e76b3;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(38, 139, 210, .13);
+  --success: #859900;
+  --warning: #b58900;
+  --danger: #dc322f;
+  --shadow-1: 0 1px 2px rgba(101, 123, 131, .07), 0 4px 14px rgba(101, 123, 131, .07);
+  --shadow-2: 0 8px 28px rgba(101, 123, 131, .16);
+  --scroll-thumb: #d9d2bb;
+  --scroll-thumb-hover: #c6bea4;
+}
+
+[data-theme="github-light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-elev: #f6f8fa;
+  --surface: #ffffff;
+  --surface-2: #f3f4f6;
+  --surface-3: #eaeef2;
+  --border: #d0d7de;
+  --border-strong: #afb8c1;
+  --text: #1f2328;
+  --text-2: #57606a;
+  --text-3: #6e7781;
+  --accent: #0969da;
+  --accent-hover: #0550ae;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(9, 105, 218, .10);
+  --success: #1a7f37;
+  --warning: #9a6700;
+  --danger: #cf222e;
+  --shadow-1: 0 1px 2px rgba(31, 35, 40, .05), 0 4px 14px rgba(31, 35, 40, .06);
+  --shadow-2: 0 8px 28px rgba(31, 35, 40, .14);
+  --scroll-thumb: #d0d7de;
+  --scroll-thumb-hover: #b6c0ca;
+}
+
+[data-theme="gruvbox-light"] {
+  color-scheme: light;
+  --bg: #fbf1c7;
+  --bg-elev: #f2e8be;
+  --surface: #fff9dd;
+  --surface-2: #ebdbb2;
+  --surface-3: #d5c4a1;
+  --border: #e4d9b0;
+  --border-strong: #bdae93;
+  --text: #3c3836;
+  --text-2: #504945;
+  --text-3: #7c6f64;
+  --accent: #076678;
+  --accent-hover: #05525f;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(7, 102, 120, .13);
+  --success: #79740e;
+  --warning: #b57614;
+  --danger: #9d0006;
+  --shadow-1: 0 1px 2px rgba(60, 56, 54, .08), 0 4px 14px rgba(60, 56, 54, .08);
+  --shadow-2: 0 8px 28px rgba(60, 56, 54, .18);
+  --scroll-thumb: #d9cd9f;
+  --scroll-thumb-hover: #c4b88b;
+}
+
+/* ---- 深色 ---- */
+
+[data-theme="catppuccin-mocha"] {
+  color-scheme: dark;
+  --bg: #1e1e2e;
+  --bg-elev: #181825;
+  --surface: #262637;
+  --surface-2: #313244;
+  --surface-3: #45475a;
+  --border: #313244;
+  --border-strong: #45475a;
+  --text: #cdd6f4;
+  --text-2: #a6adc8;
+  --text-3: #7f849c;
+  --accent: #cba6f7;
+  --accent-hover: #dcc0f9;
+  --on-accent: #11111b;
+  --accent-soft: rgba(203, 166, 247, .16);
+  --success: #a6e3a1;
+  --warning: #f9e2af;
+  --danger: #f38ba8;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .28), 0 4px 16px rgba(0, 0, 0, .22);
+  --shadow-2: 0 10px 30px rgba(0, 0, 0, .42);
+  --scroll-thumb: #45475a;
+  --scroll-thumb-hover: #585b70;
+}
+
+[data-theme="tokyo-night"] {
+  color-scheme: dark;
+  --bg: #1a1b26;
+  --bg-elev: #16161e;
+  --surface: #1f2335;
+  --surface-2: #292e42;
+  --surface-3: #3b4261;
+  --border: #2a2f45;
+  --border-strong: #3b4261;
+  --text: #c0caf5;
+  --text-2: #a9b1d6;
+  --text-3: #6b74a3;
+  --accent: #7aa2f7;
+  --accent-hover: #94b5ff;
+  --on-accent: #16161e;
+  --accent-soft: rgba(122, 162, 247, .16);
+  --success: #9ece6a;
+  --warning: #e0af68;
+  --danger: #f7768e;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .32), 0 4px 16px rgba(0, 0, 0, .26);
+  --shadow-2: 0 10px 30px rgba(0, 0, 0, .46);
+  --scroll-thumb: #3b4261;
+  --scroll-thumb-hover: #4c557a;
+}
+
+[data-theme="nord"] {
+  color-scheme: dark;
+  --bg: #2e3440;
+  --bg-elev: #292e39;
+  --surface: #363d4d;
+  --surface-2: #3b4252;
+  --surface-3: #434c5e;
+  --border: #3b4252;
+  --border-strong: #4c566a;
+  --text: #eceff4;
+  --text-2: #d8dee9;
+  --text-3: #8792a8;
+  --accent: #88c0d0;
+  --accent-hover: #9fd1de;
+  --on-accent: #2e3440;
+  --accent-soft: rgba(136, 192, 208, .16);
+  --success: #a3be8c;
+  --warning: #ebcb8b;
+  --danger: #bf616a;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .28), 0 4px 16px rgba(0, 0, 0, .22);
+  --shadow-2: 0 10px 30px rgba(0, 0, 0, .42);
+  --scroll-thumb: #434c5e;
+  --scroll-thumb-hover: #4c566a;
+}
+
+[data-theme="dracula"] {
+  color-scheme: dark;
+  --bg: #282a36;
+  --bg-elev: #21222c;
+  --surface: #2d2f3c;
+  --surface-2: #3a3d4e;
+  --surface-3: #44475a;
+  --border: #3d4153;
+  --border-strong: #545870;
+  --text: #f8f8f2;
+  --text-2: #c2c5d6;
+  --text-3: #8289ab;
+  --accent: #bd93f9;
+  --accent-hover: #d0aefb;
+  --on-accent: #21222c;
+  --accent-soft: rgba(189, 147, 249, .18);
+  --success: #50fa7b;
+  --warning: #f1fa8c;
+  --danger: #ff5555;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .32), 0 4px 16px rgba(0, 0, 0, .26);
+  --shadow-2: 0 10px 30px rgba(0, 0, 0, .46);
+  --scroll-thumb: #44475a;
+  --scroll-thumb-hover: #565a75;
+}
+
+[data-theme="one-dark"] {
+  color-scheme: dark;
+  --bg: #282c34;
+  --bg-elev: #21252b;
+  --surface: #2c313a;
+  --surface-2: #333842;
+  --surface-3: #3e4451;
+  --border: #353b45;
+  --border-strong: #4b5263;
+  --text: #abb2bf;
+  --text-2: #9da5b4;
+  --text-3: #727c8e;
+  --accent: #61afef;
+  --accent-hover: #7dbff5;
+  --on-accent: #16191e;
+  --accent-soft: rgba(97, 175, 239, .16);
+  --success: #98c379;
+  --warning: #e5c07b;
+  --danger: #e06c75;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .24);
+  --shadow-2: 0 10px 30px rgba(0, 0, 0, .44);
+  --scroll-thumb: #3e4451;
+  --scroll-thumb-hover: #4b5263;
+}
+
+[data-theme="gruvbox-dark"] {
+  color-scheme: dark;
+  --bg: #282828;
+  --bg-elev: #1d2021;
+  --surface: #302e2c;
+  --surface-2: #3c3836;
+  --surface-3: #504945;
+  --border: #3c3836;
+  --border-strong: #504945;
+  --text: #ebdbb2;
+  --text-2: #d5c4a1;
+  --text-3: #a89984;
+  --accent: #fabd2f;
+  --accent-hover: #ffd05c;
+  --on-accent: #282828;
+  --accent-soft: rgba(250, 189, 47, .15);
+  --success: #b8bb26;
+  --warning: #fabd2f;
+  --danger: #fb4934;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .32), 0 4px 16px rgba(0, 0, 0, .26);
+  --shadow-2: 0 10px 30px rgba(0, 0, 0, .46);
+  --scroll-thumb: #504945;
+  --scroll-thumb-hover: #665c54;
+}

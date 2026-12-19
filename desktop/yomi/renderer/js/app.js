@@ -1,130 +1,132 @@
-import { mountFab } from './fab.js'
-import { h, S, api, data, route, render, go, redirect, icon, closeOverlays, toast } from './core.js'
-import { openMangaReader, openNovelReader } from './overlays.js'
-import { buildSidebar } from './components.js'
+// 入口：读设置 → 套主题 → 画侧栏 → 按 hash 路由渲染页面；处理板块切换与主进程发来的事件。
+import { h, S, SECTIONS, SECTION_ORDER, PAGES, api, toast, parseHash, sectionOf, mount, go } from './core.js'
 import { applyTheme } from './theme.js'
-import { dismissSplash, setStartupAnimation } from './splash.js'
-import { home } from './views/home.js'
-import { discover, search } from './views/browse.js'
-import { lists, schedule, updates } from './views/lists.js'
-import { favourites } from './views/favourites.js'
-import { history } from './views/history.js'
-import { stats } from './views/stats.js'
-import { suggestions } from './views/suggestions.js'
-import { details, episodesPage, chaptersRoute } from './views/details.js'
-import { library } from './views/library.js'
-import { settings } from './views/settings.js'
-import { extensions } from './views/extensions.js'
-import { source } from './views/source.js'
-import { showOnboarding } from './onboarding.js'
+import { icon } from './icons.js'
+import { homeView } from './views/home.js'
+import { discoverView } from './views/discover.js'
+import { searchView } from './views/search.js'
+import { trackView } from './views/track.js'
+import { localView } from './views/local.js'
+import { settingsView } from './views/settings.js'
 
-route('/', home)
-route('/schedule', schedule)
-route('/updates', updates)
-route('/lists', lists)
-route('/manga', () => redirect('/discover/manga'))
-route('/discover/:mode', discover)
-route('/search', search)
-route('/library', library)
-route('/media/:type/:id', details)
-route('/media/:type/:id/episodes', episodesPage)
-route('/media/:type/:id/chapters', chaptersRoute)
-route('/favourites', favourites)
-route('/history', history)
-route('/stats', stats)
-route('/suggestions', suggestions)
-route('/settings', settings)
-route('/settings/:tab', settings)
-route('/extensions', extensions)
-route('/source/:id', source)
+const VIEWS = { home: homeView, discover: discoverView, search: searchView, track: trackView, local: localView }
+const DS = window.deepsync
+const WIN = !!(DS && DS.platform === 'win32')
 
-const WIN = window.deepsync.platform === 'win32'
+// 侧栏：品牌 → 三个板块 → 当前板块的五个页面 → 设置
+function buildSidebar() {
+  const side = document.getElementById('sidebar')
+  if (!side) return
+  const sec = SECTIONS[S.section]
 
-// Windows: the caption buttons are the OS's own (titleBarOverlay, so the maximise button shows Snap Layouts). The page only draws the drag area,
-// and the main process tells it which window material (Mica / Acrylic / solid) and accent colour are active.
-function applyWinInfo(i) {
-  if (!i) return
-  const b = document.body
-  b.classList.add('win')
-  b.classList.toggle('material', i.material !== 'none')
-  b.dataset.material = i.material
-  document.documentElement.style.setProperty('--tb-h', i.titlebarHeight + 'px')
-  if (i.accent) { b.style.setProperty('--accent', i.accent.rgb); b.style.setProperty('--on-accent', i.accent.on) }
-  else { b.style.removeProperty('--accent'); b.style.removeProperty('--on-accent') }
+  const brand = h('div', { class: 'side-brand' },
+    h('div', { class: 'brand-mark', 'aria-hidden': 'true' }, h('span', { class: 'brand-glyph' })),
+    h('div', null,
+      h('div', { class: 'brand-name' }, 'Omnibus'),
+      h('div', { class: 'brand-sub' }, '追番 · 追漫 · 追轻小说')))
+
+  const secBtns = SECTION_ORDER.map((id) => h('button', {
+    class: 'sec-btn' + (id === S.section ? ' is-active' : ''),
+    type: 'button',
+    'data-section': id,
+    onclick: () => switchSection(id),
+  }, icon(id, 18), h('span', null, SECTIONS[id].label)))
+
+  const navItems = PAGES.map((p) => h('a', {
+    class: 'side-item',
+    'data-page': p.id,
+    href: `#/${S.section}/${p.id}`,
+  }, icon(p.icon, 18), h('span', null, p.label || sec.trackLabel)))
+
+  const settingsLink = h('a', { class: 'side-item side-settings', 'data-page': 'settings', href: '#/settings' },
+    icon('settings', 18), h('span', null, '设置'))
+
+  mount(side,
+    brand,
+    h('div', { class: 'side-label' }, '板块'),
+    h('div', { class: 'sections' }, secBtns),
+    h('div', { class: 'side-sep' }),
+    h('div', { class: 'side-label' }, '导航'),
+    h('nav', { class: 'side-nav', 'aria-label': '板块页面' }, navItems),
+    h('div', { class: 'side-spacer' }),
+    h('div', { class: 'side-sep' }),
+    settingsLink)
 }
 
-function titlebar() {
-  const bar = document.getElementById('titlebar')
-  if (WIN) {
-    bar.classList.remove('hidden')
-    bar.replaceChildren(h('img', { class: 'tb-ico', src: 'assets/icon.png', alt: '' }), h('span', null, 'Yomi'))
-    return
+function switchSection(id) {
+  if (!SECTIONS[id] || id === S.section) {
+    if (!SECTIONS[id]) return
   }
-  bar.classList.toggle('hidden', !S.settings.customTitlebar)
-  if (!S.settings.customTitlebar) return
-  const w = window.deepsync.win
-  bar.replaceChildren('Yomi', h('div', { class: 'wc' },
-    h('button', { class: 'min', 'aria-label': 'Minimise', onclick: () => w.action('min') }), h('button', { class: 'max', 'aria-label': 'Maximise', onclick: () => w.action('max') }), h('button', { class: 'cls', 'aria-label': 'Close', onclick: () => w.action('close') })))
+  S.section = id
+  buildSidebar()
+  go(`#/${id}/home`)
+  // 记住上次选的板块（失败不影响使用）
+  api('settings:set', { mode: id }).then((next) => { S.settings = next }).catch(() => {})
 }
 
-// Badge on the Schedule icon = episodes from your "Watching" list that aired in the last 24 h.
-async function badge() {
-  const el = document.getElementById('sched-badge')
-  if (!el) return
-  try {
-    const [recent, list] = await Promise.all([data('anilist:recent'), data('anilist:list', { mode: 'anime' })])
-    const mine = new Set((list || []).filter((e) => e.status === 'CURRENT').map((e) => e.mediaId))
-    const n = recent.filter((r) => mine.has(r.media.id) && Date.now() / 1000 - r.airingAt < 86400).length
-    el.textContent = n
-    el.style.display = n ? '' : 'none'
-  } catch { el.style.display = 'none' }
+function markActive(route) {
+  const section = route.section || S.section
+  document.querySelectorAll('.sec-btn').forEach((b) => {
+    b.classList.toggle('is-active', b.dataset.section === section)
+  })
+  document.querySelectorAll('.side-nav .side-item').forEach((a) => {
+    a.classList.toggle('is-active', route.name !== 'settings' && a.dataset.page === route.name)
+  })
+  const st = document.querySelector('.side-settings')
+  if (st) st.classList.toggle('is-active', route.name === 'settings')
 }
 
-let pill
-function offlinePill() {
-  pill?.remove()
-  if (!S.offline) return
-  pill = h('div', { class: 'offline-pill' }, icon('wifi', 16), S.settings.demo ? 'Demo mode: sample data' : 'Offline: showing sample data')
-  document.body.append(pill)
+function render() {
+  const route = parseHash()
+  S.route = route
+  if (route.section && route.section !== S.section) {
+    S.section = route.section
+    buildSidebar()
+  }
+  markActive(route)
+  const view = route.name === 'settings' ? settingsView() : (VIEWS[route.name] || homeView)(route.section || S.section)
+  const host = document.getElementById('view')
+  if (host) host.replaceChildren(view)
+  const main = document.getElementById('main')
+  if (main) main.scrollTop = 0
 }
 
 async function boot() {
-  if (WIN) applyWinInfo(await window.deepsync.win.info().catch(() => null))
-  S.settings = await api('settings:get')
-  S.mode = S.settings.mode
-  applyTheme(S.settings)
-  setStartupAnimation(S.settings.startupAnimation)
-  S.user = await api('anilist:viewer').catch(() => null)
-  titlebar()
+  if (WIN && DS.win) {
+    try {
+      const info = await DS.win.info()
+      if (info && info.titlebarHeight) document.documentElement.style.setProperty('--tb-h', `${info.titlebarHeight}px`)
+    } catch { /* 取不到就用 CSS 默认值 */ }
+  }
+
+  try {
+    S.settings = await api('settings:get')
+  } catch {
+    S.settings = null
+  }
+  S.section = sectionOf(S.settings && S.settings.mode)
+  applyTheme(S.settings || {})
+
   buildSidebar()
-  mountFab()
-  S.offline = S.settings.demo
-  offlinePill()
-  badge()
+  window.addEventListener('hashchange', render)
+  window.addEventListener('om:rerender', render)
+  // 主题变化（含跟随系统时系统深浅色切换）后重画当前页，让设置页的"当前生效"提示保持准确
+  window.addEventListener('om:theme', render)
+
+  if (WIN && DS.win) {
+    if (DS.win.onNavigate) DS.win.onNavigate((p) => {
+      if (typeof p !== 'string' || !p) return
+      go(p.startsWith('#') ? p : `#${p.startsWith('/') ? p : `/${p}`}`)
+    })
+    if (DS.win.onToast) DS.win.onToast((m) => { if (typeof m === 'string' && m) toast(m) })
+    if (DS.win.onUpdate) DS.win.onUpdate((ev) => {
+      if (ev && ev.type === 'downloaded') toast(`新版本 ${ev.version || ''} 已下载，下次启动会自动安装`)
+    })
+    if (DS.win.ready) { try { DS.win.ready() } catch { /* 忽略 */ } }
+  }
+
+  if (!location.hash) location.hash = `#/${S.section}/home`
+  render()
 }
 
-window.addEventListener('hashchange', () => { closeOverlays(); render() })
-window.addEventListener('ds:refresh', () => render())
-window.addEventListener('ds:offline', offlinePill)
-window.addEventListener('ds:boot', async () => { await boot(); render() })
-window.addEventListener('ds:user', () => badge())
-
-// Things the main process hands over on Windows: tray / jump-list routes, aniyomi:// links, and .cbz / .epub files opened from Explorer.
-function winHandlers() {
-  const w = window.deepsync.win
-  w.onInfo(applyWinInfo)
-  w.onNavigate((p) => go(p))
-  w.onToast((m) => toast(m))
-  w.onUpdate((e) => e.type === 'downloaded' && toast(`Yomi ${e.version} downloaded. It installs when you close the app.`))
-  w.onOpenFile(({ path, kind }) => {
-    const title = path.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')
-    if (kind === 'epub') return openNovelReader({ path, title })
-    openMangaReader({ title, chapters: [{ number: 1, label: title, sub: '', load: () => api('library:pages', { file: { path } }) }] })
-  })
-  w.ready()
-}
-
-boot().then(() => {
-  location.hash ? render() : go('/')
-  if (WIN) winHandlers()
-}).finally(() => { dismissSplash(); if (!S.settings.onboarded && !S.settings.demo) setTimeout(showOnboarding, 400) })
+boot()

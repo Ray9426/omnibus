@@ -1,0 +1,29 @@
+// 内联 SVG 图标（24 网格、描边风格，颜色跟随 currentColor）。需要新图标就往 PATHS 里加一条。
+const PATHS = {
+  // 板块
+  anime: '<rect x="3" y="4.5" width="18" height="12.5" rx="2.5"/><path d="M8.5 20.5h7"/><path d="M12 17v3.5"/><path d="M10.4 8.3v4.9l4.3-2.45z"/>',
+  manga: '<path d="M12 6.6C10.2 5.3 7.8 4.6 4.5 4.6v12.8c3.3 0 5.7.7 7.5 2 1.8-1.3 4.2-2 7.5-2V4.6c-3.3 0-5.7.7-7.5 2z"/><path d="M12 6.6v12.8"/>',
+  novel: '<path d="M6 3.5h12a1 1 0 0 1 1 1v16l-7-3.6-7 3.6v-16a1 1 0 0 1 1-1z"/><path d="M9 7.5h5"/><path d="M9 11h3.5"/>',
+  // 导航
+  home: '<path d="M3.5 10.8 12 3.8l8.5 7"/><path d="M5.8 9.6V20h12.4V9.6"/><path d="M10 20v-5.2h4V20"/>',
+  discover: '<circle cx="12" cy="12" r="8.5"/><path d="m15.4 8.6-1.9 4.9-4.9 1.9 1.9-4.9z"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>',
+  track: '<path d="M6.5 4h11v16.5L12 16.6l-5.5 3.9z"/>',
+  local: '<path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4.2l2 2.2H19a1.5 1.5 0 0 1 1.5 1.5v9.3A1.5 1.5 0 0 1 19 19.5H5a1.5 1.5 0 0 1-1.5-1.5z"/>',
+  settings: '<path d="M4 7h9"/><path d="M17 7h3"/><circle cx="15" cy="7" r="2"/><path d="M4 17h3"/><path d="M11 17h9"/><circle cx="9" cy="17" r="2"/>',
+  // 模式 / 状态
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.2"/><path d="M12 19v2.2"/><path d="M2.8 12H5"/><path d="M19 12h2.2"/><path d="m5.6 5.6 1.5 1.5"/><path d="m16.9 16.9 1.5 1.5"/><path d="m18.4 5.6-1.5 1.5"/><path d="m7.1 16.9-1.5 1.5"/>',
+  moon: '<path d="M20 14.6A8.6 8.6 0 0 1 9.4 4 8.5 8.5 0 1 0 20 14.6z"/>',
+  monitor: '<rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M8.5 20.5h7"/><path d="M12 17v3.5"/>',
+  play: '<path d="M8 5.3v13.4L19 12z"/>',
+  check: '<path d="m5 12.6 4.5 4.4L19 7.4"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.8h.01"/>',
+}
+
+export function icon(name, size = 18) {
+  const span = document.createElement('span')
+  span.className = 'ico'
+  span.setAttribute('aria-hidden', 'true')
+  span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24">${PATHS[name] || ''}</svg>`
+  return span
+}
