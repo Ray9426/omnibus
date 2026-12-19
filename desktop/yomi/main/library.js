@@ -21,6 +21,21 @@ const normalizeStatus = (s) => (STATUSES.includes(s) ? s : 'planned')
 const cleanInt = (v) => Math.max(0, Math.floor(Number(v) || 0))
 const cleanScore = (v) => Math.max(0, Math.min(10, Math.round((Number(v) || 0) * 10) / 10))
 
+// 断点续（不参与追踪站同步）：动画 { ep, pos, dur }｜漫画 { ch, page, total }｜小说 { ch, pct }
+function cleanResume(v) {
+  if (!v || typeof v !== 'object') return null
+  const out = {}
+  if (v.ep != null) out.ep = cleanInt(v.ep)
+  if (v.ch != null) out.ch = cleanInt(v.ch)
+  if (v.pos != null) out.pos = Math.max(0, Math.round((Number(v.pos) || 0) * 10) / 10)
+  if (v.dur != null) out.dur = Math.max(0, Math.round((Number(v.dur) || 0) * 10) / 10)
+  if (v.page != null) out.page = cleanInt(v.page)
+  if (v.total != null) out.total = cleanInt(v.total)
+  if (v.pct != null) out.pct = Math.max(0, Math.min(1, Math.round((Number(v.pct) || 0) * 1000) / 1000))
+  out.at = Date.now()
+  return Object.keys(out).length > 1 ? out : null
+}
+
 class Library {
   constructor({ dir }) {
     this.dir = dir
@@ -76,6 +91,7 @@ class Library {
         title: '', titleNative: '', cover: '', total: 0,
         status: 'planned', progress: 0, score: 0,
         addedAt: now, updatedAt: now, syncedAt: 0, dirty: true,
+        resume: null,
       }
       this.items[key] = item
     }
@@ -86,6 +102,7 @@ class Library {
     if (patch.status != null) item.status = normalizeStatus(patch.status)
     if (patch.progress != null) item.progress = cleanInt(patch.progress)
     if (patch.score != null) item.score = cleanScore(patch.score)
+    if (patch.resume !== undefined) item.resume = cleanResume(patch.resume)
     if (!item.title) { delete this.items[item.key]; return null }
     // 进度与状态互洽：只改进度时自动切状态
     if (patch.progress != null && patch.status == null) {
@@ -103,6 +120,15 @@ class Library {
     const cur = this.items[key]
     if (!cur) return null
     return this.save({ key, progress })
+  }
+
+  // 断点续：只记看到 / 读到哪（秒、页、百分比），不改 updatedAt，也不算待同步改动。
+  setResume(key, resume) {
+    const cur = this.items[key]
+    if (!cur) return null
+    cur.resume = cleanResume(resume)
+    this._later()
+    return { ...cur, ids: { ...cur.ids } }
   }
 
   bind(key, provider, id) {
@@ -136,6 +162,7 @@ class Library {
         title: '', titleNative: '', cover: '', total: 0,
         status: 'planned', progress: 0, score: 0,
         addedAt: now, updatedAt: now, syncedAt: 0, dirty: false,
+        resume: null,
       }
       this.items[key] = item
       created = true
@@ -221,4 +248,4 @@ async function syncLibrary({ library, provider, adapter, now = Date.now() }) {
   return report
 }
 
-module.exports = { Library, syncLibrary, makeKey, MODES, STATUSES }
+module.exports = { Library, syncLibrary, makeKey, cleanResume, MODES, STATUSES }

@@ -361,6 +361,34 @@ test('manager.autoMatch: searches installed sources, ranks, honours language and
   m.stop()
 })
 
+test('manager.rankAuto: 中文源优先，但「记住用过的源」优先于中文偏好', () => {
+  const hits = [
+    { sourceId: 'en1', lang: 'en', score: 1, item: { url: '/en' } },
+    { sourceId: 'zh1', lang: 'zh', score: 1, item: { url: '/zh' } },
+    { sourceId: 'all1', lang: 'all', score: 1, item: { url: '/all' } },
+    { sourceId: 'low', lang: 'zh', score: 0.9, item: { url: '/low' } },
+  ]
+  const auto = mgr.rankAuto(hits, undefined)
+  assert.equal(auto[0].sourceId, 'zh1', '同分时中文源胜出')
+  assert.deepEqual(auto.map((h) => h.sourceId), ['zh1', 'en1', 'all1', 'low'])
+  const remembered = mgr.rankAuto(hits, 'en1')
+  assert.equal(remembered[0].sourceId, 'en1', '手动用过的源优先于中文源')
+  assert.equal(remembered[1].sourceId, 'zh1')
+  const high = mgr.rankAuto([{ sourceId: 'a', lang: 'zh', score: 0.86 }, { sourceId: 'b', lang: 'en', score: 1 }], undefined)
+  assert.equal(high[0].sourceId, 'b', '分数差距大于加权时仍以匹配分为准')
+  assert.equal(mgr.autoWeight({ sourceId: 'x', lang: 'zh', score: 1 }, 'x'), 1.07)
+})
+
+test('manager.matchQueries: 完整标题之外补充去掉副标题的短标题兜底', () => {
+  const qs = mgr.matchQueries({ title: { english: '无职转生 ～到了异世界就拿出真本事～', romaji: '無職転生 ～異世界行ったら本気だす～' } })
+  assert.equal(qs[0], '无职转生 ～到了异世界就拿出真本事～')
+  assert.ok(qs.includes('无职转生'))
+  assert.ok(qs.includes('無職転生'))
+  assert.ok(qs.length <= 6)
+  assert.deepEqual(mgr.matchQueries({ title: { english: 'Pick Me Up' } }), ['Pick Me Up'])
+  assert.deepEqual(mgr.matchQueries({}), [])
+})
+
 // ---- streams ----------------------------------------------------------------------------------------------------------
 const { streamResponse, streamUrlFor, rewritePlaylist } = require('../main/serve')
 

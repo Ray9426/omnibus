@@ -16,6 +16,7 @@ const cloudSync = require('./sync')
 const { Library, syncLibrary } = require('./library')
 const { createTrackerHub } = require('./trackers')
 const { createCatalog } = require('./catalog')
+const { createDanmaku } = require('./danmaku')
 
 function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl, openExternal, safeStorage, autoSync = true, syncFetch }) {
   const al = createClient({ getToken: () => store.settings.trackers.anilist.token, cache: store.cache, fetchImpl })
@@ -25,6 +26,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
   const catalog = createCatalog({ fetchImpl, cache: store.cache, al, metadata, getHideAdult: () => store.settings.hideAdult })
   const sources = { mangadex: mangadex.create({ fetchImpl, getHideAdult: () => store.settings.hideAdult }) }
   const ext = extensionsManager.create({ dir: store.dir, store, fetchImpl, proxyUrl })
+  const danmaku = createDanmaku({ fetchImpl, getConfig: () => ({ appId: store.settings.danmaku?.dandanAppId, appSecret: store.settings.danmaku?.dandanAppSecret }) })
   const cloud = cloudSync.create({ store, fetchImpl: syncFetch, openExternal, safeStorage, autoStart: autoSync })
   const opened = new Set() // files the user explicitly picked; media protocol may serve them
   let lastScan = null
@@ -72,6 +74,13 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     'lib:progress': async ({ key, progress }) => {
       if (S().incognito) return null
       const saved = library.progress(key, progress)
+      if (!saved) throw new Error('本地库里没有这条记录')
+      return saved
+    },
+    // 断点续：只记看到 / 读到哪（秒 / 页 / 百分比），不算进度改动、不触发同步
+    'lib:resume': async ({ key, resume }) => {
+      if (S().incognito) return null
+      const saved = library.setResume(key, resume)
       if (!saved) throw new Error('本地库里没有这条记录')
       return saved
     },
@@ -254,6 +263,8 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     },
     'library:get': async () => (lastScan ? { ...lastScan, links: store.links } : h['library:scan']()),
     'library:link': async ({ localKey, mediaId }) => (store.setLink(localKey, mediaId), true),
+    // 只查一条关联（播放器 / 阅读器解析已保存的源用，不触发本地文件夹扫描）
+    'library:linkGet': async ({ localKey }) => store.links[localKey] || null,
     'library:match': async ({ title, mode }) => {
       if (isDemo()) {
         const m = demo.MEDIA.find((x) => x.title.romaji.toLowerCase() === title.toLowerCase())
@@ -289,7 +300,11 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     'ext:repoAdd': ({ url }) => ext.addRepo(url),
     'ext:repoRemove': ({ url }) => ext.removeRepo(url),
     'ext:available': ({ type }) => ext.available(type),
-    'ext:installed': () => ext.loadInstalled(true),
+    'ext:installed': async () => {
+      // 只装了 JS 源 / 什么都没装且本机没有 Java 时，扩展管理器会按上游约定抛 NO_RUNTIME；
+      // 对界面来说这等价于「还没有安装任何源」，不该显示成读取失败。
+      try { return await ext.loadInstalled(true) } catch (e) { if (e && e.code === 'NO_RUNTIME') return []; throw e }
+    },
     'ext:install': (a) => {
       if (!S().extensions.acceptedRisk) throw new Error('Confirm the extension warning first')
       return ext.install(a)
@@ -311,8 +326,15 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       subtitles: (video.subtitles || []).map((t) => ({ label: t.label, url: streamUrl(t.url, video.headers) })),
       // Sources that keep the sound in its own file (Mangayomi `audios`, Aniyomi `audioTracks`): the player plays it alongside the video.
       audios: (video.audios || []).map((t) => ({ label: t.label || '', url: streamUrl(t.url, video.headers), hls: /\.m3u8(\?|#|$)/i.test(t.url) })),
+      // 源站自带弹幕（若扩展给了 danmaku 或标了弹幕字幕轨）；没有就是空串
+      danmaku: video.danmaku ? streamUrl(video.danmaku, video.headers) : '',
     }),
     'ext:stop': async () => (ext.stop(), true),
+
+    // ---- 弹幕（阶段 4）：弹弹play 匹配 + 本地文件解析 ----
+    'danmaku:dandanSearch': (a) => danmaku.search(a),
+    'danmaku:dandanComments': (a) => danmaku.comments(a),
+    'danmaku:local': (a) => danmaku.local(a),
 
     // ---- system ------------------------------------------------------------------------------------------------
     'system:volume': ({ delta }) => sysvolume.change(delta),

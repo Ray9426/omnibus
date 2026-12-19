@@ -7,7 +7,7 @@ const path = require('path')
 
 const subs = () => import('../renderer/js/subs.js')
 
-test('subs: picks the track in the wanted language and prefers the full dialogue track', { skip: 'renderer 重制：subs.js 将在阶段 4 按新结构重建' }, async () => {
+test('subs: picks the track in the wanted language and prefers the full dialogue track', async () => {
   const { pickSubtitle } = await subs()
   const tracks = [
     { label: 'Arabic' }, { label: 'Spanish (Latin America)' }, { label: 'English (Signs & Songs)' }, { label: 'English' }, { label: 'English (SDH)' }, { label: 'French' },
@@ -28,7 +28,7 @@ test('subs: picks the track in the wanted language and prefers the full dialogue
   assert.equal(pickSubtitle([{ label: 'Indonesian' }], 'id'), 0)
 })
 
-test('subs: langOf recognises the label styles sources use', { skip: 'renderer 重制：subs.js 将在阶段 4 按新结构重建' }, async () => {
+test('subs: langOf recognises the label styles sources use', async () => {
   const { langOf } = await subs()
   assert.equal(langOf('English'), 'en'); assert.equal(langOf('en-US'), 'en'); assert.equal(langOf('Español (España)'), 'es')
   assert.equal(langOf('Português (Brasil)'), 'pt'); assert.equal(langOf('العربية'), 'ar'); assert.equal(langOf('Klingon'), '')
@@ -64,7 +64,7 @@ test('mpv gets the same Sub/Dub choice as the built-in player', async () => {
 
 const keysMod = () => import('../renderer/js/keys.js')
 
-test('keys: defaults match the old hard-coded player keys, saved choices win, junk is ignored', { skip: 'renderer 重制：keys.js 将在阶段 4 按新结构重建' }, async () => {
+test('keys: defaults match the old hard-coded player keys, saved choices win, junk is ignored', async () => {
   const { actionFor, bindings } = await keysMod()
   assert.equal(actionFor(' ', undefined), 'playPause'); assert.equal(actionFor('k', undefined), 'playPause')
   assert.equal(actionFor('arrowleft', undefined), 'back5'); assert.equal(actionFor('>', undefined), 'speedUp'); assert.equal(actionFor('z', undefined), null)
@@ -74,7 +74,7 @@ test('keys: defaults match the old hard-coded player keys, saved choices win, ju
   assert.deepEqual(bindings({ fit: [] }).fit, [], 'an action can be left without a key')
 })
 
-test('keys: assigning a taken key moves it, removing and resetting work', { skip: 'renderer 重制：keys.js 将在阶段 4 按新结构重建' }, async () => {
+test('keys: assigning a taken key moves it, removing and resetting work', async () => {
   const { assign, unassign, bindings, defaultKeys } = await keysMod()
   const { map, stolen } = assign(undefined, 'fit', 'k')
   assert.equal(stolen, 'playPause'); assert.deepEqual(map.fit, ['r', 'k']); assert.deepEqual(map.playPause, [' '])

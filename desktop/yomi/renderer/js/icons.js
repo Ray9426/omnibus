@@ -23,6 +23,20 @@ const PATHS = {
   minus: '<path d="M5 12h14"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.6v4.2h-4.2"/>',
   trash: '<path d="M4.5 7h15"/><path d="M9.5 7V4.8h5V7"/><path d="M6.5 7l.8 12.2h9.4L17.5 7"/><path d="M10.2 10.6v5.4"/><path d="M13.8 10.6v5.4"/>',
+  // 播放器 / 阅读器
+  pause: '<path d="M8.5 5v14"/><path d="M15.5 5v14"/>',
+  prev: '<path d="M6 5v14"/><path d="M19 5.8v12.4L9.2 12z"/>',
+  next: '<path d="M18 5v14"/><path d="M5 5.8v12.4L14.8 12z"/>',
+  fullscreen: '<path d="M4 9V4.5h4.5"/><path d="M20 9V4.5h-4.5"/><path d="M4 15v4.5h4.5"/><path d="M20 15v4.5h-4.5"/>',
+  shrink: '<path d="M8.5 4.5V9H4"/><path d="M15.5 4.5V9H20"/><path d="M8.5 19.5V15H4"/><path d="M15.5 19.5V15H20"/>',
+  x: '<path d="m6 6 12 12"/><path d="M18 6 6 18"/>',
+  left: '<path d="m14.5 6-6 6 6 6"/>',
+  right: '<path d="m9.5 6 6 6-6 6"/>',
+  volume: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18 6.5a7.8 7.8 0 0 1 0 11"/>',
+  mute: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5"/><path d="m21 9.5-5 5"/>',
+  list: '<path d="M8 6h12"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/>',
+  danmaku: '<rect x="3" y="5" width="18" height="13" rx="2.5"/><path d="M7 10h6"/><path d="M7 14h9"/><path d="M17 9.5h1"/><path d="M17 14h1"/>',
+  subtitle: '<rect x="3" y="5" width="18" height="13" rx="2.5"/><path d="M7 14h4"/><path d="M13 14h4"/><path d="M7 10.5h3"/>',
 }
 
 export function icon(name, size = 18) {

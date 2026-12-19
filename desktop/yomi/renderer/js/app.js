@@ -10,6 +10,8 @@ import { trackView } from './views/track.js'
 import { localView } from './views/local.js'
 import { detailView } from './views/detail.js'
 import { settingsView } from './views/settings.js'
+import { watchView, disposeWatch } from './views/watch.js'
+import { readView, disposeRead } from './views/read.js'
 
 const VIEWS = { home: homeView, discover: discoverView, search: searchView, track: trackView, local: localView }
 const DS = window.deepsync
@@ -86,17 +88,29 @@ function render() {
     buildSidebar()
   }
   markActive(route)
+  const routeKey = ['work', 'watch', 'read'].includes(route.name)
+    ? `${route.name}:${route.section}:${route.provider}:${route.id}`
+    : `${route.name}:${route.section || ''}`
+  // 离开播放 / 阅读页时停掉视频、HLS、计时器并保存断点
+  if (S.renderedKey && S.renderedKey !== routeKey) {
+    if (S.renderedKey.startsWith('watch:')) disposeWatch()
+    if (S.renderedKey.startsWith('read:')) disposeRead()
+  }
   const view = route.name === 'settings'
     ? settingsView()
     : route.name === 'work'
       ? detailView(route)
-      : (VIEWS[route.name] || homeView)(route.section || S.section)
+      : route.name === 'watch'
+        ? watchView(route)
+        : route.name === 'read'
+          ? readView(route)
+          : (VIEWS[route.name] || homeView)(route.section || S.section)
   const host = document.getElementById('view')
   const main = document.getElementById('main')
   // 同一页面内的重绘（改设置、改进度、详情加载完成等）保留滚动位置；换页面 / 换作品才回到顶部
-  const routeKey = route.name === 'work' ? `work:${route.provider}:${route.id}` : `${route.name}:${route.section || ''}`
   const keepScroll = main && routeKey === S.renderedKey ? main.scrollTop : 0
-  if (host) host.replaceChildren(view)
+  // 播放器 / 阅读器自己管理 DOM：同一路由重复渲染时直接保留原来的节点，避免打断 <video>
+  if (host && !(host.firstChild === view && host.childNodes.length === 1)) host.replaceChildren(view)
   if (main) main.scrollTop = keepScroll
   S.renderedKey = routeKey
 }

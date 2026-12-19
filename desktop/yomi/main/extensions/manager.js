@@ -81,6 +81,21 @@ function parseAny(bytes, repoUrl) {
   return { ...p, list: [...(p.list || []), ...js] }
 }
 
+// 重制版自动匹配排序：记住用过的源（+0.04）> 中文源（+0.03）> 匹配分高者
+function autoWeight(h, preferred) {
+  return h.score + (h.sourceId === preferred ? 0.04 : 0) + (/^zh/i.test(String(h.lang || '')) ? 0.03 : 0)
+}
+function rankAuto(hits, preferred) {
+  return hits.slice().sort((a, b) => autoWeight(b, preferred) - autoWeight(a, preferred) || b.score - a.score)
+}
+// 自动匹配用的搜索关键词：名字原样优先；再去掉副标题 / 全角波浪线后的短标题兜底
+// （有的源搜索很死板，「无职转生 ～到了异世界就拿出真本事～」搜不到，「无职转生」能搜到）
+function matchQueries(media) {
+  const shortOf = (s) => String(s).split(/[～~：:（(【\[—–|｜]/)[0].trim()
+  const raw = [media?.title?.english, media?.title?.romaji, media?.title?.userPreferred, ...(media?.synonyms || [])].filter(Boolean)
+  return [...new Set(raw.concat(raw.map(shortOf)).map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 6)
+}
+
 function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u, sidecarFactory, fixer, jsHost, jsInline = false }) {
   const root = path.join(dir, 'extensions')
   const jarDir = path.join(root, 'aniyomi')
@@ -360,6 +375,13 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
       .map((t) => (typeof t === 'string' ? { url: t, label: '' } : { url: t?.file || t?.url || t?.videoUrl, label: t?.label || t?.lang || t?.name || t?.title || '' }))
       .filter((t) => isHttp(t.url))
     const fieldsOf = (v) => Object.keys(v || {}).map((k) => (Array.isArray(v[k]) ? `${k}[${v[k].length}]` : k)).join(', ')
+    // 源站自带弹幕：视频条目直接给 danmaku 地址，或字幕轨 label 标明是弹幕
+    const danmakuOf = (v) => {
+      if (isHttp(v?.danmaku)) return v.danmaku
+      const t = (v?.subtitles || v?.subtitleTracks || []).find((s) => s && /弹幕|danmaku|comment/i.test(String(s.label || s.lang || '')))
+      const u = t && (t.file || t.url)
+      return isHttp(u) ? u : ''
+    }
     const real = (v) => (isHttp(v?.url) ? v.url : isHttp(v?.videoUrl) ? v.videoUrl : '')
     const ok = r.filter((v) => real(v))
     if (r.length && !ok.length) throw new Error(`The extension returned ${r.length} link(s) but none is a web address (first: "${String(r[0]?.url || r[0]?.videoUrl || 'empty').slice(0, 60)}").`)
@@ -370,6 +392,7 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
       headers: v.headers || {},
       subtitles: (v.subtitles || v.subtitleTracks || []).map((t) => ({ url: t.file || t.url, label: t.label || t.lang || '' })).filter((t) => isHttp(t.url)),
       audios: audiosOf(v),
+      danmaku: danmakuOf(v),
       fields: fieldsOf(v), // raw shape of what the bridge sent, for "Copy details"
     }))
   }
@@ -379,13 +402,13 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
   // best hit at or above the matcher's threshold. `preferred` wins ties.
   async function autoMatch({ media, mode, sourceIds, preferred }) {
     const type = mode === 'anime' ? 'anime' : mode === 'novel' ? 'novel' : 'manga'
-    const langs = settings().extensions?.autoLangs || ['en', 'all']
+    const langs = settings().extensions?.autoLangs || ['zh', 'all', 'en']
     let list = (await loadInstalled()).filter((x) => x.type === type)
     if (sourceIds?.length) list = list.filter((x) => sourceIds.includes(x.id))
     else list = list.filter((x) => langs.includes(x.lang))
     const names = match.namesOf(media)
-    const queries = [...new Set([media?.title?.english, media?.title?.romaji, media?.title?.userPreferred].filter(Boolean))].slice(0, 2)
-    if (!queries.length) return { best: null, hits: [], failed: [], tried: 0 }
+    const queries = matchQueries(media)
+    if (!queries.length) return { best: null, hits: [], failed: [], tried: 0, names: 0, queries: 0 }
     const hits = [], failed = []
     const one = async (s) => {
       let lastErr = null
@@ -401,8 +424,9 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
     }
     const queue = [...list]
     await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => { for (let s; (s = queue.shift()); ) await Promise.race([one(s), new Promise((r) => setTimeout(r, 30000))]) }))
-    hits.sort((a, b) => b.score - a.score || (b.sourceId === preferred) - (a.sourceId === preferred))
-    return { best: hits[0] || null, hits, failed, tried: list.length, names: names.length }
+    // 重制版排序：记住用过的源 > 中文源 > 匹配分（见 rankAuto）
+    const sorted = rankAuto(hits, preferred)
+    return { best: sorted[0] || null, hits: sorted, failed, tried: list.length, names: names.length, queries: queries.length }
   }
 
   const chapterText = async ({ sourceId, chapter }) => {
@@ -427,4 +451,4 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
   return { js, chapterText, stopAll, runtime, status, ensure: (o) => runtime.ensure(o).then(() => status()), repos, addRepo, removeRepo, available, loadInstalled, install, uninstall, browse, detail, pages, videos, filters, autoMatch, stop, call }
 }
 
-module.exports = { create, parseIndex, parseAny, cmpVersion, normaliseRepoUrl, entryType }
+module.exports = { create, parseIndex, parseAny, cmpVersion, normaliseRepoUrl, entryType, autoWeight, rankAuto, matchQueries }

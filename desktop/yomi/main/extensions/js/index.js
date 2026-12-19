@@ -188,6 +188,7 @@ function create({ dir, fetchImpl = globalThis.fetch, proxyUrl = (u) => u, host: 
       title: v.quality || 'Video', quality: v.quality || '', url: v.url, originalUrl: v.originalUrl || '', headers: v.headers || {},
       subtitles: (v.subtitles || []).filter((t) => isHttp(t.file)).map((t) => ({ url: t.file, label: t.label || '' })),
       audios: (v.audios || []).filter((t) => isHttp(t.file)).map((t) => ({ url: t.file, label: t.label || '' })),
+      danmaku: isHttp(v.danmaku) ? v.danmaku : ((v.subtitles || []).find((t) => isHttp(t.file) && /弹幕|danmaku|comment/i.test(String(t.label || '')))?.file || ''),
       fields: v.fields || '',
     }))
   }

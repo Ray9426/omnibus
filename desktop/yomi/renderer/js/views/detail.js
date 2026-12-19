@@ -1,6 +1,6 @@
 // 作品详情页：简介 / 评分 / 信息 / 角色 / 制作 / 关联条目 / 章节 / 短评 + 加入我的追番。
 // 数据来自当前元数据源；不同来源给多少字段就用多少（AniList 没有章节与短评，MAL 只有基础资料，会显示说明）。
-import { h, api, toast, requestRender } from '../core.js'
+import { h, api, toast, requestRender, go } from '../core.js'
 import { icon } from '../icons.js'
 import { D, loadLibrary, friendlyError, statusLabel, unitLabel } from '../data.js'
 import { C, metaName, fmtScore, fmtCount, modeLabel, trackLabel, unitOf } from '../catalog.js'
@@ -60,6 +60,37 @@ async function addToLibrary(d) {
   }
 }
 
+// 开始观看 / 继续观看（或 开始阅读 / 继续阅读）：本地库里没有就先悄悄加入，再跳到播放 / 阅读页
+async function openPlay(d) {
+  try {
+    if (!libraryMatch(d)) {
+      await api('lib:save', {
+        mode: d.mode, src: d.provider, mediaId: String(d.id),
+        title: d.title, titleNative: (d.titleAlt && d.titleAlt[0]) || '', cover: d.cover || '',
+        total: d.total || 0, status: 'current',
+      })
+      await loadLibrary()
+    }
+    const act = d.mode === 'anime' ? 'watch' : 'read'
+    go(`#/${d.mode}/${act}/${d.provider}/${encodeURIComponent(d.id)}`)
+  } catch (e) {
+    toast(`打开失败：${friendlyError(e)}`)
+  }
+}
+
+function playLabel(d, libItem) {
+  const unit = unitLabel(d.mode)
+  const resume = libItem && libItem.resume
+  if (d.mode === 'anime') {
+    if (resume && resume.ep != null) return `继续观看 · 第 ${resume.ep + 1} ${unit}`
+    if (libItem && libItem.progress > 0 && (!libItem.total || libItem.progress < libItem.total)) return `继续观看 · 第 ${libItem.progress + 1} ${unit}`
+    return '开始观看'
+  }
+  if (resume && resume.ch != null) return `继续阅读 · 第 ${resume.ch + 1} ${unit}`
+  if (libItem && libItem.progress > 0 && (!libItem.total || libItem.progress < libItem.total)) return `继续阅读 · 第 ${libItem.progress + 1} ${unit}`
+  return '开始阅读'
+}
+
 async function loadMoreComments(route, d) {
   const c = d.comments
   if (!c || c.loadingMore || !c.hasMore) return
@@ -116,13 +147,16 @@ function heroBlock(d, route) {
   if (d.date) scoreBits.push(h('span', { class: 'dt-score-meta' }, d.date))
   if (d.total) scoreBits.push(h('span', { class: 'dt-score-meta' }, `共 ${d.total} ${unitOf(d.mode)}`))
 
+  const playBtn = h('button', { class: 'btn btn-accent', type: 'button', 'data-act': 'watch', onclick: () => openPlay(d) },
+    icon('play', 16), h('span', null, playLabel(d, libItem)))
   const actions = h('div', { class: 'dt-actions' },
+    playBtn,
     added
       ? [
         h('span', { class: 'dt-added', 'data-added': '1' }, icon('check', 16), h('span', null, `已在${trackLabel(d.mode)} · ${statusLabel(libItem.status, d.mode)}`)),
         h('a', { class: 'btn btn-soft btn-sm', href: trackHref }, h('span', null, '去追踪页 →')),
       ]
-      : h('button', { class: 'btn btn-accent', type: 'button', 'data-act': 'add-lib', onclick: () => addToLibrary(d) },
+      : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'add-lib', onclick: () => addToLibrary(d) },
         icon('plus', 16), h('span', null, `加入${trackLabel(d.mode)}`)),
     d.sourceUrl
       ? h('button', {

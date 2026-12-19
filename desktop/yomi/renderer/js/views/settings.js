@@ -5,13 +5,380 @@ import { themesOfKind } from '../themes.js'
 import { MODES, applyTheme, normalizeTheme, resolvedMode } from '../theme.js'
 import { D, loadTrackers, friendlyError } from '../data.js'
 import { META_SOURCES, currentMeta, setMetaSource } from '../catalog.js'
+import { RECOMMENDED_REPOS } from '../sources.js'
 
 const SOON = [
-  ['播放设置：倍速 / 字幕 / 跳片头片尾 / 线路', '阶段 4'],
-  ['弹幕：源站 / 弹弹play / 本地文件', '阶段 4'],
   ['本地文件夹与自动扫描', '阶段 5'],
   ['离线下载 / 缓存 / 更新提醒 / 通知', '阶段 5'],
 ]
+
+const TYPE_LABEL = { anime: '动画', manga: '漫画', novel: '小说' }
+
+// 扩展与源区域的临时界面状态（仓库 / 已安装 / 可用源）
+const ex = {
+  loaded: false, loading: false,
+  repos: [], installed: [], installedError: '',
+  available: [], availErrors: [],
+  type: 'all', query: '', zhOnly: true, showAll: false,
+  busy: '', error: '', msg: '', repoInput: '',
+}
+// 弹弹play 凭证草稿（输入到一半的值；保存成功后清空，回到设置里的值）
+const dd = { appId: null, secret: '' }
+
+async function loadExtensions() {
+  if (ex.loading) return
+  ex.loading = true
+  ex.error = ''
+  try {
+    try { const r = await api('ext:repos'); ex.repos = Array.isArray(r) ? r : [] } catch { ex.repos = [] }
+    try { ex.installed = await api('ext:installed'); ex.installedError = '' } catch (e) { ex.installed = []; ex.installedError = friendlyError(e) }
+    await refreshAvailable()
+    ex.loaded = true
+  } finally {
+    ex.loading = false
+    requestRender()
+  }
+}
+
+async function refreshAvailable() {
+  try {
+    const av = await api('ext:available', {})
+    ex.available = (av && Array.isArray(av.list)) ? av.list : []
+    ex.availErrors = (av && av.errors) || []
+  } catch (e) {
+    ex.available = []
+    ex.availErrors = [{ repo: '', message: friendlyError(e) }]
+  }
+}
+
+async function addRepo(url) {
+  const u = String(url || '').trim()
+  if (!u) { ex.error = '请输入仓库地址'; requestRender(); return }
+  ex.busy = 'repo:' + u
+  ex.error = ''
+  ex.msg = ''
+  requestRender()
+  try {
+    ex.repos = await api('ext:repoAdd', { url: u })
+    ex.msg = '仓库已添加，正在刷新可用源…'
+    requestRender()
+    await refreshAvailable()
+    ex.msg = `仓库已添加：${u}`
+    ex.repoInput = ''
+    toast('仓库已添加')
+  } catch (e) {
+    ex.error = `添加仓库失败：${friendlyError(e)}`
+  }
+  ex.busy = ''
+  requestRender()
+}
+
+async function removeRepo(url) {
+  ex.busy = 'repo:' + url
+  ex.error = ''
+  ex.msg = ''
+  requestRender()
+  try {
+    ex.repos = await api('ext:repoRemove', { url })
+    await refreshAvailable()
+    ex.msg = '仓库已移除'
+  } catch (e) {
+    ex.error = `移除仓库失败：${friendlyError(e)}`
+  }
+  ex.busy = ''
+  requestRender()
+}
+
+async function acceptRisk() {
+  try {
+    await api('ext:accept')
+    S.settings = await api('settings:get')
+    toast('已启用扩展安装')
+    requestRender()
+  } catch (e) {
+    toast(`操作失败：${friendlyError(e)}`)
+  }
+}
+
+async function installExt(e) {
+  ex.busy = 'install:' + e.pkg
+  ex.error = ''
+  ex.msg = ''
+  requestRender()
+  try {
+    await api('ext:install', { pkg: e.pkg, repo: e.repo, version: e.version })
+    ex.msg = `已安装「${e.name}」`
+    try { ex.installed = await api('ext:installed'); ex.installedError = '' } catch { /* 保留旧列表 */ }
+    await refreshAvailable()
+    toast(`已安装 ${e.name}`)
+  } catch (err) {
+    ex.error = `安装「${e.name}」失败：${friendlyError(err)}`
+  }
+  ex.busy = ''
+  requestRender()
+}
+
+async function uninstallExt(s) {
+  const pkg = s.pkgName || s.id
+  ex.busy = 'uninstall:' + pkg
+  ex.error = ''
+  ex.msg = ''
+  requestRender()
+  try {
+    await api('ext:uninstall', { pkg })
+    ex.msg = `已卸载「${s.name}」`
+    try { ex.installed = await api('ext:installed'); ex.installedError = '' } catch { ex.installed = ex.installed.filter((x) => x.pkgName !== pkg) }
+    await refreshAvailable()
+    toast(`已卸载 ${s.name}`)
+  } catch (err) {
+    ex.error = `卸载「${s.name}」失败：${friendlyError(err)}`
+  }
+  ex.busy = ''
+  requestRender()
+}
+
+function filteredAvailable() {
+  const q = ex.query.trim().toLowerCase()
+  const zhCount = ex.available.filter((e) => /^zh/i.test(String(e.lang || ''))).length
+  const list = ex.available.filter((e) => {
+    if (ex.type !== 'all' && e.type !== ex.type) return false
+    if (ex.zhOnly && !ex.showAll && !/^zh/i.test(String(e.lang || ''))) return false
+    if (q) {
+      const text = `${e.name || ''} ${e.pkg || ''} ${e.lang || ''} ${(e.sources || []).map((s) => s.name).join(' ')}`.toLowerCase()
+      if (!text.includes(q)) return false
+    }
+    return true
+  })
+  list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN'))
+  return { list, zhCount }
+}
+
+function availListContent() {
+  const { list, zhCount } = filteredAvailable()
+  const limit = 80
+  const shown = list.slice(0, limit)
+  const installedPkgs = new Set((ex.installed || []).map((s) => s.pkgName))
+  const nodes = []
+  if (!ex.repos.length) {
+    nodes.push(h('div', { class: 'set-hint' }, '还没有添加任何仓库：点上面的「一键添加」把推荐仓库加进来，才能装源。'))
+    return { nodes, count: 0, zhCount }
+  }
+  if (ex.availErrors.length) {
+    nodes.push(h('div', { class: 'form-error' }, `有 ${ex.availErrors.length} 个仓库读取失败：${ex.availErrors.map((x) => x.message).join('；')}`))
+  }
+  if (!list.length) {
+    nodes.push(h('div', { class: 'set-hint' }, '没有符合条件的源。可以清空搜索词，或点「显示全部语言」。'))
+    return { nodes, count: 0, zhCount }
+  }
+  nodes.push(h('div', { class: 'set-hint', 'data-role': 'ext-avail-note' }, `符合条件 ${list.length} 个${list.length > limit ? `，只显示前 ${limit} 个（输入关键词缩小范围）` : ''}；中文源 ${zhCount} 个。`))
+  const rows = shown.map((e) => {
+    const isInstalled = installedPkgs.has(e.pkg)
+    const busyKey = 'install:' + e.pkg
+    return h('div', { class: 'ext-row', 'data-pkg': e.pkg },
+      h('div', { class: 'ext-row-main' },
+        h('div', { class: 'tk-name-line' },
+          h('span', { class: 'ext-row-name' }, e.name),
+          h('span', { class: 'tk-badge' }, TYPE_LABEL[e.type] || e.type),
+          h('span', { class: 'tk-badge' + (/^zh/i.test(String(e.lang || '')) ? ' is-on' : '') }, e.lang || '?'),
+          e.runtime === 'lnreader' ? h('span', { class: 'tk-badge' }, 'LNReader') : e.runtime === 'mangayomi' ? h('span', { class: 'tk-badge' }, 'Mangayomi') : null,
+          e.nsfw ? h('span', { class: 'tk-badge' }, 'NSFW') : null,
+          h('span', { class: 'ext-row-ver' }, `v${e.version || ''}`)),
+        h('div', { class: 'tk-desc' }, `${e.pkg}${(e.sources && e.sources.length) ? ` · 入口源：${e.sources.map((s) => s.name).join(' / ')}` : ''}`)),
+      isInstalled
+        ? h('span', { class: 'tk-badge is-on' }, '已安装')
+        : h('button', {
+          class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'ext-install', 'data-pkg': e.pkg, disabled: ex.busy === busyKey || !!ex.busy,
+          onclick: () => installExt(e),
+        }, ex.busy === busyKey ? '安装中…' : '安装'))
+  })
+  nodes.push(h('div', { class: 'ext-list' }, ...rows))
+  return { nodes, count: list.length, zhCount }
+}
+
+function paintAvail() {
+  const hostEl = document.querySelector('[data-role="ext-avail"]')
+  if (!hostEl) return
+  const { nodes } = availListContent()
+  hostEl.replaceChildren(...nodes)
+  const { zhCount } = filteredAvailable()
+  document.querySelectorAll('[data-ext-type]').forEach((b) => b.classList.toggle('is-active', b.dataset.extType === ex.type))
+  const zhBtn = document.querySelector('[data-act="ext-zh-toggle"]')
+  if (zhBtn) zhBtn.textContent = ex.showAll ? `只看中文（${zhCount}）` : '显示全部语言'
+}
+
+function extRepoRow(r) {
+  const has = ex.repos.includes(r.url)
+  const busy = ex.busy === 'repo:' + r.url
+  return h('div', { class: 'ext-repo', 'data-repo': r.url },
+    h('div', { class: 'ext-repo-main' },
+      h('div', { class: 'tk-name-line' },
+        h('span', { class: 'ext-row-name' }, r.name),
+        h('span', { class: 'tk-badge' }, TYPE_LABEL[r.type] || r.type),
+        has ? h('span', { class: 'tk-badge is-on' }, '已添加') : null),
+      h('div', { class: 'tk-desc' }, r.note),
+      h('div', { class: 'ext-repo-url' }, r.url)),
+    has
+      ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'repo-remove', disabled: !!ex.busy, onclick: () => removeRepo(r.url) }, '移除')
+      : h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'repo-add', 'data-url': r.url, disabled: !!ex.busy, onclick: () => addRepo(r.url) }, busy ? '添加中…' : '一键添加'))
+}
+
+function extensionsBlock() {
+  if (!ex.loaded && !ex.loading) loadExtensions()
+  const accepted = !!(S.settings && S.settings.extensions && S.settings.extensions.acceptedRisk)
+  const { zhCount } = filteredAvailable()
+  const installed = ex.installed || []
+
+  const installedNodes = installed.length
+    ? installed.map((s) => {
+      const busyKey = 'uninstall:' + (s.pkgName || s.id)
+      return h('div', { class: 'ext-row', 'data-source': s.id },
+        h('div', { class: 'ext-row-main' },
+          h('div', { class: 'tk-name-line' },
+            h('span', { class: 'ext-row-name' }, s.name || s.id),
+            h('span', { class: 'tk-badge is-on' }, TYPE_LABEL[s.type] || s.type),
+            h('span', { class: 'tk-badge' }, s.lang || '?'),
+            h('span', { class: 'tk-badge' }, s.runtime === 'mangayomi' ? 'Mangayomi' : s.runtime === 'lnreader' ? 'LNReader' : s.runtime === 'js' ? 'JS 扩展' : 'Java 扩展'),
+            h('span', { class: 'ext-row-ver' }, s.version ? `v${s.version}` : '')),
+          h('div', { class: 'tk-desc' }, `${s.id}${s.baseUrl ? ` · ${s.baseUrl}` : ''}`)),
+        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'ext-uninstall', disabled: ex.busy === busyKey || !!ex.busy, onclick: () => uninstallExt(s) }, ex.busy === busyKey ? '卸载中…' : '卸载'))
+    })
+    : [h('div', { class: 'set-hint' }, ex.installedError && !ex.loading ? `读取已安装源失败：${ex.installedError}` : '还没有安装任何源。添加仓库后，从下面「可用源」里挑中文源安装（推荐：360资源 / 漫画柜 / 全本）。')]
+
+  const avail = availListContent()
+
+  return h('section', { class: 'set-block', 'data-block': 'extensions' },
+    h('h2', { class: 'set-h2' }, '扩展与源'),
+    h('div', { class: 'card set-card ext-card' },
+      h('div', { class: 'set-hint' }, '源是第三方站点的抓取扩展（Mangayomi 动画/漫画、LNReader 小说，均为 JS 扩展，不需要装 Java）。装好源以后，详情页的「开始观看 / 开始阅读」会自动匹配源：中文源优先、你手动选过的源会记住。'),
+
+      !accepted
+        ? h('div', { class: 'ext-risk', 'data-role': 'ext-risk' },
+          icon('info', 18),
+          h('div', { class: 'ext-risk-main' },
+            h('div', { class: 'ext-risk-title' }, '安装扩展前请了解'),
+            h('div', { class: 'ext-risk-text' }, '扩展来自第三方仓库，本质是会自动访问外部网站抓取内容的脚本，内容和可用性不受 Omnibus 控制。只在了解来源的情况下安装。'),
+            h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'ext-accept', onclick: () => acceptRisk() }, '我已了解，启用扩展安装')))
+        : null,
+
+      ex.error ? h('div', { class: 'form-error', 'data-role': 'ext-error' }, ex.error) : null,
+      ex.msg ? h('div', { class: 'ext-msg', 'data-role': 'ext-msg' }, ex.msg) : null,
+
+      h('h3', { class: 'ext-h3' }, '扩展仓库'),
+      h('div', { class: 'ext-repos' }, ...RECOMMENDED_REPOS.map(extRepoRow)),
+      (ex.repos || []).filter((u) => !RECOMMENDED_REPOS.some((r) => r.url === u)).map((u) => h('div', { class: 'ext-repo', 'data-repo': u },
+        h('div', { class: 'ext-repo-main' },
+          h('div', { class: 'tk-name-line' }, h('span', { class: 'ext-row-name' }, '自定义仓库'), h('span', { class: 'tk-badge is-on' }, '已添加')),
+          h('div', { class: 'ext-repo-url' }, u)),
+        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', disabled: !!ex.busy, onclick: () => removeRepo(u) }, '移除'))),
+      h('div', { class: 'ext-repo-add' },
+        h('input', {
+          class: 'input', type: 'text', placeholder: '自定义仓库地址（index.json / index.min.json / plugins.min.json）', value: ex.repoInput, 'data-role': 'ext-repo-input',
+          oninput: (e) => { ex.repoInput = e.target.value },
+          onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); addRepo(ex.repoInput) } },
+        }),
+        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'repo-add-custom', disabled: !!ex.busy, onclick: () => addRepo(ex.repoInput) }, '添加仓库')),
+
+      h('h3', { class: 'ext-h3' }, `已安装的源（${installed.length}）`),
+      h('div', { class: 'ext-list', 'data-role': 'ext-installed' }, ...installedNodes),
+
+      h('h3', { class: 'ext-h3' }, `可用源（${ex.loading && !ex.loaded ? '加载中…' : `${avail.count} 个符合条件`}）`),
+      h('div', { class: 'ext-avail-bar' },
+        h('div', { class: 'seg', role: 'group', 'aria-label': '按类型筛选' },
+          ...[['all', '全部'], ['anime', '动画'], ['manga', '漫画'], ['novel', '小说']].map(([id, label]) => h('button', {
+            class: 'seg-btn' + (ex.type === id ? ' is-active' : ''), type: 'button', 'data-ext-type': id,
+            onclick: () => { ex.type = id; paintAvail() },
+          }, label))),
+        h('input', {
+          class: 'input ext-search', type: 'search', placeholder: '搜索源名称 / 语言 / 包名', value: ex.query, 'data-role': 'ext-search',
+          oninput: (e) => { ex.query = e.target.value; paintAvail() },
+        }),
+        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'ext-zh-toggle', onclick: () => { ex.showAll = !ex.showAll; paintAvail() } },
+          ex.showAll ? `只看中文（${zhCount}）` : '显示全部语言')),
+      h('div', { class: 'ext-avail' },
+        h('div', { 'data-role': 'ext-avail' }, ...avail.nodes))))
+}
+
+function danmakuBlock() {
+  const st = S.settings || {}
+  const player = st.player || {}
+  const dm = st.danmaku || {}
+  const configured = !!dm.dandanConfigured
+  const appIdVal = dd.appId != null ? dd.appId : (dm.dandanAppId || '')
+
+  const savePlayerField = (key, raw, max) => {
+    const n = Math.max(0, Math.min(max, Math.floor(Number(raw) || 0)))
+    save({ player: { [key]: n } })
+  }
+  const skipIn = h('input', { class: 'input ext-num', type: 'number', min: '0', max: '600', step: '1', value: String(Number(player.skipSeconds) || 0), 'data-role': 'skip-seconds' })
+  skipIn.addEventListener('change', () => savePlayerField('skipSeconds', skipIn.value, 600))
+  const endIn = h('input', { class: 'input ext-num', type: 'number', min: '0', max: '600', step: '1', value: String(Number(player.endSkip) || 0), 'data-role': 'skip-end' })
+  endIn.addEventListener('change', () => savePlayerField('endSkip', endIn.value, 600))
+
+  const dmShow = dm.show !== false
+  const sizeVal = Number(dm.size) || 24
+  const appIdIn = h('input', { class: 'input', type: 'text', autocomplete: 'off', placeholder: 'AppId（dev.dandanplay.com 创建应用后获得）', value: appIdVal, 'data-role': 'dd-appid', oninput: (e) => { dd.appId = e.target.value } })
+  const secretIn = h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: configured ? 'AppSecret 已保存（留空表示不改）' : 'AppSecret', value: dd.secret, 'data-role': 'dd-secret', oninput: (e) => { dd.secret = e.target.value } })
+
+  async function saveDandan(clear = false) {
+    try {
+      let patch
+      if (clear) patch = { danmaku: { dandanAppId: '', dandanAppSecret: '' } }
+      else {
+        const appId = String(appIdIn.value || '').trim()
+        const secret = String(secretIn.value || '').trim()
+        if (!appId) { toast('请先填写 AppId'); return }
+        if (!secret && !configured) { toast('请同时填写 AppId 和 AppSecret'); return }
+        patch = { danmaku: { dandanAppId: appId, ...(secret ? { dandanAppSecret: secret } : {}) } }
+      }
+      S.settings = await api('settings:set', patch)
+      dd.appId = null
+      dd.secret = ''
+      toast(clear ? '已清除弹弹play 凭证' : '弹弹play 凭证已保存')
+      requestRender()
+    } catch (e) {
+      toast(`保存失败：${friendlyError(e)}`)
+    }
+  }
+
+  return h('section', { class: 'set-block', 'data-block': 'danmaku-play' },
+    h('h2', { class: 'set-h2' }, '弹幕与播放'),
+    h('div', { class: 'card set-card' },
+      h('div', { class: 'set-row' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '跳过片头 / 片尾'),
+          h('div', { class: 'set-hint' }, '播放时显示「跳过片头」，点一下直接跳到这个秒数；临近片尾时显示「跳过片尾 · 下一集」（0 表示关闭）。')),
+        h('div', { class: 'ext-inline-fields' },
+          h('span', { class: 'ext-inline-label' }, '片头'),
+          skipIn, h('span', { class: 'ext-inline-unit' }, '秒'),
+          h('span', { class: 'ext-inline-label' }, '片尾'),
+          endIn, h('span', { class: 'ext-inline-unit' }, '秒'))),
+
+      h('div', { class: 'set-row' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '弹幕默认'),
+          h('div', { class: 'set-hint' }, '播放器里也可以随时打开弹幕面板单独调整；这里改的是默认值。')),
+        h('div', { class: 'ext-inline-fields' },
+          h('div', { class: 'seg', role: 'group', 'aria-label': '默认显示弹幕' },
+            h('button', { class: 'seg-btn' + (dmShow ? ' is-active' : ''), type: 'button', 'data-dm-default': 'show', onclick: () => save({ danmaku: { show: true } }) }, '显示'),
+            h('button', { class: 'seg-btn' + (!dmShow ? ' is-active' : ''), type: 'button', 'data-dm-default': 'hide', onclick: () => save({ danmaku: { show: false } }) }, '隐藏')),
+          h('span', { class: 'ext-inline-label' }, '字号'),
+          h('div', { class: 'seg', role: 'group', 'aria-label': '默认弹幕字号' },
+            ...[['小', 18], ['中', 24], ['大', 30]].map(([label, px]) => h('button', {
+              class: 'seg-btn' + (sizeVal === px ? ' is-active' : ''), type: 'button', 'data-dm-size': String(px),
+              onclick: () => save({ danmaku: { size: px } }),
+            }, label))))),
+
+      h('div', { class: 'ext-dandan' },
+        h('div', { class: 'tk-name-line' },
+          h('span', { class: 'set-label' }, '弹弹play 在线弹幕'),
+          configured ? h('span', { class: 'tk-badge is-on' }, '已配置凭证') : h('span', { class: 'tk-badge' }, '未配置')),
+        h('div', { class: 'set-hint' }, '弹弹play 开放 API 自 2025 年起强制签名鉴权（AppId + AppSecret），没有凭证搜索一律返回 403。到 dev.dandanplay.com 免费注册应用后，把 AppId 和 AppSecret 填到这里；不配置也能用「源站自带」和「本地文件」两种弹幕。'),
+        h('div', { class: 'ext-dandan-row' }, appIdIn, secretIn),
+        h('div', { class: 'ext-dandan-actions' },
+          h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'dd-save', onclick: () => saveDandan(false) }, '保存凭证'),
+          configured ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'dd-clear', onclick: () => saveDandan(true) }, '清除凭证') : null,
+          h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'dd-open-dev', onclick: () => api('app:openExternal', { url: 'https://dev.dandanplay.com' }).catch(() => toast('打不开外部链接')) }, '打开 dev.dandanplay.com ↗')))))
+}
 
 const PROVIDERS = [
   {
@@ -258,6 +625,8 @@ export function settingsView() {
 
     metaBlock(),
     trackerBlock(),
+    extensionsBlock(),
+    danmakuBlock(),
 
     h('section', { class: 'card set-card' },
       h('h2', { class: 'set-h2', style: { margin: 0 } }, '后续设置'),

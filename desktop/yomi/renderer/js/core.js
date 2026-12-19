@@ -79,6 +79,9 @@ export function parseHash() {
     if (parts[1] === 'work' && parts[2] && parts[3] != null) {
       return { name: 'work', section: parts[0], provider: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) }
     }
+    if ((parts[1] === 'watch' || parts[1] === 'read') && parts[2] && parts[3] != null) {
+      return { name: parts[1], section: parts[0], provider: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) }
+    }
     return { name: PAGE_IDS.includes(parts[1]) ? parts[1] : 'home', section: parts[0] }
   }
   return { name: 'home', section: S.section }

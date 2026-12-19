@@ -9,7 +9,7 @@ const crypto = require('crypto')
 const SYNCED_SETTINGS = {
   theme: 1, colorMode: 1, amoled: 1, startupAnimation: 1, bannerStyle: 1, autoRotate: 1, titleLanguage: 1, hideAdult: 1, metadata: 1,
   fromTracker: 1, catalogue: 1, catalogueSource: 1, homeFilters: 1, floatingButtons: 1, mode: 1, hiddenCarousels: 1,
-  player: ['mpvPath', 'volumeScope'], extensions: ['javaPath', 'bridgeJar', 'acceptedRisk'],
+  player: ['mpvPath', 'volumeScope'], extensions: ['javaPath', 'bridgeJar', 'acceptedRisk'], danmaku: ['dandanAppSecret'],
 }
 
 const DEFAULTS = {
@@ -34,7 +34,9 @@ const DEFAULTS = {
   demo: false,
   hiddenCarousels: [], // keys of HomeCarousel rows that are switched off
   libraryPaths: { anime: [], manga: [], novel: [] },
-  player: { mode: 'builtin', mpvPath: 'mpv', autoPick: true, quality: 'auto', audio: 'sub', subLang: 'en', autoNext: true, skipSeconds: 85, volumeScope: process.platform === 'win32' ? 'player' : 'system' }, // mode: builtin | mpv
+  player: { mode: 'builtin', mpvPath: 'mpv', autoPick: true, quality: 'auto', audio: 'sub', subLang: 'en', autoNext: true, skipSeconds: 85, endSkip: 85, volumeScope: process.platform === 'win32' ? 'player' : 'system' }, // mode: builtin | mpv；skipSeconds 片头秒数，endSkip 距片尾还剩多少秒时出现「跳过片尾」
+  // 弹幕默认值与弹弹play 开放平台凭证（AppSecret 只在主进程，不进 publicSettings）
+  danmaku: { show: true, opacity: 1, size: 24, speed: 1, area: 1, dandanAppId: '', dandanAppSecret: '' },
   trackers: {
     active: 'local', // local | bangumi | anilist | mal：当前启用哪一家做追踪同步（local = 只用本地库，不登录也能用）
     anilist: { clientId: '56845', token: '', user: null }, // the app's own AniList client (redirect: https://anilist.co/api/v2/oauth/pin)
@@ -45,7 +47,7 @@ const DEFAULTS = {
   sources: { mangadex: true },
   onboarded: false, // first-run welcome flow has been completed or skipped
   sync: { provider: '', webdav: { url: '', user: '' }, github: { clientId: '' }, dropbox: { appKey: '' }, onedrive: { clientId: '' }, covers: true, auto: true, intervalMin: 15 }, // secrets live in sync-secrets.json, never here
-  extensions: { repos: [], javaPath: '', bridgeJar: '', acceptedRisk: false, autoLangs: ['en', 'all'] },
+  extensions: { repos: [], javaPath: '', bridgeJar: '', acceptedRisk: false, autoLangs: ['zh', 'all', 'en'] },
   // Windows-only options (Settings > Windows). material: auto | mica | acrylic | tabbed | none
   windows: { material: 'auto', systemAccent: false, closeToTray: false, minimizeToTray: false, startWithWindows: false, notifications: true, taskbarProgress: true, checkUpdates: true },
 }
@@ -100,6 +102,9 @@ class Store {
     if (saved.metaSource === 'source' && saved.fromTracker === undefined) this.settings.fromTracker = false // the old Source / Tracker choice carries over
     // An empty saved client ID (older versions) falls back to the app's own.
     if (!this.settings.trackers.anilist.clientId) this.settings.trackers.anilist.clientId = DEFAULTS.trackers.anilist.clientId
+    // 旧设置里 autoLangs 只有 en/all：重制版默认中文源优先，自动补上 zh
+    const langs = this.settings.extensions && this.settings.extensions.autoLangs
+    if (Array.isArray(langs) && !langs.some((l) => String(l).toLowerCase().startsWith('zh'))) this.settings.extensions.autoLangs = ['zh', ...langs]
     this.progress = this._read('progress', {})
     this.links = this._read('links', {})
     this.favourites = this._read('favourites', { categories: [{ id: 'default', name: 'Favourites' }], items: {} })
@@ -165,6 +170,10 @@ class Store {
       if (!t || typeof t !== 'object') continue // active 是字符串，跳过
       t.connected = !!t.token
       delete t.token
+    }
+    if (s.danmaku) {
+      s.danmaku.dandanConfigured = !!(s.danmaku.dandanAppId && s.danmaku.dandanAppSecret)
+      delete s.danmaku.dandanAppSecret
     }
     return s
   }

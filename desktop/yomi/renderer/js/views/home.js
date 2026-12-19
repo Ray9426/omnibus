@@ -53,6 +53,9 @@ export function homeView(section) {
         h('div', { class: 'hm-title', title: item.title }, item.title),
         h('div', { class: 'tr-sub' }, `已看 ${item.progress}${item.total > 0 ? ` / ${item.total}` : ''} ${unit}`),
         h('div', { class: 'tr-bar' }, h('div', { class: 'tr-bar-fill', style: { width: `${pct}%` } }))),
+      item.src && item.src !== 'local'
+        ? h('a', { class: 'btn btn-accent btn-sm', href: `#/${section}/${section === 'anime' ? 'watch' : 'read'}/${item.src}/${encodeURIComponent(item.mediaId)}` }, icon('play', 15), h('span', null, section === 'anime' ? '继续看' : '继续读'))
+        : null,
       h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'bump', title: '进度 +1', onclick: () => bump(item, section) },
         icon('plus', 15), h('span', null, section === 'anime' ? '看一集' : '读一话')))
   })
@@ -74,5 +77,5 @@ export function homeView(section) {
     h('p', { class: 'page-sub' }, `今天和本周的${sec.label}更新、正在追的作品、上次看到哪一${unit}，都会出现在这一页。`),
     h('div', { class: 'ph-grid hm-stats' }, ...statCards),
     contBlock,
-    h('div', { class: 'notice' }, icon('info', 16), h('span', null, '「今日更新 / 本周更新」要等阶段 5 接入更新检查后才会出现在这里；这一页的统计与进度都来自本地库，发现 / 搜索 / 详情已接上元数据（阶段 3）。')))
+    h('div', { class: 'notice' }, icon('info', 16), h('span', null, '在追的动画 / 漫画 / 轻小说可以直接点「继续看 / 继续读」在线播放或阅读（阶段 4）：自动匹配源、弹幕、进度与断点都会记住。「今日更新 / 本周更新」要等阶段 5 接入更新检查后才会出现在这里。')))
 }
