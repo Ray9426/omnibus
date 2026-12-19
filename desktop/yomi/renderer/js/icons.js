@@ -37,6 +37,8 @@ const PATHS = {
   list: '<path d="M8 6h12"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/>',
   danmaku: '<rect x="3" y="5" width="18" height="13" rx="2.5"/><path d="M7 10h6"/><path d="M7 14h9"/><path d="M17 9.5h1"/><path d="M17 14h1"/>',
   subtitle: '<rect x="3" y="5" width="18" height="13" rx="2.5"/><path d="M7 14h4"/><path d="M13 14h4"/><path d="M7 10.5h3"/>',
+  download: '<path d="M12 4v10.5"/><path d="m7.8 10.8 4.2 4.2 4.2-4.2"/><path d="M5 19.5h14"/>',
+  bell: '<path d="M6.2 16.5h11.6l-1.4-2.4V10a4.4 4.4 0 0 0-8.8 0v4.1z"/><path d="M10 19.2a2 2 0 0 0 4 0"/><path d="M12 5.4V4"/>',
 }
 
 export function icon(name, size = 18) {

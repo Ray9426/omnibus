@@ -7,12 +7,17 @@ import { D, loadTrackers, friendlyError } from '../data.js'
 import { META_SOURCES, currentMeta, setMetaSource } from '../catalog.js'
 import { RECOMMENDED_REPOS } from '../sources.js'
 
-const SOON = [
-  ['本地文件夹与自动扫描', '阶段 5'],
-  ['离线下载 / 缓存 / 更新提醒 / 通知', '阶段 5'],
-]
-
 const TYPE_LABEL = { anime: '动画', manga: '漫画', novel: '小说' }
+// 本地 / 离线 / 更新区块的异步状态
+const lg = { dl: null, loading: false, loaded: false, checking: false }
+async function loadStorage() {
+  if (lg.loading) return
+  lg.loading = true
+  try { lg.dl = await api('dl:list') } catch { lg.dl = null }
+  lg.loading = false
+  lg.loaded = true
+  requestRender()
+}
 
 // 扩展与源区域的临时界面状态（仓库 / 已安装 / 可用源）
 const ex = {
@@ -380,6 +385,127 @@ function danmakuBlock() {
           h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'dd-open-dev', onclick: () => api('app:openExternal', { url: 'https://dev.dandanplay.com' }).catch(() => toast('打不开外部链接')) }, '打开 dev.dandanplay.com ↗')))))
 }
 
+function storageBlock() {
+  if (!lg.loaded && !lg.loading) loadStorage()
+  const st = S.settings || {}
+  const paths = st.libraryPaths || {}
+  const files = st.localFiles || {}
+  const upd = { auto: true, intervalMin: 30, notify: true, ...(st.updates || {}) }
+  const dl = lg.dl || { works: [], usageBytes: 0 }
+  const fmtBytes = (n) => {
+    const v = Number(n) || 0
+    if (v >= 1073741824) return `${(v / 1073741824).toFixed(1)} GB`
+    if (v >= 1048576) return `${(v / 1048576).toFixed(1)} MB`
+    if (v >= 1024) return `${Math.round(v / 1024)} KB`
+    return `${v} B`
+  }
+
+  async function addFolder(section) {
+    try {
+      const p = await api('dialog:folder')
+      if (!p) return
+      await api('local:addFolder', { section, path: p })
+      S.settings = await api('settings:get')
+      toast('已添加本地文件夹，文件会自动扫描')
+      requestRender()
+    } catch (e) {
+      toast(`添加失败：${friendlyError(e)}`)
+    }
+  }
+  async function removeFolder(section, p) {
+    try {
+      await api('local:removeFolder', { section, path: p })
+      S.settings = await api('settings:get')
+      toast('已从本地库移除这个位置')
+      requestRender()
+    } catch (e) {
+      toast(`移除失败：${friendlyError(e)}`)
+    }
+  }
+  async function clearDl() {
+    if (!window.confirm('确定清空全部离线下载吗？已下载到本机的文件会被删除。')) return
+    try {
+      await api('dl:clear')
+      lg.dl = await api('dl:list')
+      toast('已清空离线下载')
+      requestRender()
+    } catch (e) {
+      toast(`清空失败：${friendlyError(e)}`)
+    }
+  }
+  async function checkNow() {
+    if (lg.checking) return
+    lg.checking = true
+    requestRender()
+    try {
+      const r = await api('updates:check')
+      toast(r && r.updated ? `发现 ${r.updated} 部作品有更新，已写入首页更新列表` : `检查完成：检查了 ${r ? r.checked : 0} 部在追作品，暂无新更新`)
+    } catch (e) {
+      toast(`检查更新失败：${friendlyError(e)}`)
+    } finally {
+      lg.checking = false
+      requestRender()
+    }
+  }
+
+  const localRows = ['anime', 'manga', 'novel'].map((sec) => {
+    const list = [...(paths[sec] || []).map((p) => ({ p, kind: 'dir' })), ...(files[sec] || []).map((p) => ({ p, kind: 'file' }))]
+    return h('div', { class: 'stg-local-row', 'data-local-sec': sec },
+      h('div', { class: 'stg-local-label' }, TYPE_LABEL[sec]),
+      h('div', { class: 'stg-local-paths' },
+        list.length
+          ? list.map(({ p, kind }) => h('span', { class: 'stg-path-chip', title: p },
+            icon(kind === 'dir' ? 'local' : 'play', 13),
+            h('span', { class: 'stg-path-txt' }, p),
+            h('button', { class: 'lc-chip-x', type: 'button', 'aria-label': '移除', title: '从本地库移除', onclick: () => removeFolder(sec, p) }, icon('x', 12))))
+          : h('span', { class: 'stg-local-empty' }, '还没有设置文件夹（也可以把文件直接拖进窗口）')),
+      h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': `add-local-${sec}`, onclick: () => addFolder(sec) }, icon('plus', 14), h('span', null, '添加文件夹')))
+  })
+
+  const segPair = (on, onPick) => h('div', { class: 'seg', role: 'group' },
+    h('button', { class: 'seg-btn' + (on ? ' is-active' : ''), type: 'button', onclick: () => onPick(true) }, '开'),
+    h('button', { class: 'seg-btn' + (!on ? ' is-active' : ''), type: 'button', onclick: () => onPick(false) }, '关'))
+
+  const intervals = [[15, '15 分钟'], [30, '30 分钟'], [60, '1 小时'], [120, '2 小时']]
+
+  return h('section', { class: 'set-block', 'data-block': 'local-offline-updates' },
+    h('h2', { class: 'set-h2' }, '本地、离线与更新'),
+    h('div', { class: 'card set-card' },
+      h('div', { class: 'set-row stg-local-head' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '本地文件夹与自动扫描'),
+          h('div', { class: 'set-hint' }, '把视频 / CBZ / EPUB / TXT 放进这些文件夹会自动出现在「本地」页；文件夹里新增文件会自动刷新。也可以把文件或整个文件夹拖进窗口导入（原地引用，不复制文件）。'))),
+      h('div', { class: 'stg-local-rows' }, ...localRows),
+      h('div', { class: 'set-sep' }),
+      h('div', { class: 'set-row' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '离线下载'),
+          h('div', { class: 'set-hint' }, `已缓存 ${dl.works.length} 部 · ${fmtBytes(dl.usageBytes)}。在播放 / 阅读页右上角点「下载本集 / 缓存本话 / 缓存本章」，下载完成后在「本地」页离线观看或阅读，断网也能用。`)),
+        h('div', { class: 'ext-inline-fields' },
+          h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'open-downloads', onclick: () => api('app:openDownloads').catch(() => {}) }, '打开下载目录'),
+          dl.works.length ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'clear-downloads', onclick: clearDl }, '清空全部下载') : null)),
+      h('div', { class: 'set-sep' }),
+      h('div', { class: 'set-row' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '后台检查更新'),
+          h('div', { class: 'set-hint' }, '定时检查「在看」的已追踪作品：对比源站章节数变化，发现新集 / 新话就写入首页「更新提醒」，并弹 Windows 系统通知。首次检查只记录基线，不会误报。')),
+        h('div', { class: 'ext-inline-fields' },
+          segPair(upd.auto !== false, (on) => save({ updates: { auto: on } })),
+          h('span', { class: 'ext-inline-label' }, '间隔'),
+          h('div', { class: 'seg', role: 'group' },
+            ...intervals.map(([m, label]) => h('button', {
+              class: 'seg-btn' + (Number(upd.intervalMin || 30) === m ? ' is-active' : ''), type: 'button', 'data-upd-interval': String(m),
+              onclick: () => save({ updates: { intervalMin: m } }),
+            }, label))))),
+      h('div', { class: 'set-row' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '更新时弹 Windows 系统通知'),
+          h('div', { class: 'set-hint' }, '有更新时弹系统通知（点击通知直接打开那部作品）。手动点下面的「立即检查」同样会弹通知，方便确认通知是否正常。')),
+        h('div', { class: 'ext-inline-fields' },
+          segPair(upd.notify !== false, (on) => save({ updates: { notify: on } })),
+          h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'check-updates-now', disabled: lg.checking, onclick: checkNow }, icon('refresh', 14), h('span', null, lg.checking ? '检查中…' : '立即检查更新'))))))
+}
+
 const PROVIDERS = [
   {
     id: 'bangumi', name: 'Bangumi', short: 'Bangumi',
@@ -627,11 +753,5 @@ export function settingsView() {
     trackerBlock(),
     extensionsBlock(),
     danmakuBlock(),
-
-    h('section', { class: 'card set-card' },
-      h('h2', { class: 'set-h2', style: { margin: 0 } }, '后续设置'),
-      h('ul', { class: 'soon-list' },
-        ...SOON.map(([name, tag]) => h('li', { class: 'soon-item' },
-          h('span', null, name),
-          h('span', { class: 'soon-tag' }, tag))))))
+    storageBlock())
 }

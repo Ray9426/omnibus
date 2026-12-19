@@ -17,8 +17,11 @@ const { Library, syncLibrary } = require('./library')
 const { createTrackerHub } = require('./trackers')
 const { createCatalog } = require('./catalog')
 const { createDanmaku } = require('./danmaku')
+const { createLocal } = require('./local')
+const { createDownloads } = require('./downloads')
+const { createUpdates } = require('./updates')
 
-function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl, openExternal, safeStorage, autoSync = true, syncFetch }) {
+function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, dialogs = {}, fetchImpl, openExternal, safeStorage, autoSync = true, syncFetch, push = () => {}, notify = () => false, autoUpdates = true }) {
   const al = createClient({ getToken: () => store.settings.trackers.anilist.token, cache: store.cache, fetchImpl })
   const library = new Library({ dir: store.dir })
   const trackers = createTrackerHub({ store, fetchImpl, al })
@@ -27,6 +30,10 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
   const sources = { mangadex: mangadex.create({ fetchImpl, getHideAdult: () => store.settings.hideAdult }) }
   const ext = extensionsManager.create({ dir: store.dir, store, fetchImpl, proxyUrl })
   const danmaku = createDanmaku({ fetchImpl, getConfig: () => ({ appId: store.settings.danmaku?.dandanAppId, appSecret: store.settings.danmaku?.dandanAppSecret }) })
+  const toMediaUrl = mediaUrl || ((p) => 'deepsync://media/?p=' + Buffer.from(String(p)).toString('base64url'))
+  const downloads = createDownloads({ store, ext, fetchImpl, mediaUrl: toMediaUrl, push })
+  const localHub = createLocal({ store, scan: scanner.scan, zipUrl, mediaUrl: toMediaUrl, isAllowed: (p) => isAllowed(p), onChange: (info) => push('ds:local', info) })
+  const updates = createUpdates({ store, library, ext, push, notify, autoStart: autoUpdates })
   const cloud = cloudSync.create({ store, fetchImpl: syncFetch, openExternal, safeStorage, autoStart: autoSync })
   const opened = new Set() // files the user explicitly picked; media protocol may serve them
   let lastScan = null
@@ -57,6 +64,8 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     'settings:set': async (patch) => {
       // Tokens arrive here only from the Trackers screen.
       store.patchSettings(patch)
+      if (patch && patch.updates) updates.reschedule()
+      if (patch && (patch.libraryPaths || patch.localFiles)) localHub.refreshWatchers()
       return store.publicSettings()
     },
 
@@ -258,10 +267,33 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
 
     // ---- local library ---------------------------------------------------------------------------------------
     'library:scan': async () => {
-      lastScan = await scanner.scan(S().libraryPaths)
+      lastScan = await localHub.scanNow({ reason: 'manual' })
       return { ...lastScan, links: store.links }
     },
     'library:get': async () => (lastScan ? { ...lastScan, links: store.links } : h['library:scan']()),
+    // ---- 本地文件（阶段 5）：文件夹 / 拖拽导入 / TXT / 自动监听 ----
+    'local:scan': async () => localHub.scanNow({ reason: 'manual' }),
+    'local:addFolder': (a) => localHub.addFolder(a),
+    'local:removeFolder': (a) => localHub.removeFolder(a),
+    'local:import': (a) => localHub.importPaths(a),
+    'local:detail': ({ section, id }) => localHub.detail(section, id),
+    'local:stream': (a) => localHub.streamOf(a),
+    'local:pages': (a) => localHub.pagesOf(a),
+    'local:txtChapter': (a) => localHub.txtChapterOf(a),
+    // ---- 离线下载（阶段 5） ----
+    'dl:list': async () => downloads.list(),
+    'dl:start': (a) => downloads.start(a),
+    'dl:get': ({ id }) => downloads.get(id),
+    'dl:detail': ({ id }) => downloads.detail(id),
+    'dl:stream': (a) => downloads.stream(a),
+    'dl:pages': (a) => downloads.pages(a),
+    'dl:chapterText': (a) => downloads.chapterText(a),
+    'dl:remove': (a) => downloads.remove(a),
+    'dl:clear': async () => downloads.clear(),
+    // ---- 更新提醒（阶段 5） ----
+    'updates:list': async () => updates.list(),
+    'updates:check': async () => updates.check({ manual: true }),
+    'updates:dismiss': ({ key } = {}) => updates.dismiss({ key }),
     'library:link': async ({ localKey, mediaId }) => (store.setLink(localKey, mediaId), true),
     // 只查一条关联（播放器 / 阅读器解析已保存的源用，不触发本地文件夹扫描）
     'library:linkGet': async ({ localKey }) => store.links[localKey] || null,
@@ -367,6 +399,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       return p || null
     },
     'app:openDataDir': async () => (dialogs.openDataDir?.(), true),
+    'app:openDownloads': async () => (dialogs.openDownloads?.(), true),
     'app:openExternal': async ({ url } = {}) => {
       const u = String(url || '')
       if (!/^https?:\/\//i.test(u)) throw new Error('只能打开 http/https 链接')
@@ -476,8 +509,12 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       return false
     }
     if (opened.has(p) || opened.has(real)) return true
-    return Object.values(S().libraryPaths)
-      .flat()
+    const roots = [
+      ...Object.values(S().libraryPaths || {}).flat(),
+      ...Object.values(S().localFiles || {}).flat(),
+      path.join(store.dir, 'downloads'),
+    ]
+    return roots
       .some((root) => {
         try {
           const r = fs.realpathSync(root)
@@ -501,7 +538,14 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     }
   }
 
-  return { call, isAllowed, allow: (p) => opened.add(p), handlers: h, ext, shutdown: () => (library.flush(), cloud.shutdown(), ext.stopAll()), cloud, library, trackers }
+  localHub.start()
+  updates.start()
+
+  return {
+    call, isAllowed, allow: (p) => opened.add(p), handlers: h, ext,
+    shutdown: () => { updates.stop(); localHub.stop(); downloads.shutdown(); library.flush(); cloud.shutdown(); ext.stopAll() },
+    cloud, library, trackers, local: localHub, downloads, updates,
+  }
 }
 
 module.exports = { createApi }

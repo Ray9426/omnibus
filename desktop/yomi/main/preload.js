@@ -1,11 +1,18 @@
 'use strict'
 // Sandboxed preload: the only bridge between the UI and the main process.
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 const on = (channel) => (cb) => ipcRenderer.on(channel, (_e, payload) => cb(payload))
 
 contextBridge.exposeInMainWorld('deepsync', {
   call: (channel, args) => ipcRenderer.invoke('ds:call', channel, args),
+  // Electron 32+ 起 File.path 已移除，拖拽文件需要通过 webUtils 取真实路径
+  pathForFile: (file) => {
+    try { return (webUtils && webUtils.getPathForFile && webUtils.getPathForFile(file)) || (file && file.path) || '' } catch { return (file && file.path) || '' }
+  },
+  onLocal: on('ds:local'),
+  onDownload: on('ds:download'),
+  onUpdates: on('ds:updates'),
   win: {
     action: (name, arg) => ipcRenderer.invoke('ds:win', name, arg),
     onState: on('ds:win-state'),

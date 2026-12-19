@@ -2,12 +2,12 @@
 import { h, S, SECTIONS, SECTION_ORDER, PAGES, api, toast, parseHash, sectionOf, mount, go } from './core.js'
 import { applyTheme } from './theme.js'
 import { icon } from './icons.js'
-import { loadLibrary, loadTrackers } from './data.js'
+import { loadLibrary, loadTrackers, loadUpdates } from './data.js'
 import { homeView } from './views/home.js'
 import { discoverView } from './views/discover.js'
 import { searchView } from './views/search.js'
 import { trackView } from './views/track.js'
-import { localView } from './views/local.js'
+import { localView, invalidateLocal } from './views/local.js'
 import { detailView } from './views/detail.js'
 import { settingsView } from './views/settings.js'
 import { watchView, disposeWatch } from './views/watch.js'
@@ -131,8 +131,8 @@ async function boot() {
   S.section = sectionOf(S.settings && S.settings.mode)
   applyTheme(S.settings || {})
 
-  // 本地库与追踪状态：取不到也照常进入界面（各页面按空数据渲染）
-  await Promise.allSettled([loadLibrary(), loadTrackers()])
+  // 本地库、追踪状态、更新列表：取不到也照常进入界面（各页面按空数据渲染）
+  await Promise.allSettled([loadLibrary(), loadTrackers(), loadUpdates()])
 
   buildSidebar()
   window.addEventListener('hashchange', render)
@@ -152,8 +152,77 @@ async function boot() {
     if (DS.win.ready) { try { DS.win.ready() } catch { /* 忽略 */ } }
   }
 
+  // ---- 阶段 5：主进程推送（本地文件夹变化 / 下载进度 / 后台更新检查）与全局拖拽导入 ----
+  if (DS.onLocal) DS.onLocal(() => {
+    invalidateLocal()
+    if (S.route && S.route.name === 'local') render()
+  })
+  if (DS.onDownload) DS.onDownload((ev) => {
+    if (ev && ev.type === 'progress' && ev.state === 'done') invalidateLocal()
+    window.dispatchEvent(new CustomEvent('om:dl', { detail: ev }))
+  })
+  if (DS.onUpdates) DS.onUpdates(() => {
+    loadUpdates().then(() => { if (S.route && S.route.name === 'home') render() }).catch(() => {})
+  })
+  setupDropImport()
+
   if (!location.hash) location.hash = `#/${S.section}/home`
   render()
+}
+
+// 拖拽文件 / 文件夹进窗口 → local:import（原地引用，不复制文件）→ 自动归类到动画 / 漫画 / 小说
+function setupDropImport() {
+  let overlay = document.getElementById('drop-overlay')
+  if (!overlay) {
+    overlay = document.createElement('div')
+    overlay.id = 'drop-overlay'
+    overlay.className = 'drop-overlay'
+    overlay.innerHTML = '<div class="drop-card"><div class="drop-ico">⤓</div><div class="drop-title">松开导入本地库</div><div class="drop-sub">支持视频（MKV / MP4 / WebM）、漫画（CBZ / ZIP）、小说（EPUB / TXT），也可拖整个文件夹</div></div>'
+    document.body.append(overlay)
+  }
+  let depth = 0
+  const hasFiles = (e) => Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes('Files')
+  const hide = () => { depth = 0; overlay.classList.remove('is-on') }
+  window.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    depth++
+    overlay.classList.add('is-on')
+  })
+  window.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+  })
+  window.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return
+    depth = Math.max(0, depth - 1)
+    if (depth === 0) overlay.classList.remove('is-on')
+  })
+  window.addEventListener('drop', async (e) => {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    hide()
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || [])
+    const paths = files.map((f) => (DS && DS.pathForFile ? DS.pathForFile(f) : f.path || '')).filter(Boolean)
+    if (!paths.length) {
+      toast('没有拿到文件路径，请拖动本地文件或文件夹，而不是网页内容')
+      return
+    }
+    try {
+      const r = await api('local:import', { paths, section: S.section })
+      const n = (r.imported || []).length
+      const sk = (r.skipped || []).length
+      invalidateLocal()
+      if (n) toast(`已导入 ${n} 项到「本地」库${sk ? `（跳过 ${sk} 项）` : ''}`)
+      else toast((r.skipped && r.skipped[0] && r.skipped[0].reason) || '没有可导入的文件（支持视频 / CBZ / EPUB / TXT）')
+      if (n && S.route && S.route.name === 'local') render()
+    } catch (err) {
+      toast(`导入失败：${(err && err.message) || '未知错误'}`)
+    }
+  })
+  window.addEventListener('dragover', (e) => e.preventDefault())
+  window.addEventListener('drop', (e) => e.preventDefault())
 }
 
 boot()

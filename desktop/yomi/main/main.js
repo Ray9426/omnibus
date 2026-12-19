@@ -32,6 +32,8 @@ const RENDERER = path.join(__dirname, '..', 'renderer')
 let win, store, api
 
 const zipUrl = (file, entry) => `deepsync://zip/?p=${b64(file)}&e=${encodeURIComponent(entry)}`
+const mediaUrl = (p) => `deepsync://media/?p=${b64(p)}`
+const push = (channel, payload) => { try { if (win && !win.isDestroyed()) win.webContents.send(channel, payload) } catch { /* 忽略 */ } }
 
 function toResponse(r) {
   const body = r.body && typeof r.body.pipe === 'function' ? Readable.toWeb(r.body) : r.body
@@ -88,15 +90,18 @@ const fromApp = (e) => !!e.senderFrame && e.senderFrame.url.startsWith('deepsync
 if (gotLock) app.whenReady().then(() => {
   store = new Store(app.getPath('userData'))
   api = createApi({
-    store, safeStorage, openExternal: (u) => (/^https?:\/\//.test(u) ? shell.openExternal(u) : undefined), zipUrl, proxyUrl: proxyUrlFor('deepsync://proxy/'), streamUrl: streamUrlFor('deepsync://stream/'),
+    store, safeStorage, openExternal: (u) => (/^https?:\/\//.test(u) ? shell.openExternal(u) : undefined), zipUrl, mediaUrl, proxyUrl: proxyUrlFor('deepsync://proxy/'), streamUrl: streamUrlFor('deepsync://stream/'),
     fetchImpl: createNetFetch(),
+    push,
+    notify: (n) => (isWin && winx ? winx.notify({ ...n, force: true }) : false),
     dialogs: {
       folder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory'] })).filePaths[0],
       file: async (kind) => {
-        const filters = { video: ['mkv', 'mp4', 'webm', 'avi', 'mov'], comic: ['cbz', 'zip'], epub: ['epub'] }[kind]
+        const filters = { video: ['mkv', 'mp4', 'webm', 'avi', 'mov'], comic: ['cbz', 'zip'], epub: ['epub', 'txt'] }[kind]
         return (await dialog.showOpenDialog(win, { properties: ['openFile'], filters: filters && [{ name: kind, extensions: filters }] })).filePaths[0]
       },
       openDataDir: () => shell.openPath(app.getPath('userData')),
+      openDownloads: () => shell.openPath(path.join(app.getPath('userData'), 'downloads')),
     },
   })
   if (isWin) {

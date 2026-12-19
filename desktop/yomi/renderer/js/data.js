@@ -6,6 +6,17 @@ export const D = {
   trackers: null, // tracker:status 的返回：{ active, providers }
   syncing: false,
   lastSync: null, // { provider, report, at }
+  updates: { lastCheckAt: 0, items: [] }, // 阶段 5：追更检查的更新列表
+}
+
+export async function loadUpdates() {
+  try {
+    const r = await api('updates:list')
+    D.updates = { lastCheckAt: (r && r.lastCheckAt) || 0, items: Array.isArray(r && r.items) ? r.items : [] }
+  } catch {
+    D.updates = { lastCheckAt: 0, items: [] }
+  }
+  return D.updates
 }
 
 export async function loadLibrary() {

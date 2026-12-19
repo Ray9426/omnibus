@@ -18,6 +18,8 @@ const routeKeyOf = (r) => `${r.section}|${r.provider}|${r.id}`
 const epUnit = (section) => (section === 'anime' ? '集' : '话')
 
 async function loadWorkDetail(route) {
+  if (route.provider === 'local') return api('local:detail', { section: route.section, id: route.id })
+  if (route.provider === 'offline') return api('dl:detail', { id: route.id })
   const ck = `${route.section}|${route.provider}|${route.id}`
   const cached = C.detail[ck]
   if (cached && cached.data) return cached.data
@@ -34,19 +36,21 @@ function settingDanmakuDefaults() {
 // ---- 构建 DOM -------------------------------------------------------------------------------------------------------------
 function build(st) {
   const { route } = st
-  const detailHref = `#/${route.section}/work/${route.provider}/${encodeURIComponent(route.id)}`
+  const localish = route.provider === 'local' || route.provider === 'offline'
+  const detailHref = localish ? `#/${route.section}/local` : `#/${route.section}/work/${route.provider}/${encodeURIComponent(route.id)}`
 
   // 顶栏
   st.elTitle = h('div', { class: 'pl-top-title' }, '正在加载…')
   st.elBadge = h('span', { class: 'tk-badge' }, '未匹配')
   st.elProgressBadge = h('span', { class: 'tk-badge' }, '')
-  const backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => go(detailHref) }, h('span', null, '← 返回详情'))
-  const srcBtn = h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'switch-source', onclick: () => openSrcPanel(st) }, icon('refresh', 15), h('span', null, '换源'))
+  const backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => go(detailHref) }, h('span', null, localish ? '← 返回本地' : '← 返回详情'))
+  const srcBtn = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'switch-source', onclick: () => openSrcPanel(st) }, icon('refresh', 15), h('span', null, '换源'))
+  st.btnDl = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'download', title: '下载本集到离线库', onclick: () => downloadCurrent(st) }, icon('download', 15), h('span', null, '下载本集'))
   st.elTopSource = h('span', { class: 'pl-top-src', 'data-role': 'source-name' }, '')
   const top = h('div', { class: 'pl-top' },
     backBtn,
     h('div', { class: 'pl-top-info' }, st.elTitle, h('div', { class: 'pl-top-sub' }, st.elBadge, st.elProgressBadge, st.elTopSource)),
-    h('div', { class: 'pl-top-actions' }, srcBtn))
+    h('div', { class: 'pl-top-actions' }, st.btnDl, srcBtn))
 
   // 播放区
   st.video = h('video', { class: 'pl-video', playsinline: true, preload: 'metadata' })
@@ -215,7 +219,7 @@ function setCenter(st, mode, text) {
           ? h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'go-settings', onclick: () => go('#/settings') }, '去设置添加源 →')
           : null,
         h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'retry', onclick: () => startWatch(st, true) }, '重试'),
-        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'open-src', onclick: () => openSrcPanel(st) }, '换源'))))
+        st.route.provider === 'local' || st.route.provider === 'offline' ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'open-src', onclick: () => openSrcPanel(st) }, '换源'))))
   } else if (mode === 'next') {
     c.append(h('div', { class: 'pl-center-text pl-next-hint' }, text || '即将播放下一集…'))
   } else if (mode === 'ended') {
@@ -444,6 +448,12 @@ function resetPlayer(st) {
   st.videoIdx = 0
   st.btnQuality.textContent = '线路'
   st.dmMsg = ''
+  if (st.btnDl) {
+    st.dlId = 0
+    st.dlIndex = -1
+    st.dlState = ''
+    setDlButton(st, 'idle')
+  }
 }
 
 async function startWatch(st, force = false) {
@@ -458,6 +468,13 @@ async function startWatch(st, force = false) {
     if (!st.item) throw new Error('无法建立本地库记录')
     updateLibraryBadges(st)
     st.resolveText = ''
+    if (st.route.provider === 'local' || st.route.provider === 'offline') {
+      const local = st.route.provider === 'local'
+      const res = { sourceId: st.route.provider, sourceName: local ? '本地文件' : '离线缓存', sourceLang: '', detail: d, matched: st.route.provider }
+      if (st.destroyed) return
+      applyResolved(st, res, { initial: true })
+      return
+    }
     const res = await resolveSource(st.item, d, {
       ignoreSaved: force && st.forceReauto,
       onProgress: ({ text }) => { st.resolveText = text; setCenter(st, 'loading', text) },
@@ -478,7 +495,7 @@ function applyResolved(st, res, { initial = false } = {}) {
   st.chapters = res.detail.chapters || []
   st.elBadge.textContent = `${res.sourceName}${res.sourceLang ? ` · ${res.sourceLang}` : ''}`
   st.elBadge.className = 'tk-badge is-on'
-  st.elTopSource.textContent = res.matched === 'saved' ? '上次保存的源' : res.matched === 'manual' ? '手动换源（已记住）' : '自动匹配'
+  st.elTopSource.textContent = res.matched === 'local' ? '直接读取本机文件' : res.matched === 'offline' ? '离线缓存 · 断网也能看' : res.matched === 'saved' ? '上次保存的源' : res.matched === 'manual' ? '手动换源（已记住）' : '自动匹配'
   st.epCount.textContent = `共 ${st.chapters.length} ${epUnit(st.route.section)}`
   if (!st.chapters.length) {
     st.errTitle = '这个源里没有可播放的条目'
@@ -551,17 +568,33 @@ async function playEpisode(st, idx, { startPos = 0 } = {}) {
   const c = st.chapters[idx]
   const label = chapterLabel(c)
   st.titleEl.textContent = `第 ${idx + 1} ${epUnit(st.route.section)} · ${label}`
-  st.metaLine.textContent = `正在获取「${st.resolved.sourceName}」的播放地址…`
-  setCenter(st, 'loading', '正在获取播放地址…')
+  const localish = st.route.provider === 'local' || st.route.provider === 'offline'
+  st.metaLine.textContent = localish
+    ? (st.route.provider === 'local' ? '正在读取本机视频文件…' : '正在读取离线缓存…')
+    : `正在获取「${st.resolved.sourceName}」的播放地址…`
+  setCenter(st, 'loading', localish ? '正在打开…' : '正在获取播放地址…')
   st.root.dataset.state = 'playing'
   try {
-    const videos = await api('ext:videos', { sourceId: st.resolved.sourceId, episode: c })
-    if (st.destroyed) return
-    if (!Array.isArray(videos) || !videos.length) throw new Error('这个源没有返回可播放的地址')
-    st.videos = videos
-    st.videoIdx = 0
-    st.btnQuality.textContent = `线路·${videos[0].title || videos[0].quality || '默认'}`
-    const s = await api('ext:stream', { video: videos[0] })
+    let s
+    if (st.route.provider === 'local') {
+      if (!c.file) throw new Error('这条本地记录没有文件路径')
+      st.videos = [{ title: '本地文件', url: c.file }]
+      st.videoIdx = 0
+      st.btnQuality.textContent = '本地文件'
+      s = await api('local:stream', { path: c.file })
+    } else if (st.route.provider === 'offline') {
+      st.videos = [{ title: '离线缓存', url: '' }]
+      st.videoIdx = 0
+      st.btnQuality.textContent = '离线缓存'
+      s = await api('dl:stream', { id: st.route.id, index: c.sourceIndex != null ? c.sourceIndex : c.index })
+    } else {
+      const videos = await api('ext:videos', { sourceId: st.resolved.sourceId, episode: c })
+      if (!Array.isArray(videos) || !videos.length) throw new Error('这个源没有返回可播放的地址')
+      st.videos = videos
+      st.videoIdx = 0
+      st.btnQuality.textContent = `线路·${videos[0].title || videos[0].quality || '默认'}`
+      s = await api('ext:stream', { video: videos[0] })
+    }
     if (st.destroyed) return
     applyStream(st, s, { startPos })
   } catch (e) {
@@ -570,10 +603,69 @@ async function playEpisode(st, idx, { startPos = 0 } = {}) {
   }
 }
 
+// ---- 离线下载当前集（阶段 5） ---------------------------------------------------------------------------------------------
+async function downloadCurrent(st) {
+  if (!st.item || st.currentEp < 0) return
+  const idx = st.currentEp
+  const c = st.chapters[idx]
+  if (!c) return
+  if (st.dlId && st.dlIndex === idx && st.dlState === 'done') { toast('这一集已经下载好了，可在「本地」页离线观看'); return }
+  try {
+    const w = await api('dl:start', {
+      mode: 'anime', workKey: st.item.key, title: st.detail.title || st.item.title,
+      cover: st.item.cover || st.detail.cover || '',
+      sourceId: st.resolved.sourceId, sourceName: st.resolved.sourceName,
+      chapters: [{ index: idx, name: chapterLabel(c), chapter: c }],
+    })
+    if (!w) return
+    const ch = (w.chapters || []).find((x) => x.index === idx)
+    st.dlId = w.id
+    st.dlIndex = idx
+    st.dlState = ch ? ch.state : 'pending'
+    if (st.dlState === 'done') { setDlButton(st, 'done'); toast('这一集已经下载好了，可在「本地」页离线观看'); return }
+    setDlButton(st, 'busy', Math.round(((ch && ch.progress) || 0) * 100))
+    bindDlEvents(st)
+    toast('已开始下载本集到离线库')
+  } catch (e) {
+    toast(`下载失败：${friendlyError(e)}`)
+  }
+}
+function setDlButton(st, mode, pct = 0) {
+  const b = st.btnDl
+  if (!b) return
+  b.disabled = mode !== 'idle'
+  const label = mode === 'done' ? '已下载 ✓' : mode === 'error' ? '下载失败，重试' : mode === 'busy' ? `下载中 ${pct || 0}%` : '下载本集'
+  b.replaceChildren(icon(mode === 'done' ? 'check' : 'download', 15), h('span', null, label))
+  b.classList.toggle('is-done', mode === 'done')
+}
+function bindDlEvents(st) {
+  if (st.onDl) window.removeEventListener('om:dl', st.onDl)
+  st.onDl = (e) => {
+    const ev = e.detail || {}
+    if (st.destroyed || ev.id !== st.dlId || ev.index !== st.dlIndex) return
+    if (ev.type !== 'progress') return
+    if (ev.state === 'downloading') { st.dlState = 'downloading'; setDlButton(st, 'busy', Math.round((ev.progress || 0) * 100)) }
+    else if (ev.state === 'done') {
+      st.dlState = 'done'
+      setDlButton(st, 'done')
+      toast(`第 ${st.dlIndex + 1} 集已下载，断网也能看`)
+    } else if (ev.state === 'error') {
+      st.dlState = 'error'
+      setDlButton(st, 'error')
+      toast(`下载失败：${ev.error || '未知错误'}`)
+    }
+  }
+  window.addEventListener('om:dl', st.onDl)
+}
+
 function applyStream(st, s, { startPos = 0 } = {}) {
   st.stream = s
   const v = st.video
-  const title = (st.videos[st.videoIdx] && (st.videos[st.videoIdx].title || st.videos[st.videoIdx].quality)) || ''
+  const localish = st.route.provider === 'local' || st.route.provider === 'offline'
+  const epCur = st.chapters && st.chapters[st.currentEp]
+  const title = localish
+    ? ((epCur && epCur.name) || (epCur && epCur.file ? String(epCur.file).split(/[\\/]/).pop() : '') || '')
+    : ((st.videos[st.videoIdx] && (st.videos[st.videoIdx].title || st.videos[st.videoIdx].quality)) || '')
   st.metaLine.textContent = `${st.resolved.sourceName}${title ? ` · ${title}` : ''} · ${st.resolved.detail.title || ''}`
   // 字幕轨（排除标成弹幕的轨道）
   st.subs = (s.subtitles || []).filter((t) => t && t.url && !/弹幕|danmaku|comment/i.test(t.label || '')).map((t) => ({ label: t.label || '字幕', url: t.url, cues: [], loaded: false, loading: false }))
@@ -984,6 +1076,7 @@ export function disposeWatch() {
     if (st.raf) cancelAnimationFrame(st.raf)
     if (st.nextTimer) clearTimeout(st.nextTimer)
     window.removeEventListener('keydown', st.onKey)
+    window.removeEventListener('om:dl', st.onDl)
     document.removeEventListener('fullscreenchange', st.onFsChange)
     try { saveResume(st, true) } catch { /* 忽略 */ }
     if (st.hlsObj) { try { st.hlsObj.destroy() } catch { /* 忽略 */ } }

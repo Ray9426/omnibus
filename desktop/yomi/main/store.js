@@ -34,6 +34,8 @@ const DEFAULTS = {
   demo: false,
   hiddenCarousels: [], // keys of HomeCarousel rows that are switched off
   libraryPaths: { anime: [], manga: [], novel: [] },
+  localFiles: { anime: [], manga: [], novel: [] }, // 拖拽导入的单个文件（原地引用，不复制）
+  updates: { auto: true, intervalMin: 30, notify: true }, // 追更检查：后台定时 + Windows 通知
   player: { mode: 'builtin', mpvPath: 'mpv', autoPick: true, quality: 'auto', audio: 'sub', subLang: 'en', autoNext: true, skipSeconds: 85, endSkip: 85, volumeScope: process.platform === 'win32' ? 'player' : 'system' }, // mode: builtin | mpv；skipSeconds 片头秒数，endSkip 距片尾还剩多少秒时出现「跳过片尾」
   // 弹幕默认值与弹弹play 开放平台凭证（AppSecret 只在主进程，不进 publicSettings）
   danmaku: { show: true, opacity: 1, size: 24, speed: 1, area: 1, dandanAppId: '', dandanAppSecret: '' },

@@ -1,15 +1,19 @@
 'use strict'
 const fs = require('fs')
 const path = require('path')
+const crypto = require('crypto')
 const { openCached, IMAGE_RE, natural } = require('./zip')
 const { openEpub } = require('./epub')
 
 const VIDEO_RE = /\.(mkv|mp4|webm|avi|mov|m4v|ts)$/i
 const COMIC_RE = /\.(cbz|zip)$/i
 const EPUB_RE = /\.epub$/i
+const TXT_RE = /\.txt$/i
 
 const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 const key = (type, title) => `${type}:${norm(title)}`
+// 稳定的本地作品 id：同一文件夹 / 标题重新扫描后不变，本地库进度与断点才能对上。
+const localId = (k) => 'l' + crypto.createHash('sha1').update(String(k)).digest('hex').slice(0, 12)
 
 function cleanTitle(s) {
   return s
@@ -47,6 +51,11 @@ function parseChapter(name, fallback) {
 async function* walk(dir, depth = 0) {
   let items
   try {
+    const st = await fs.promises.stat(dir)
+    if (st.isFile()) {
+      yield { file: dir, name: path.basename(dir), depth }
+      return
+    }
     items = await fs.promises.readdir(dir, { withFileTypes: true })
   } catch {
     return
@@ -71,7 +80,7 @@ async function scanAnime(roots) {
       if (!title || title.length < 2) title = cleanTitle(parent)
       const k = key('anime', title)
       const size = (await fs.promises.stat(it.file)).size
-      if (!groups.has(k)) groups.set(k, { key: k, type: 'anime', title, files: [] })
+      if (!groups.has(k)) groups.set(k, { id: localId(k), key: k, type: 'anime', title, files: [] })
       groups.get(k).files.push({ path: it.file, name: it.name, episode, size })
     }
   const out = [...groups.values()]
@@ -83,10 +92,21 @@ async function scanManga(roots) {
   const groups = new Map()
   const add = (title, f) => {
     const k = key('manga', title)
-    if (!groups.has(k)) groups.set(k, { key: k, type: 'manga', title, files: [] })
+    if (!groups.has(k)) groups.set(k, { id: localId(k), key: k, type: 'manga', title, files: [] })
     groups.get(k).files.push(f)
   }
   for (const root of roots) {
+    const rootStat = await fs.promises.stat(root).catch(() => null)
+    if (!rootStat) continue
+    if (rootStat.isFile()) {
+      if (COMIC_RE.test(path.basename(root))) {
+        const base = path.basename(root)
+        add(cleanTitle(base.replace(/\.[^.]+$/, '').replace(/[\s._-]*(?:ch(?:apter)?\.?\s*|c|v|vol\.?\s*)?\d+(?:\.\d+)?$/i, '')) || cleanTitle(base), {
+          path: root, name: base, kind: 'cbz', chapter: parseChapter(base, 1),
+        })
+      }
+      continue
+    }
     const top = await fs.promises.readdir(root, { withFileTypes: true }).catch(() => [])
     for (const t of top) {
       if (t.name.startsWith('.')) continue
@@ -121,15 +141,22 @@ async function scanNovels(roots) {
   const out = []
   for (const root of roots)
     for await (const it of walk(root)) {
-      if (!it.file || !EPUB_RE.test(it.name)) continue
-      let title = cleanTitle(it.name.replace(/\.epub$/i, ''))
+      if (!it.file || !(EPUB_RE.test(it.name) || TXT_RE.test(it.name))) continue
+      let title = cleanTitle(it.name.replace(/\.epub$/i, '').replace(/\.txt$/i, ''))
       let author
-      try {
-        const info = await openEpub(it.file)
-        title = info.title || title
-        author = info.author
-      } catch {}
-      out.push({ key: key('novel', title), type: 'novel', title, author, files: [{ path: it.file, name: it.name, kind: 'epub', size: (await fs.promises.stat(it.file)).size }] })
+      let kind = 'epub'
+      if (TXT_RE.test(it.name)) {
+        kind = 'txt'
+        title = cleanTitle(it.name.replace(/\.txt$/i, ''))
+      } else {
+        try {
+          const info = await openEpub(it.file)
+          title = info.title || title
+          author = info.author
+        } catch {}
+      }
+      const k = key('novel', title)
+      out.push({ id: localId(k), key: k, type: 'novel', title, author, files: [{ path: it.file, name: it.name, kind, size: (await fs.promises.stat(it.file)).size }] })
     }
   return out.sort((a, b) => natural(a.title, b.title))
 }
@@ -149,4 +176,4 @@ async function chapterPages(file) {
   return zip.list().filter((n) => IMAGE_RE.test(n) && !/(^|\/)__MACOSX\//.test(n)).sort(natural).map((n) => ({ kind: 'zip', path: file.path, entry: n }))
 }
 
-module.exports = { scan, chapterPages, parseEpisode, parseChapter, cleanTitle, norm }
+module.exports = { scan, chapterPages, parseEpisode, parseChapter, cleanTitle, norm, localId, VIDEO_RE, COMIC_RE, EPUB_RE, TXT_RE }
