@@ -93,6 +93,40 @@ export function go(hash) {
   location.hash = hash
 }
 
+// 路由来源：app.js 在每次新历史记录渲染时把上一页的 hash 记进 history.state.__om.from
+export function routeOrigin() {
+  const st = history.state
+  return st && st.__om && typeof st.__om.from === 'string' ? st.__om.from : ''
+}
+
+const normHash = (h) => {
+  try { return decodeURIComponent(String(h || '')) } catch { return String(h || '') }
+}
+
+// 详情页「← 返回」：沿真实链路退回上一页（书架 / 搜索 / 发现 / 本地 / 上一个详情）；不退回阅读 / 播放页
+export function backInChain(fallback) {
+  const from = routeOrigin()
+  if (from && !/^#\/(?:anime|manga|novel)\/(?:read|watch)(?:\/|$)/.test(from)) {
+    history.back()
+    return
+  }
+  go(fallback)
+}
+
+// 阅读 / 播放页回详情：上一页就是目标页时直接后退（保留原详情页的返回链路）；否则用替换，不把阅读页压进返回链
+export function returnToRoute(hash) {
+  if (!hash) return
+  const from = routeOrigin()
+  if (from && normHash(from) === normHash(hash)) { history.back(); return }
+  if (normHash(location.hash) === normHash(hash)) return
+  try {
+    history.replaceState({ ...(history.state || {}), __om: { from } }, '', hash)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  } catch {
+    location.replace(hash)
+  }
+}
+
 let toastTimer = 0
 export function toast(message) {
   const el = document.getElementById('toast')

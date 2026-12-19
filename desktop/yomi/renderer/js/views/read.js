@@ -1,6 +1,6 @@
 // 漫画 / 小说阅读页（阶段 4）：自动匹配源（可手动换源）→ 章节目录 → 漫画（单页翻页 / 条漫纵向滚动，适应宽度/高度）/ 小说（字号、行距、宽度、三套底色）
 // → 到末页或滚动 ≥95% 自动记进度，滚动/翻页位置作为断点保存，下次打开续读。
-import { h, S, api, toast, go } from '../core.js'
+import { h, S, api, toast, go, returnToRoute } from '../core.js'
 import { icon } from '../icons.js'
 import { D, loadShelf, friendlyError } from '../data.js'
 import { C, modeLabel } from '../catalog.js'
@@ -58,7 +58,7 @@ function build(st) {
   st.elSub = h('div', { class: 'rd-top-sub' }, '')
 
   st.topActions = h('div', { class: 'rd-top-actions' })
-  st.backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => go(st.detailHref) }, h('span', null, localish ? '← 返回本地' : '← 返回详情'))
+  st.backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => returnToRoute(st.detailHref) }, h('span', null, localish ? '← 返回本地' : '← 返回详情'))
 
   // 漫画工具条
   if (!st.isNovel) {

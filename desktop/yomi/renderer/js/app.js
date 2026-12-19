@@ -72,6 +72,7 @@ const SEC_CARD_OFFSET = 418 // 提示卡放在弧线左侧的横向偏移（228 
 const SEC_HOLD_MS = 160
 let secDial = null
 let secHold = null
+let lastRenderedHash = ''
 
 function ensureSecDial() {
   if (secDial) return secDial
@@ -273,6 +274,13 @@ function normalizeTrackHash() {
 
 function render() {
   normalizeTrackHash()
+  // 给每一条新的历史记录记下来源页 hash（返回键按真实链路退回；刷新 / 后退时保留原记录）
+  const rawHash = location.hash || ''
+  if (!(history.state && history.state.__om && typeof history.state.__om.from === 'string')) {
+    const from = lastRenderedHash && lastRenderedHash !== rawHash ? lastRenderedHash : ''
+    try { history.replaceState({ ...(history.state || {}), __om: { from } }, '', location.href) } catch { /* 忽略 */ }
+  }
+  lastRenderedHash = rawHash
   const route = parseHash()
   S.route = route
   // 播放页 / 阅读页是全屏内容，收起右下角的板块方块，避免挡住播放器和翻页控件。

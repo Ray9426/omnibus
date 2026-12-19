@@ -1,7 +1,7 @@
 // 作品详情页：简介 / 评分 / 信息 / 角色 / 制作 / 关联条目 / 章节 / 短评
 // + 书架管理区（状态、进度、评分、书签、分类、连载状态、R18、更新频率、语言、移出书架）。
 // 支持三种来源：目录源（Bangumi / AniList / MAL）、本地导入/手动作品（provider=local）、离线下载（provider=offline）。
-import { h, api, toast, requestRender, go } from '../core.js'
+import { h, api, toast, requestRender, go, backInChain } from '../core.js'
 import { icon } from '../icons.js'
 import { D, loadShelf, friendlyError, statusLabel, unitLabel, STATUS_ORDER } from '../data.js'
 import { C, metaName, fmtScore, fmtCount, modeLabel, unitOf } from '../catalog.js'
@@ -152,7 +152,7 @@ async function loadMoreComments(route, d) {
 
 function backLink(route) {
   return h('div', { class: 'dt-top' },
-    h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => go(`#/${route.section}/home`) },
+    h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => backInChain(`#/${route.section}/home`) },
       h('span', null, '← 返回')),
     h('span', { class: 'dt-top-crumb' }, `${modeLabel(route.section)} · 作品详情`))
 }

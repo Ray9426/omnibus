@@ -1,6 +1,6 @@
 // 在线观看页（阶段 4）：自动匹配源（中文优先 + 记住用过的）→ 选集 → 播放器（线路 / 清晰度 / 倍速 / 字幕 / 跳片头尾 / 弹幕三来源）→ 进度与断点自动记。
 // 这个页面自己管理 DOM（不随 requestRender 重建），保证 <video> 不被打断；离开路由时由 app.js 调 disposeWatch()。
-import { h, S, api, toast, go } from '../core.js'
+import { h, S, api, toast, go, returnToRoute } from '../core.js'
 import { icon } from '../icons.js'
 import { D, loadShelf, friendlyError } from '../data.js'
 import { C, modeLabel } from '../catalog.js'
@@ -43,7 +43,7 @@ function build(st) {
   st.elTitle = h('div', { class: 'pl-top-title' }, '正在加载…')
   st.elBadge = h('span', { class: 'tk-badge' }, '未匹配')
   st.elProgressBadge = h('span', { class: 'tk-badge' }, '')
-  const backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => go(detailHref) }, h('span', null, localish ? '← 返回本地' : '← 返回详情'))
+  const backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => returnToRoute(detailHref) }, h('span', null, localish ? '← 返回本地' : '← 返回详情'))
   const srcBtn = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'switch-source', onclick: () => openSrcPanel(st) }, icon('refresh', 15), h('span', null, '换源'))
   st.btnDl = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'download', title: '下载本集到离线库', onclick: () => downloadCurrent(st) }, icon('download', 15), h('span', null, '下载本集'))
   st.elTopSource = h('span', { class: 'pl-top-src', 'data-role': 'source-name' }, '')
@@ -229,7 +229,7 @@ function setCenter(st, mode, text) {
       h('div', { class: 'pl-error-sub' }, `本作共 ${st.chapters.length} ${epUnit(st.route.section)}，进度与断点都已保存。`),
       h('div', { class: 'pl-error-actions' },
         h('button', { class: 'btn btn-soft btn-sm', type: 'button', onclick: () => playEpisode(st, st.chapters.length - 1, { startPos: 0 }) }, '重看最后一集'),
-        h('button', { class: 'btn btn-accent btn-sm', type: 'button', onclick: () => go(`#/${st.route.section}/work/${st.route.provider}/${encodeURIComponent(st.route.id)}`) }, '返回详情'))))
+        h('button', { class: 'btn btn-accent btn-sm', type: 'button', onclick: () => returnToRoute(`#/${st.route.section}/work/${st.route.provider}/${encodeURIComponent(st.route.id)}`) }, '返回详情'))))
   }
 }
 
