@@ -152,7 +152,7 @@ async function loadMoreComments(route, d) {
 
 function backLink(route) {
   return h('div', { class: 'dt-top' },
-    h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => { if (history.length > 1) history.back(); else location.hash = `#/${route.section}/home` } },
+    h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => go(`#/${route.section}/home`) },
       h('span', null, '← 返回')),
     h('span', { class: 'dt-top-crumb' }, `${modeLabel(route.section)} · 作品详情`))
 }
