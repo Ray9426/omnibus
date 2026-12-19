@@ -2,7 +2,7 @@
   "name": "yomi",
   "productName": "Omnibus-W",
   "version": "0.5.0",
-  "description": "Yomi: anime, manga and light novels on Windows, with tracker sync (part of the DeepSync project)",
+  "description": "Omnibus-W: a Windows desktop client for anime, manga and light novels, rebuilt on the Yomi/DeepSync framework.",
   "main": "main/main.js",
   "license": "GPL-3.0-only",
   "scripts": {

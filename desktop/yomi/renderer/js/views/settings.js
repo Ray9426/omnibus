@@ -29,6 +29,25 @@ const ex = {
 }
 // 弹弹play 凭证草稿（输入到一半的值；保存成功后清空，回到设置里的值）
 const dd = { appId: null, secret: '' }
+// 关于区块：应用版本号（从主进程取一次）
+const ab = { version: '', loaded: false }
+const PROJECT_URL = 'https://github.com/Ray9426/omnibus'
+
+function loadAbout() {
+  if (ab.loaded) return
+  ab.loaded = true
+  try {
+    const fn = window.deepsync && window.deepsync.win && window.deepsync.win.info
+    if (!fn) return
+    Promise.resolve(fn()).then((x) => {
+      if (x && x.version && ab.version !== x.version) { ab.version = x.version; requestRender() }
+    }).catch(() => {})
+  } catch { /* 取不到版本号就只显示名称 */ }
+}
+
+function openProject() {
+  api('app:openExternal', { url: PROJECT_URL }).catch(() => toast('打不开外部链接'))
+}
 
 async function loadExtensions() {
   if (ex.loading) return
@@ -709,8 +728,29 @@ function trackerBlock() {
       h('div', { class: 'tk-list' }, ...cards)))
 }
 
+function aboutBlock() {
+  return h('section', { class: 'set-block about-block', 'data-block': 'about' },
+    h('h2', { class: 'set-h2' }, '关于'),
+    h('div', { class: 'card set-card about-card' },
+      h('div', { class: 'about-head' },
+        h('div', { class: 'about-brand' },
+          h('div', { class: 'about-mark' }, icon('book', 20)),
+          h('div', null,
+            h('div', { class: 'about-name' }, 'Omnibus-W', ab.version ? h('span', { class: 'about-ver' }, `v${ab.version}`) : null),
+            h('div', { class: 'set-hint' }, '追番 · 追漫 · 追轻小说 · Windows 桌面端'))),
+        h('span', { class: 'about-license' }, 'GPL-3.0')),
+      h('div', { class: 'set-row about-row' },
+        h('div', { class: 'about-link-info' },
+          h('div', { class: 'set-label' }, '项目地址'),
+          h('code', { class: 'about-url' }, PROJECT_URL)),
+        h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'open-project', title: '在浏览器打开 GitHub 项目主页', onclick: openProject },
+          icon('info', 14), h('span', null, '打开 GitHub ↗'))),
+      h('div', { class: 'set-hint' }, '源码、版本说明和问题反馈都在 GitHub；点右侧按钮会用系统默认浏览器打开。')))
+}
+
 export function settingsView() {
   if (!D.trackers) loadTrackers().then(() => requestRender()).catch(() => {})
+  loadAbout()
   const st = normalizeTheme(S.settings || {})
   const resolved = resolvedMode(st.colorMode)
 
@@ -753,5 +793,6 @@ export function settingsView() {
     trackerBlock(),
     extensionsBlock(),
     danmakuBlock(),
-    storageBlock())
+    storageBlock(),
+    aboutBlock())
 }
