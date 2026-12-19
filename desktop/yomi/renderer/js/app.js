@@ -2,6 +2,7 @@
 import { h, S, SECTIONS, SECTION_ORDER, PAGES, api, toast, parseHash, sectionOf, mount, go } from './core.js'
 import { applyTheme } from './theme.js'
 import { icon } from './icons.js'
+import { loadLibrary, loadTrackers } from './data.js'
 import { homeView } from './views/home.js'
 import { discoverView } from './views/discover.js'
 import { searchView } from './views/search.js'
@@ -86,9 +87,13 @@ function render() {
   markActive(route)
   const view = route.name === 'settings' ? settingsView() : (VIEWS[route.name] || homeView)(route.section || S.section)
   const host = document.getElementById('view')
-  if (host) host.replaceChildren(view)
   const main = document.getElementById('main')
-  if (main) main.scrollTop = 0
+  // 同一页面内的重绘（改设置、改进度等）保留滚动位置；换页面才回到顶部
+  const routeKey = `${route.name}:${route.section || ''}`
+  const keepScroll = main && routeKey === S.renderedKey ? main.scrollTop : 0
+  if (host) host.replaceChildren(view)
+  if (main) main.scrollTop = keepScroll
+  S.renderedKey = routeKey
 }
 
 async function boot() {
@@ -106,6 +111,9 @@ async function boot() {
   }
   S.section = sectionOf(S.settings && S.settings.mode)
   applyTheme(S.settings || {})
+
+  // 本地库与追踪状态：取不到也照常进入界面（各页面按空数据渲染）
+  await Promise.allSettled([loadLibrary(), loadTrackers()])
 
   buildSidebar()
   window.addEventListener('hashchange', render)

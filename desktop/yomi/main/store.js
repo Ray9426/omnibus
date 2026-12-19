@@ -36,8 +36,10 @@ const DEFAULTS = {
   libraryPaths: { anime: [], manga: [], novel: [] },
   player: { mode: 'builtin', mpvPath: 'mpv', autoPick: true, quality: 'auto', audio: 'sub', subLang: 'en', autoNext: true, skipSeconds: 85, volumeScope: process.platform === 'win32' ? 'player' : 'system' }, // mode: builtin | mpv
   trackers: {
+    active: 'local', // local | bangumi | anilist | mal：当前启用哪一家做追踪同步（local = 只用本地库，不登录也能用）
     anilist: { clientId: '56845', token: '', user: null }, // the app's own AniList client (redirect: https://anilist.co/api/v2/oauth/pin)
-    mal: { token: '' },
+    bangumi: { token: '', user: null }, // Bangumi Access Token（https://next.bgm.tv/demo/access-token）
+    mal: { token: '', clientId: '', user: null }, // MyAnimeList OAuth 访问令牌 + 可选的自家 Client ID
     mangabaka: { token: '' },
   },
   sources: { mangadex: true },
@@ -160,6 +162,7 @@ class Store {
   publicSettings() {
     const s = JSON.parse(JSON.stringify(this.settings))
     for (const t of Object.values(s.trackers)) {
+      if (!t || typeof t !== 'object') continue // active 是字符串，跳过
       t.connected = !!t.token
       delete t.token
     }

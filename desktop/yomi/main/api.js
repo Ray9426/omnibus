@@ -13,9 +13,13 @@ const mangadex = require('./sources/mangadex')
 const extensionsManager = require('./extensions/manager')
 const sysvolume = require('./sysvolume')
 const cloudSync = require('./sync')
+const { Library, syncLibrary } = require('./library')
+const { createTrackerHub } = require('./trackers')
 
 function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}, fetchImpl, openExternal, safeStorage, autoSync = true, syncFetch }) {
   const al = createClient({ getToken: () => store.settings.trackers.anilist.token, cache: store.cache, fetchImpl })
+  const library = new Library({ dir: store.dir })
+  const trackers = createTrackerHub({ store, fetchImpl, al })
   const metadata = metadataLib.createMetadata({ fetchImpl, cache: store.cache, getHideAdult: () => store.settings.hideAdult, getClientId: () => store.settings.trackers.mal?.clientId })
   const sources = { mangadex: mangadex.create({ fetchImpl, getHideAdult: () => store.settings.hideAdult }) }
   const ext = extensionsManager.create({ dir: store.dir, store, fetchImpl, proxyUrl })
@@ -50,6 +54,47 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       // Tokens arrive here only from the Trackers screen.
       store.patchSettings(patch)
       return store.publicSettings()
+    },
+
+    // ---- 本地库 + 追踪（阶段 2）：本地优先，不登录也能用；绑定 Bangumi / AniList / MAL 后同步 ----
+    'tracker:status': async () => trackers.status(),
+    'tracker:setActive': async ({ provider }) => trackers.setActive(provider),
+    'tracker:login': async ({ provider, token, clientId }) => ({ user: await trackers.login(provider, { token, clientId }), status: trackers.status() }),
+    'tracker:logout': async ({ provider }) => trackers.logout(provider),
+    'lib:list': async ({ mode } = {}) => ({ items: library.list(mode) }),
+    'lib:save': async (patch = {}) => {
+      const saved = library.save(patch)
+      if (!saved) throw new Error('标题不能为空')
+      return saved
+    },
+    'lib:progress': async ({ key, progress }) => {
+      if (S().incognito) return null
+      const saved = library.progress(key, progress)
+      if (!saved) throw new Error('本地库里没有这条记录')
+      return saved
+    },
+    'lib:remove': async ({ key } = {}) => {
+      const item = library.get(key)
+      if (!item) return { deleted: false }
+      const active = trackers.active()
+      library.remove(key)
+      // 当前绑定的追踪站上有这条收藏的话，一起删掉；删失败就恢复本地，避免下次同步又拉回来
+      if (active !== 'local' && item.ids && item.ids[active] != null && S().trackers[active]?.token) {
+        try {
+          await trackers.get(active).remove(item.ids[active], item.mode)
+        } catch (e) {
+          library.restore(item)
+          throw e
+        }
+      }
+      return { deleted: true }
+    },
+    'lib:sync': async () => {
+      const active = trackers.active()
+      if (active === 'local') return { provider: 'local', pulled: 0, pushed: 0, created: 0, unmatched: [], failed: [] }
+      const conf = trackers.status().providers[active]
+      if (!conf.connected) throw new Error(`还没有连接 ${conf.name} 账号`)
+      return syncLibrary({ library, provider: active, adapter: trackers.get(active) })
     },
 
     // ---- metadata (AniList) ----------------------------------------------------------------------------------
@@ -337,7 +382,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
       if (Array.isArray(data.activity) && !store.activity.length) { store.activity = data.activity; store._later('activity', () => store.activity) }
       if (data.settings) {
         const s = JSON.parse(JSON.stringify(data.settings))
-        for (const t of Object.values(s.trackers || {})) delete t.connected
+        for (const t of Object.values(s.trackers || {})) if (t && typeof t === 'object') delete t.connected
         delete s.trackers // never import accounts
         store.patchSettings(s)
       }
@@ -417,7 +462,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, dialogs = {}
     }
   }
 
-  return { call, isAllowed, allow: (p) => opened.add(p), handlers: h, ext, shutdown: () => (cloud.shutdown(), ext.stopAll()), cloud }
+  return { call, isAllowed, allow: (p) => opened.add(p), handlers: h, ext, shutdown: () => (library.flush(), cloud.shutdown(), ext.stopAll()), cloud, library, trackers }
 }
 
 module.exports = { createApi }

@@ -18,6 +18,11 @@ const PATHS = {
   play: '<path d="M8 5.3v13.4L19 12z"/>',
   check: '<path d="m5 12.6 4.5 4.4L19 7.4"/>',
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.8h.01"/>',
+  // 操作
+  plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.6v4.2h-4.2"/>',
+  trash: '<path d="M4.5 7h15"/><path d="M9.5 7V4.8h5V7"/><path d="M6.5 7l.8 12.2h9.4L17.5 7"/><path d="M10.2 10.6v5.4"/><path d="M13.8 10.6v5.4"/>',
 }
 
 export function icon(name, size = 18) {
