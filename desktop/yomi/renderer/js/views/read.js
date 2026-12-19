@@ -2,7 +2,7 @@
 // → 到末页或滚动 ≥95% 自动记进度，滚动/翻页位置作为断点保存，下次打开续读。
 import { h, S, api, toast, go } from '../core.js'
 import { icon } from '../icons.js'
-import { D, loadLibrary, friendlyError } from '../data.js'
+import { D, loadShelf, friendlyError } from '../data.js'
 import { C, modeLabel } from '../catalog.js'
 import {
   resolveSource, ensureLibraryItem, chapterLabel, installedSources, pinSource, linkKeyOf, srcTypeOf, LS, runtimeLabel,
@@ -276,7 +276,7 @@ async function markProgress(st, n) {
   try {
     const saved = await api('lib:progress', { key: st.item.key, progress: n })
     if (saved) st.item = { ...st.item, ...saved }
-    await loadLibrary()
+    await loadShelf()
     st.item = (D.items || []).find((x) => x.key === st.item.key) || st.item
     toast(`已记录：看完第 ${n} ${unit}`)
   } catch (e) {

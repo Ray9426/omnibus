@@ -1,18 +1,55 @@
-// 作品详情页：简介 / 评分 / 信息 / 角色 / 制作 / 关联条目 / 章节 / 短评 + 加入我的追番。
-// 数据来自当前元数据源；不同来源给多少字段就用多少（AniList 没有章节与短评，MAL 只有基础资料，会显示说明）。
+// 作品详情页：简介 / 评分 / 信息 / 角色 / 制作 / 关联条目 / 章节 / 短评
+// + 书架管理区（状态、进度、评分、书签、分类、连载状态、R18、更新频率、语言、移出书架）。
+// 支持三种来源：目录源（Bangumi / AniList / MAL）、本地导入/手动作品（provider=local）、离线下载（provider=offline）。
 import { h, api, toast, requestRender, go } from '../core.js'
 import { icon } from '../icons.js'
-import { D, loadLibrary, friendlyError, statusLabel, unitLabel } from '../data.js'
-import { C, metaName, fmtScore, fmtCount, modeLabel, trackLabel, unitOf } from '../catalog.js'
+import { D, loadShelf, friendlyError, statusLabel, unitLabel, STATUS_ORDER } from '../data.js'
+import { C, metaName, fmtScore, fmtCount, modeLabel, unitOf } from '../catalog.js'
+import {
+  ORIGIN_LABEL, FREQ_OPTIONS, PUB_OPTIONS, PUB_LABEL, LANG_OPTIONS, LANG_LABEL,
+  shelfCategories, saveShelfCategories, newCategoryId, shelfFieldsFromDetail,
+} from '../shelf-common.js'
 
-// 每个详情页的临时界面状态：展开与否、已展开了哪些章节简介
-const UI = {} // key → { summary: false, chars: false, staff: false, eps: false, openEps: Set }
+// 每个详情页的临时界面状态：展开与否、已展开了哪些章节简介、删除二次确认
+const UI = {} // key → { summary, chars, staff, eps, openEps:Set, delConfirm }
 function uiOf(key) {
-  if (!UI[key]) UI[key] = { summary: false, chars: false, staff: false, eps: false, openEps: new Set() }
+  if (!UI[key]) UI[key] = { summary: false, chars: false, staff: false, eps: false, openEps: new Set(), delConfirm: false }
   return UI[key]
 }
 
 const keyOf = (route) => `${route.section}|${route.provider}|${route.id}`
+
+function findLib(route) {
+  return (D.items || []).find((i) => i.mode === route.section && (
+    (i.src === route.provider && String(i.mediaId) === String(route.id)) ||
+    (i.ids && i.ids[route.provider] != null && String(i.ids[route.provider]) === String(route.id))
+  )) || null
+}
+
+function mergeDItem(saved) {
+  if (!saved || !saved.key) return
+  const idx = (D.items || []).findIndex((i) => i.key === saved.key)
+  if (idx >= 0) D.items[idx] = { ...D.items[idx], ...saved }
+}
+
+function manualDetail(item, route) {
+  return {
+    provider: 'local', mode: route.section, id: route.id, local: true, manual: true,
+    title: item.title || '未命名', cover: item.cover || '', total: Number(item.total) || 0,
+    author: '', summary: '', info: [], chapters: [],
+  }
+}
+
+async function fetchDetail(route) {
+  if (route.provider === 'offline') return await api('dl:detail', { id: route.id })
+  if (route.provider === 'local') {
+    const item = findLib(route)
+    if (item && item.origin === 'manual') return manualDetail(item, route)
+    const r = await api('local:detail', { section: route.section, id: route.id })
+    return { ...r, provider: 'local', mode: route.section }
+  }
+  return await api('catalog:detail', { provider: route.provider, mode: route.section, id: route.id })
+}
 
 async function loadDetail(route) {
   const key = keyOf(route)
@@ -23,7 +60,7 @@ async function loadDetail(route) {
   st.error = ''
   requestRender()
   try {
-    const data = await api('catalog:detail', { provider: route.provider, mode: route.section, id: route.id })
+    const data = await fetchDetail(route)
     st.data = data
   } catch (e) {
     st.error = friendlyError(e)
@@ -40,20 +77,23 @@ function retryDetail(route) {
 }
 
 function libraryMatch(d) {
-  return (D.items || []).find((i) => i.mode === d.mode && (
-    (i.ids && i.ids[d.provider] != null && String(i.ids[d.provider]) === String(d.id)) ||
-    (i.src === d.provider && String(i.mediaId) === String(d.id)))) || null
+  return findLib({ section: d.mode, provider: d.provider, id: d.id })
+}
+
+function saveFields(d) {
+  return {
+    mode: d.mode, src: d.provider, mediaId: String(d.id),
+    title: d.title, titleNative: (d.titleAlt && d.titleAlt[0]) || '', cover: d.cover || '',
+    total: d.total || 0,
+    ...shelfFieldsFromDetail(d),
+  }
 }
 
 async function addToLibrary(d) {
   try {
-    await api('lib:save', {
-      mode: d.mode, src: d.provider, mediaId: String(d.id),
-      title: d.title, titleNative: (d.titleAlt && d.titleAlt[0]) || '', cover: d.cover || '',
-      total: d.total || 0, status: 'current',
-    })
-    await loadLibrary()
-    toast(`已加入${trackLabel(d.mode)}（在看）`)
+    await api('lib:save', { ...saveFields(d), status: 'current' })
+    await loadShelf()
+    toast(`已加入${modeLabel(d.mode)}书架（在看）`)
     requestRender()
   } catch (e) {
     toast(`加入失败：${friendlyError(e)}`)
@@ -63,13 +103,14 @@ async function addToLibrary(d) {
 // 开始观看 / 继续观看（或 开始阅读 / 继续阅读）：本地库里没有就先悄悄加入，再跳到播放 / 阅读页
 async function openPlay(d) {
   try {
+    if (d.provider === 'local' || d.provider === 'offline') {
+      const act = d.mode === 'anime' ? 'watch' : 'read'
+      go(`#/${d.mode}/${act}/${d.provider}/${encodeURIComponent(d.id)}`)
+      return
+    }
     if (!libraryMatch(d)) {
-      await api('lib:save', {
-        mode: d.mode, src: d.provider, mediaId: String(d.id),
-        title: d.title, titleNative: (d.titleAlt && d.titleAlt[0]) || '', cover: d.cover || '',
-        total: d.total || 0, status: 'current',
-      })
-      await loadLibrary()
+      await api('lib:save', { ...saveFields(d), status: 'current' })
+      await loadShelf()
     }
     const act = d.mode === 'anime' ? 'watch' : 'read'
     go(`#/${d.mode}/${act}/${d.provider}/${encodeURIComponent(d.id)}`)
@@ -81,12 +122,13 @@ async function openPlay(d) {
 function playLabel(d, libItem) {
   const unit = unitLabel(d.mode)
   const resume = libItem && libItem.resume
+  const localish = d.provider === 'local' || d.provider === 'offline'
   if (d.mode === 'anime') {
-    if (resume && resume.ep != null) return `继续观看 · 第 ${resume.ep + 1} ${unit}`
+    if (resume && resume.ep != null && !localish) return `继续观看 · 第 ${resume.ep + 1} ${unit}`
     if (libItem && libItem.progress > 0 && (!libItem.total || libItem.progress < libItem.total)) return `继续观看 · 第 ${libItem.progress + 1} ${unit}`
-    return '开始观看'
+    return localish ? '开始观看' : '开始观看'
   }
-  if (resume && resume.ch != null) return `继续阅读 · 第 ${resume.ch + 1} ${unit}`
+  if (resume && resume.ch != null && !localish) return `继续阅读 · 第 ${resume.ch + 1} ${unit}`
   if (libItem && libItem.progress > 0 && (!libItem.total || libItem.progress < libItem.total)) return `继续阅读 · 第 ${libItem.progress + 1} ${unit}`
   return '开始阅读'
 }
@@ -110,12 +152,21 @@ async function loadMoreComments(route, d) {
 
 function backLink(route) {
   return h('div', { class: 'dt-top' },
-    h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => { if (history.length > 1) history.back(); else location.hash = `#/${route.section}/discover` } },
+    h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => { if (history.length > 1) history.back(); else location.hash = `#/${route.section}/home` } },
       h('span', null, '← 返回')),
     h('span', { class: 'dt-top-crumb' }, `${modeLabel(route.section)} · 作品详情`))
 }
 
+function providerLabel(provider, manual) {
+  if (provider === 'local') return manual ? '手动添加' : '本地导入'
+  if (provider === 'offline') return '离线下载'
+  return metaName(provider)
+}
+
 function loadingView(route) {
+  const note = route.provider === 'local' || route.provider === 'offline'
+    ? '正在读取本地详情…'
+    : `正在从 ${metaName(route.provider)} 加载详情…（首次打开要连一下${metaName(route.provider)}，可能要几秒）`
   return h('div', { class: 'page detail-page', 'data-view': 'detail', 'data-state': 'loading' },
     backLink(route),
     h('section', { class: 'card dt-hero dt-hero-loading' },
@@ -125,7 +176,7 @@ function loadingView(route) {
         h('div', { class: 'sk w70', style: { height: '22px' } }),
         h('div', { class: 'sk w60' }),
         h('div', { class: 'sk w45' }),
-        h('p', { class: 'dc-loading', style: { marginTop: '6px' } }, `正在从 ${metaName(route.provider)} 加载详情…（首次打开要连一下${metaName(route.provider)}，可能要几秒）`))))
+        h('p', { class: 'dc-loading', style: { marginTop: '6px' } }, note))))
 }
 
 function errorView(route, message) {
@@ -134,43 +185,54 @@ function errorView(route, message) {
     h('div', { class: 'empty dc-state' }, icon('info', 22),
       h('div', { class: 'empty-title' }, '详情加载失败'),
       h('div', { class: 'empty-sub' }, message || '网络异常，稍后再试'),
-      h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'retry', onclick: () => retryDetail(route) }, '重试')))
+      h('div', { class: 'shelf-empty-actions' },
+        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'retry', onclick: () => retryDetail(route) }, '重试'),
+        h('a', { class: 'btn btn-ghost btn-sm', href: `#/${route.section}/home` }, '回书架'))))
 }
 
 function heroBlock(d, route) {
   const libItem = libraryMatch(d)
   const added = !!libItem
-  const trackHref = `#/${d.mode}/track`
+  const isManual = !!d.manual
+  const localish = d.provider === 'local' || d.provider === 'offline'
   const scoreBits = []
   if (d.scoreCount) scoreBits.push(h('span', { class: 'dt-score-meta' }, `${fmtCount(d.scoreCount)} 人评分`))
   if (d.rank) scoreBits.push(h('span', { class: 'dt-score-meta dt-rank' }, `排名 #${d.rank}`))
   if (d.date) scoreBits.push(h('span', { class: 'dt-score-meta' }, d.date))
   if (d.total) scoreBits.push(h('span', { class: 'dt-score-meta' }, `共 ${d.total} ${unitOf(d.mode)}`))
+  if (d.author) scoreBits.push(h('span', { class: 'dt-score-meta' }, d.author))
 
-  const playBtn = h('button', { class: 'btn btn-accent', type: 'button', 'data-act': 'watch', onclick: () => openPlay(d) },
-    icon('play', 16), h('span', null, playLabel(d, libItem)))
+  const playBtn = isManual
+    ? null
+    : h('button', { class: 'btn btn-accent', type: 'button', 'data-act': 'watch', onclick: () => openPlay(d) },
+      icon('play', 16), h('span', null, playLabel(d, libItem)))
+
   const actions = h('div', { class: 'dt-actions' },
     playBtn,
     added
       ? [
-        h('span', { class: 'dt-added', 'data-added': '1' }, icon('check', 16), h('span', null, `已在${trackLabel(d.mode)} · ${statusLabel(libItem.status, d.mode)}`)),
-        h('a', { class: 'btn btn-soft btn-sm', href: trackHref }, h('span', null, '去追踪页 →')),
+        h('span', { class: 'dt-added', 'data-added': '1' }, icon('check', 16), h('span', null, `已在书架 · ${statusLabel(libItem.status, d.mode)}`)),
+        h('a', { class: 'btn btn-soft btn-sm', href: `#/${d.mode}/home`, 'data-act': 'go-shelf' }, h('span', null, '去书架 →')),
       ]
-      : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'add-lib', onclick: () => addToLibrary(d) },
-        icon('plus', 16), h('span', null, `加入${trackLabel(d.mode)}`)),
-    d.sourceUrl
+      : (localish
+        ? (isManual ? null : null)
+        : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'add-lib', onclick: () => addToLibrary(d) },
+          icon('plus', 16), h('span', null, '加入书架'))),
+    isManual ? h('span', { class: 'dt-manual-note' }, '手动添加的作品没有可播放文件，只用于书架管理') : null,
+    localish ? null : (d.sourceUrl
       ? h('button', {
         class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'open-source',
         onclick: () => api('app:openExternal', { url: d.sourceUrl }).catch(() => toast('打不开外部链接')),
       }, h('span', null, `在 ${metaName(d.provider)} 打开 ↗`))
-      : null)
+      : null))
 
+  const kicker = `${providerLabel(d.provider, isManual)} · ${modeLabel(d.mode)}${d.platform && d.platform !== modeLabel(d.mode) ? ` · ${d.platform}` : ''}`
   return h('section', { class: 'card dt-hero' },
     h('div', { class: 'dt-cover' },
       h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(d.title || '?').slice(0, 1)),
       d.cover ? h('img', { src: d.cover, alt: '', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null),
     h('div', { class: 'dt-info' },
-      h('div', { class: 'dt-kicker' }, `${metaName(d.provider)} · ${modeLabel(d.mode)}${d.platform && d.platform !== modeLabel(d.mode) ? ` · ${d.platform}` : ''}`),
+      h('div', { class: 'dt-kicker' }, kicker),
       h('h1', { class: 'dt-title' }, d.title),
       d.titleAlt && d.titleAlt.length ? h('div', { class: 'dt-alt' }, d.titleAlt.join(' / ')) : null,
       h('div', { class: 'dt-score-row' },
@@ -181,12 +243,202 @@ function heroBlock(d, route) {
       d.tags && d.tags.length
         ? h('div', { class: 'dt-tags' }, ...d.tags.slice(0, 14).map((t) => h('span', { class: 'dt-tag' }, t.count ? `${t.name} ${fmtCount(t.count)}` : t.name)))
         : null,
+      d.local && d.author ? h('div', { class: 'dt-alt' }, `作者：${d.author}`) : null,
       actions,
       d.note ? h('div', { class: 'notice dt-note' }, icon('info', 16), h('span', null, d.note)) : null))
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// 书架管理区
+// ---------------------------------------------------------------------------------------------------------------
+
+function manageBlock(d, ui) {
+  const libItem = libraryMatch(d)
+  if (!libItem) {
+    if (d.manual) return null
+    return null
+  }
+  const section = d.mode
+  const key = libItem.key
+  const origin = libItem.origin || 'tracker'
+  const allCats = shelfCategories(section)
+  const selectedCats = Array.isArray(libItem.categories) ? libItem.categories : []
+  const autoTags = Array.isArray(libItem.tags) ? libItem.tags : []
+  const canRemove = origin === 'tracker' || origin === 'manual'
+
+  const applyMeta = async (patch, okMsg) => {
+    try {
+      const saved = await api('lib:shelfMeta', { key, patch })
+      if (saved) mergeDItem(saved)
+      if (okMsg) toast(okMsg)
+    } catch (e) {
+      toast(`保存失败：${friendlyError(e)}`)
+    }
+    requestRender()
+  }
+
+  const applyProgress = async (next) => {
+    const total = Number(libItem.total) || 0
+    const val = Math.max(0, Math.floor(Number(next) || 0))
+    try {
+      const saved = await api('lib:progress', { key, progress: val })
+      if (saved) mergeDItem(saved)
+      await loadShelf()
+      if (saved && total > 0 && val >= total) toast(`已完成「${saved.title || libItem.title}」`)
+    } catch (e) {
+      toast(`保存失败：${friendlyError(e)}`)
+    }
+    requestRender()
+  }
+
+  const applySave = async (patch, okMsg) => {
+    try {
+      const saved = await api('lib:save', { key, ...patch })
+      if (saved) mergeDItem(saved)
+      await loadShelf()
+      if (okMsg) toast(okMsg)
+    } catch (e) {
+      toast(`保存失败：${friendlyError(e)}`)
+    }
+    requestRender()
+  }
+
+  const total = Number(libItem.total) || 0
+  const progress = Number(libItem.progress) || 0
+
+  const statusSeg = h('div', { class: 'mg-seg', role: 'group', 'aria-label': '阅读 / 观看状态' },
+    ...STATUS_ORDER.map((st) => h('button', {
+      class: 'mg-seg-btn' + (libItem.status === st ? ' is-active' : ''), type: 'button', 'data-status': st,
+      onclick: () => applySave({ status: st }, `状态已改为「${statusLabel(st, section)}」`),
+    }, statusLabel(st, section))))
+
+  const progInput = h('input', {
+    class: 'input mg-num', type: 'number', min: '0', max: total > 0 ? String(total) : undefined, step: '1',
+    value: String(progress), 'aria-label': `当前${unitLabel(section)}进度`,
+    onchange: (e) => applyProgress(e.target.value),
+  })
+  const progRow = h('div', { class: 'mg-prog-row' },
+    h('button', { class: 'mg-step', type: 'button', title: '减 1', 'aria-label': '进度减一', onclick: () => applyProgress(Math.max(0, progress - 1)) }, '−'),
+    progInput,
+    h('span', { class: 'mg-prog-total' }, `/ ${total > 0 ? total : '未知'} ${unitLabel(section)}`),
+    h('button', { class: 'mg-step', type: 'button', title: '加 1', 'aria-label': '进度加一', onclick: () => applyProgress(Math.min(total > 0 ? total : 99999, progress + 1)) }, '+'))
+
+  const scoreInput = h('input', {
+    class: 'input mg-num mg-score', type: 'number', min: '0', max: '10', step: '0.5',
+    value: libItem.score ? String(libItem.score) : '', placeholder: '未评', 'aria-label': '个人评分（0–10）',
+    onchange: (e) => applySave({ score: Number(e.target.value) || 0 }, '评分已保存'),
+  })
+
+  const bookmarkBtn = h('button', {
+    class: 'mg-toggle' + (libItem.bookmarked ? ' is-on' : ''), type: 'button', 'data-bookmark': '1',
+    'aria-pressed': libItem.bookmarked ? 'true' : 'false',
+    onclick: () => applyMeta({ bookmarked: !libItem.bookmarked }, libItem.bookmarked ? '已移出书签' : '已加入书签'),
+  }, icon(libItem.bookmarked ? 'bookmarkFill' : 'bookmark', 15), h('span', null, libItem.bookmarked ? '已加书签' : '加入书签'))
+
+  const r18Btn = h('button', {
+    class: 'mg-toggle mg-toggle-r18' + (libItem.r18 ? ' is-on' : ''), type: 'button', 'data-r18-toggle': '1',
+    'aria-pressed': libItem.r18 ? 'true' : 'false',
+    onclick: () => applyMeta({ r18: !libItem.r18 }, libItem.r18 ? '已取消 R18 标记' : '已标记为 R18'),
+  }, h('span', null, libItem.r18 ? 'R18 / 色情：已标记' : 'R18 / 色情：未标记'))
+
+  // 分类 chips
+  let newCatInput
+  const addNewCat = async () => {
+    const name = String(newCatInput?.value || '').trim().slice(0, 30)
+    if (!name) { toast('先输入分类名称'); try { newCatInput?.focus() } catch { /* */ } return }
+    if (allCats.some((c) => c.name === name)) { toast('已有同名分类'); return }
+    const created = { id: newCategoryId(), name, hidden: false }
+    await saveShelfCategories(section, [...allCats, created]).catch(() => {})
+    await applyMeta({ categories: [...selectedCats, created.id] }, `已新建分类「${name}」并归入`)
+  }
+  const catChips = allCats.map((c) => h('button', {
+    class: 'sh-chip' + (selectedCats.includes(c.id) ? ' is-active' : ''), type: 'button', 'data-cat': c.id,
+    onclick: () => {
+      const next = selectedCats.includes(c.id) ? selectedCats.filter((x) => x !== c.id) : [...selectedCats, c.id]
+      applyMeta({ categories: next }, '分类已更新')
+    },
+  }, c.name))
+
+  const metaGrid = h('div', { class: 'mg-grid' },
+    h('label', { class: 'mg-field' },
+      h('span', { class: 'field-label' }, '连载状态'),
+      h('select', {
+        class: 'select', 'data-meta': 'publicationStatus',
+        onchange: (e) => applyMeta({ publicationStatus: e.target.value }, '连载状态已保存'),
+      }, ...PUB_OPTIONS.map((o) => h('option', { value: o.value, selected: (libItem.publicationStatus || 'unknown') === o.value ? true : null }, o.label)))),
+    h('label', { class: 'mg-field' },
+      h('span', { class: 'field-label' }, '自动更新检查频率'),
+      h('select', {
+        class: 'select', 'data-meta': 'updateFreq',
+        onchange: (e) => applyMeta({ updateFreq: e.target.value }, '更新频率已保存'),
+      }, ...FREQ_OPTIONS.map((o) => h('option', { value: o.value, selected: (libItem.updateFreq || 'default') === o.value ? true : null }, o.label)))),
+    h('label', { class: 'mg-field' },
+      h('span', { class: 'field-label' }, '语言'),
+      h('select', {
+        class: 'select', 'data-meta': 'language',
+        onchange: (e) => applyMeta({ language: e.target.value }, '语言已保存'),
+      }, ...LANG_OPTIONS.map((o) => h('option', { value: o.value, selected: (libItem.language || '') === o.value ? true : null }, o.label)))),
+    h('div', { class: 'mg-field' },
+      h('span', { class: 'field-label' }, '来源'),
+      h('div', { class: 'mg-readonly' }, ORIGIN_LABEL[origin] || '在线收藏',
+        libItem.src && !['local', 'offline'].includes(libItem.src) ? ` · ${metaName(libItem.src)}` : '')))
+
+  const removeBlock = canRemove
+    ? h('div', { class: 'mg-remove-row' },
+      h('button', {
+        class: 'btn btn-sm mg-remove' + (ui.delConfirm ? ' is-confirm' : ''), type: 'button', 'data-act': 'remove-lib',
+        onclick: async () => {
+          if (!ui.delConfirm) { ui.delConfirm = true; requestRender(); return }
+          ui.delConfirm = false
+          try {
+            await api('lib:remove', { key })
+            await loadShelf()
+            toast(`已移出书架：${libItem.title}`)
+            // 清掉该详情缓存，返回书架时不再显示旧数据
+            delete C.detail[keyOf({ section, provider: d.provider, id: d.id })]
+            go(`#/${section}/home`)
+          } catch (e) {
+            toast(`移出失败：${friendlyError(e)}`)
+            requestRender()
+          }
+        },
+      }, icon('trash', 15), h('span', null, ui.delConfirm ? '再点一次确认移出书架' : '移出书架')),
+      origin === 'tracker' && libItem.ids && Object.keys(libItem.ids || {}).length
+        ? h('span', { class: 'sh-tip' }, '若当前已连接对应追踪站，移出时会同时尝试从远端收藏里移除。')
+        : null)
+    : h('div', { class: 'sh-tip mg-remove-note' }, origin === 'local'
+      ? '本地导入的作品由「本地」页管理：移除文件夹或取消导入后会从书架消失。'
+      : '离线下载的作品由「本地」页管理：清理离线缓存后会从书架消失。')
+
+  return h('section', { class: 'dt-sec mg-block', 'data-block': 'manage' },
+    h('div', { class: 'dt-h2-row' },
+      h('h2', { class: 'dt-h2' }, '书架管理'),
+      h('span', { class: 'dt-h2-note' }, `来源：${ORIGIN_LABEL[origin] || '在线收藏'} · 点选即保存`)),
+    h('div', { class: 'mg-row' },
+      h('div', { class: 'mg-label' }, '状态'), statusSeg),
+    h('div', { class: 'mg-row' },
+      h('div', { class: 'mg-label' }, '进度'), progRow),
+    h('div', { class: 'mg-row' },
+      h('div', { class: 'mg-label' }, '评分'),
+      h('div', { class: 'mg-inline' }, scoreInput, h('span', { class: 'sh-tip' }, '0–10 分，留空为未评')),
+      h('div', { class: 'mg-inline mg-toggles' }, bookmarkBtn, r18Btn)),
+    h('div', { class: 'mg-row mg-row-col' },
+      h('div', { class: 'mg-label' }, '分类与题材标签'),
+      h('div', { class: 'mg-cats' },
+        catChips.length ? catChips : h('span', { class: 'sh-tip' }, '还没有手动分类，可在下面新建；也可到书架漏斗菜单 → 筛选 → 分类里管理。'),
+        autoTags.length ? h('div', { class: 'mg-autotags' },
+          h('span', { class: 'sh-sub' }, '自动标签'),
+          ...autoTags.slice(0, 20).map((t) => h('span', { class: 'mg-autotag' }, String(t)))) : null),
+      h('div', { class: 'mg-newcat' },
+        newCatInput = h('input', { class: 'input', type: 'text', placeholder: '新建分类并归入，如「周末看」', maxlength: '30', onkeydown: (e) => { if (e.key === 'Enter') addNewCat() } }),
+        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'new-cat', onclick: addNewCat }, icon('plus', 14), h('span', null, '新建并归入')))),
+    metaGrid,
+    removeBlock)
+}
+
 function summaryBlock(d, ui) {
-  const text = (d.summary || '').trim() || '暂无简介。'
+  const text = (d.summary || '').trim()
+  if (!text) return null
   const long = text.length > 170 || text.split('\n').length > 4
   const open = !!ui.summary
   return h('section', { class: 'dt-sec' },
@@ -298,6 +550,35 @@ function episodesBlock(d, ui) {
       : null)
 }
 
+// 本地导入 / 离线下载的章节文件列表
+function sourceChaptersBlock(d, route, ui) {
+  if (d.provider !== 'local' && d.provider !== 'offline') return null
+  if (d.manual) return null
+  const all = Array.isArray(d.chapters) ? d.chapters : []
+  const limit = 12
+  const open = !!ui.eps
+  const list = open ? all : all.slice(0, limit)
+  const modeWord = d.provider === 'local' ? '本地文件' : '已缓存章节'
+  const pRoute = `#/${route.section}/${route.section === 'anime' ? 'watch' : 'read'}/${d.provider}/${encodeURIComponent(d.id)}`
+  return h('section', { class: 'dt-sec', 'data-block': 'source-chapters' },
+    h('div', { class: 'dt-h2-row' },
+      h('h2', { class: 'dt-h2' }, '章节'),
+      h('span', { class: 'dt-h2-note' }, `${modeWord} · 共 ${Number(d.total) || all.length} ${unitLabel(d.mode)}`)),
+    all.length
+      ? h('div', { class: 'dt-eps' }, ...list.map((c, i) => h('div', { class: 'dt-ep', 'data-ep': String(i + 1) },
+        h('div', { class: 'dt-ep-row is-static' },
+          h('span', { class: 'dt-ep-no' }, String(c.number ?? i + 1).padStart(2, '0')),
+          h('span', { class: 'dt-ep-title' }, c.name || c.title || `第 ${i + 1} ${unitLabel(route.section)}`),
+          h('span', { class: 'dt-ep-date' }, c.file ? String(c.file).split(/[\\/]/).pop() : '')))))
+      : h('p', { class: 'dt-muted' }, d.provider === 'local' ? '没有扫描到可用的章节文件。' : '还没有已缓存完成的章节。'),
+    all.length > limit
+      ? h('button', { class: 'dt-more-btn', type: 'button', 'data-act': 'toggle-eps', onclick: () => { ui.eps = !open; requestRender() } }, open ? '收起' : `展开全部 ${all.length} 个文件`)
+      : null,
+    h('div', { class: 'dt-actions', style: { marginTop: '10px' } },
+      h('a', { class: 'btn btn-accent btn-sm', href: pRoute, 'data-act': 'open-local-play' },
+        icon('play', 15), h('span', null, route.section === 'anime' ? '打开播放页' : '打开阅读页'))))
+}
+
 function commentsBlock(d, route) {
   const c = d.comments
   if (!c || (!(c.items && c.items.length) && !c.note)) return null
@@ -328,6 +609,19 @@ function commentsBlock(d, route) {
 
 export function detailView(route) {
   const key = keyOf(route)
+  const manualLib = route.provider === 'local' ? findLib(route) : null
+  const isManual = !!(manualLib && manualLib.origin === 'manual')
+
+  // 手动添加的作品直接用本地库数据构造详情，不走网络 / 扫描缓存
+  if (isManual) {
+    const d = manualDetail(manualLib, route)
+    const ui = uiOf(key)
+    return h('div', { class: 'page detail-page', 'data-view': 'detail', 'data-state': 'ready', 'data-provider': 'local', 'data-mode': d.mode, 'data-id': String(d.id) },
+      backLink(route),
+      heroBlock(d, route),
+      manageBlock(d, ui))
+  }
+
   let st = C.detail[key]
   if (!st) {
     loadDetail(route)
@@ -344,11 +638,13 @@ export function detailView(route) {
   return h('div', { class: 'page detail-page', 'data-view': 'detail', 'data-state': 'ready', 'data-provider': d.provider, 'data-mode': d.mode, 'data-id': String(d.id) },
     backLink(route),
     heroBlock(d, route),
+    manageBlock(d, ui),
     summaryBlock(d, ui),
     infoBlock(d),
     charsBlock(d, ui),
     staffBlock(d, ui),
     relationsBlock(d, route),
+    sourceChaptersBlock(d, route, ui),
     episodesBlock(d, ui),
     commentsBlock(d, route))
 }

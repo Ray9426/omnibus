@@ -13,6 +13,16 @@ function parseExtLink(v) {
 }
 
 const unitOf = (mode) => (mode === 'anime' ? '集' : mode === 'manga' ? '话' : '章')
+// 单作品自定义更新频率（书架筛选 / 详情页管理用；手动检查会无视频率全部重查）
+const FREQ_MS = {
+  '15m': 15 * 60 * 1000,
+  '1h': 60 * 60 * 1000,
+  '6h': 6 * 60 * 60 * 1000,
+  '12h': 12 * 60 * 60 * 1000,
+  '1d': 24 * 60 * 60 * 1000,
+  '3d': 3 * 24 * 60 * 60 * 1000,
+  '1w': 7 * 24 * 60 * 60 * 1000,
+}
 const chapterName = (c, i) => String((c && (c.name || c.title)) || `第 ${i + 1} 项`).slice(0, 60)
 const routeOf = (item) => {
   if (!item || !item.src || !item.mediaId) return ''
@@ -59,6 +69,13 @@ function createUpdates({ store, library, ext, push = () => {}, notify = () => fa
     }
   }
 
+  // 书架用：全部作品的追更元数据（章节数 / 上次检查 / 更新时间 / 新章节）
+  function works() {
+    const out = {}
+    for (const [k, w] of Object.entries(data.works)) out[k] = { ...w, newChapters: [...(w.newChapters || [])] }
+    return out
+  }
+
   async function doCheck({ manual = false } = {}) {
     const t = now()
     const items = (library.list ? library.list() : []).filter((i) => i && i.status === 'current' && !['local', 'offline'].includes(i.src))
@@ -68,6 +85,12 @@ function createUpdates({ store, library, ext, push = () => {}, notify = () => fa
     for (const item of items) {
       const link = parseExtLink(store.links?.['src:' + item.key])
       if (!link) continue
+      const prev0 = data.works[item.key]
+      if (!manual && item.updateFreq && item.updateFreq !== 'default') {
+        if (item.updateFreq === 'manual') continue
+        const ms = FREQ_MS[item.updateFreq]
+        if (ms && prev0 && prev0.lastCheckedAt && t - prev0.lastCheckedAt < ms) continue
+      }
       let detail
       try {
         detail = await ext.detail({ sourceId: link.sourceId, media: { title: item.title || '', url: link.mediaId, cover: item.cover || '' } })
@@ -171,7 +194,7 @@ function createUpdates({ store, library, ext, push = () => {}, notify = () => fa
   function start() { stopped = false; reschedule() }
   function stop() { stopped = true; stopTimers() }
 
-  return { check, list, dismiss, snapshot, reschedule, start, stop, get data() { return data } }
+  return { check, list, works, dismiss, snapshot, reschedule, start, stop, get data() { return data } }
 }
 
-module.exports = { createUpdates, parseExtLink, routeOf }
+module.exports = { createUpdates, parseExtLink, routeOf, FREQ_MS }

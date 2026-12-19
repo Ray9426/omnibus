@@ -2,7 +2,7 @@
 // 这个页面自己管理 DOM（不随 requestRender 重建），保证 <video> 不被打断；离开路由时由 app.js 调 disposeWatch()。
 import { h, S, api, toast, go } from '../core.js'
 import { icon } from '../icons.js'
-import { D, loadLibrary, friendlyError } from '../data.js'
+import { D, loadShelf, friendlyError } from '../data.js'
 import { C, modeLabel } from '../catalog.js'
 import {
   resolveSource, ensureLibraryItem, chapterLabel, installedSources, pinSource, linkKeyOf,
@@ -710,7 +710,7 @@ async function markProgress(st, n) {
   try {
     const saved = await api('lib:progress', { key: st.item.key, progress: n })
     if (saved) st.item = { ...st.item, ...saved }
-    await loadLibrary()
+    await loadShelf()
     st.item = (D.items || []).find((x) => x.key === st.item.key) || st.item
     updateLibraryBadges(st)
     toast(`已记录：看完第 ${n} ${epUnit(st.route.section)}`)

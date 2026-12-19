@@ -7,6 +7,39 @@ export const D = {
   syncing: false,
   lastSync: null, // { provider, report, at }
   updates: { lastCheckAt: 0, items: [] }, // 阶段 5：追更检查的更新列表
+  updateWorks: {}, // 追更检查的全部作品元数据（章节数 / 上次检查 / 更新时间）
+  downloads: { works: [], usageBytes: 0 }, // 离线下载
+}
+
+export async function loadShelf() {
+  try {
+    const r = await api('shelf:reconcile')
+    D.items = Array.isArray(r && r.items) ? r.items : []
+    const dl = r && r.downloads
+    D.downloads = dl && Array.isArray(dl.works) ? dl : { works: [], usageBytes: 0 }
+    if (r && r.updates) {
+      D.updates = { lastCheckAt: r.updates.lastCheckAt || 0, items: Array.isArray(r.updates.items) ? r.updates.items : [] }
+      D.updateWorks = r.updates.works && typeof r.updates.works === 'object' ? r.updates.works : {}
+    }
+    return D.items
+  } catch {
+    // 主进程暂不可用或扫描失败：退回纯本地库 + 离线列表，界面照常渲染
+    try { await loadLibrary() } catch { D.items = [] }
+    try { D.downloads = await api('dl:list') } catch { D.downloads = { works: [], usageBytes: 0 } }
+    try {
+      const r = await api('updates:works')
+      D.updateWorks = (r && r.works) || {}
+    } catch { D.updateWorks = {} }
+    return D.items || []
+  }
+}
+
+export async function loadUpdateWorks() {
+  try {
+    const r = await api('updates:works')
+    D.updateWorks = (r && r.works) || {}
+  } catch { /* 忽略 */ }
+  return D.updateWorks
 }
 
 export async function loadUpdates() {
@@ -16,6 +49,10 @@ export async function loadUpdates() {
   } catch {
     D.updates = { lastCheckAt: 0, items: [] }
   }
+  try {
+    const m = await api('updates:works')
+    D.updateWorks = (m && m.works) || {}
+  } catch { /* 忽略 */ }
   return D.updates
 }
 
@@ -77,7 +114,7 @@ export async function runSync() {
   try {
     const rep = await api('lib:sync')
     D.lastSync = { provider: active, report: rep, at: Date.now() }
-    await loadLibrary()
+    await loadShelf()
     return rep
   } finally {
     D.syncing = false

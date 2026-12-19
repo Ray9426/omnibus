@@ -40,6 +40,15 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
   const demoLists = {} // in-memory demo tracker lists so the tracking UI can be exercised offline
 
   const S = () => store.settings
+  // 离线缓存被删除时，把没有在线作品挂靠的离线书架条目一起摘掉；挂了在线作品的只去掉离线角标来源。
+  function pruneOfflineShelfItem(w) {
+    if (!w || !w.mode || w.id == null) return
+    const owner = w.workKey ? library.get(w.workKey) : null
+    if (owner && owner.mode === w.mode) return
+    const key = `${w.mode}:offline-${w.id}`
+    const item = library.get(key)
+    if (item && item.origin === 'offline') library.remove(key)
+  }
   const isDemo = () => S().demo
   const hasToken = () => !!S().trackers.anilist.token
   const adult = () => (S().hideAdult ? { isAdult: false } : {})
@@ -115,6 +124,56 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
       const conf = trackers.status().providers[active]
       if (!conf.connected) throw new Error(`还没有连接 ${conf.name} 账号`)
       return syncLibrary({ library, provider: active, adapter: trackers.get(active) })
+    },
+    // 书架专用字段（书签 / 分类 / 标签 / 完结 / R18 / 更新频率 / 语言）：只落本地，不算追踪站待同步改动
+    'lib:shelfMeta': async ({ key, patch } = {}) => {
+      const saved = library.setMeta(key, patch || {})
+      if (!saved) throw new Error('本地库里没有这条记录')
+      return saved
+    },
+    'shelf:categoryDelete': async ({ mode, id } = {}) => {
+      if (!['anime', 'manga', 'novel'].includes(mode) || !id) return { touched: 0 }
+      return { touched: library.removeCategory(mode, id) }
+    },
+    // 书架快照：顺带把本地导入和离线下载补成书架条目，返回库 + 离线 + 追更元数据
+    'shelf:reconcile': async () => {
+      let scan = null
+      try { scan = await localHub.ensureScan() } catch { /* 文件夹不可用时照常返回书架 */ }
+      if (scan) {
+        const seenLocal = new Set()
+        for (const mode of ['anime', 'manga', 'novel']) {
+          for (const g of scan[mode] || []) {
+            if (!g || g.id == null) continue
+            seenLocal.add(`${mode}|${g.id}`)
+            library.upsertDerived({
+              mode, src: 'local', mediaId: g.id,
+              title: g.title || '未命名', cover: '',
+              total: Array.isArray(g.files) ? g.files.length : 0, origin: 'local',
+            })
+          }
+        }
+        // 文件 / 文件夹已经删掉的本地导入条目从书架摘掉；手动添加（origin=manual）不受影响。
+        for (const item of library.list()) {
+          if (item.origin !== 'local' || item.src !== 'local') continue
+          if (!/^l[0-9a-f]{12}$/i.test(String(item.mediaId))) continue
+          if (!seenLocal.has(`${item.mode}|${item.mediaId}`)) library.remove(item.key)
+        }
+      }
+      const dl = downloads.list()
+      for (const w of dl.works || []) {
+        if (!w || !w.mode) continue
+        const owner = w.workKey ? library.get(w.workKey) : null
+        if (owner && owner.mode === w.mode) continue
+        library.upsertDerived({
+          mode: w.mode, src: 'offline', mediaId: w.id,
+          title: w.title || '未命名', cover: w.cover || '', total: w.total || 0, origin: 'offline',
+        })
+      }
+      return {
+        items: library.list(),
+        downloads: dl,
+        updates: { ...updates.list(), works: updates.works() },
+      }
     },
 
     // ---- 目录（阶段 3）：发现 / 搜索 / 详情 / 短评，Bangumi / AniList / MAL 可切 ----
@@ -288,10 +347,21 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
     'dl:stream': (a) => downloads.stream(a),
     'dl:pages': (a) => downloads.pages(a),
     'dl:chapterText': (a) => downloads.chapterText(a),
-    'dl:remove': (a) => downloads.remove(a),
-    'dl:clear': async () => downloads.clear(),
+    'dl:remove': async (a = {}) => {
+      const before = downloads.get(a.id)
+      const done = await downloads.remove(a)
+      pruneOfflineShelfItem(before)
+      return done
+    },
+    'dl:clear': async () => {
+      const before = downloads.list().works || []
+      const done = await downloads.clear()
+      for (const w of before) pruneOfflineShelfItem(w)
+      return done
+    },
     // ---- 更新提醒（阶段 5） ----
     'updates:list': async () => updates.list(),
+    'updates:works': async () => ({ works: updates.works() }),
     'updates:check': async () => updates.check({ manual: true }),
     'updates:dismiss': ({ key } = {}) => updates.dismiss({ key }),
     'library:link': async ({ localKey, mediaId }) => (store.setLink(localKey, mediaId), true),

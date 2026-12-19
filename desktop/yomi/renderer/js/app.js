@@ -2,18 +2,17 @@
 import { h, S, SECTIONS, SECTION_ORDER, PAGES, api, toast, parseHash, sectionOf, mount, go } from './core.js'
 import { applyTheme } from './theme.js'
 import { icon } from './icons.js'
-import { loadLibrary, loadTrackers, loadUpdates } from './data.js'
+import { loadShelf, loadTrackers } from './data.js'
 import { homeView } from './views/home.js'
 import { discoverView } from './views/discover.js'
 import { searchView } from './views/search.js'
-import { trackView } from './views/track.js'
 import { localView, invalidateLocal } from './views/local.js'
 import { detailView } from './views/detail.js'
 import { settingsView } from './views/settings.js'
 import { watchView, disposeWatch } from './views/watch.js'
 import { readView, disposeRead } from './views/read.js'
 
-const VIEWS = { home: homeView, discover: discoverView, search: searchView, track: trackView, local: localView }
+const VIEWS = { home: homeView, discover: discoverView, search: searchView, local: localView }
 const DS = window.deepsync
 const WIN = !!(DS && DS.platform === 'win32')
 
@@ -257,7 +256,15 @@ function markActive(route) {
   if (st) st.classList.toggle('is-active', route.name === 'settings')
 }
 
+function normalizeTrackHash() {
+  const raw = location.hash || ''
+  const m = raw.match(/^#\/(anime|manga|novel)\/track(?:\/.*)?$/)
+  if (!m) return
+  try { history.replaceState(null, '', `#/${m[1]}/home`) } catch { /* 忽略 */ }
+}
+
 function render() {
+  normalizeTrackHash()
   const route = parseHash()
   S.route = route
   // 播放页 / 阅读页是全屏内容，收起右下角的板块方块，避免挡住播放器和翻页控件。
@@ -312,8 +319,8 @@ async function boot() {
   S.section = sectionOf(S.settings && S.settings.mode)
   applyTheme(S.settings || {})
 
-  // 本地库、追踪状态、更新列表：取不到也照常进入界面（各页面按空数据渲染）
-  await Promise.allSettled([loadLibrary(), loadTrackers(), loadUpdates()])
+  // 本地库、书架（含本地导入 / 离线下载）、追踪状态：取不到也照常进入界面（各页面按空数据渲染）
+  await Promise.allSettled([loadShelf(), loadTrackers()])
 
   buildSidebar()
   window.addEventListener('hashchange', render)
@@ -333,17 +340,20 @@ async function boot() {
     if (DS.win.ready) { try { DS.win.ready() } catch { /* 忽略 */ } }
   }
 
-  // ---- 阶段 5：主进程推送（本地文件夹变化 / 下载进度 / 后台更新检查）与全局拖拽导入 ----
+  // ---- 阶段 5 / 书架：主进程推送（本地文件夹变化 / 下载进度 / 后台更新检查）与全局拖拽导入 ----
   if (DS.onLocal) DS.onLocal(() => {
     invalidateLocal()
-    if (S.route && S.route.name === 'local') render()
+    loadShelf().then(() => { if (S.route && (S.route.name === 'home' || S.route.name === 'local')) render() }).catch(() => {})
   })
   if (DS.onDownload) DS.onDownload((ev) => {
-    if (ev && ev.type === 'progress' && ev.state === 'done') invalidateLocal()
+    if (ev && ev.type === 'progress' && ev.state === 'done') {
+      invalidateLocal()
+      loadShelf().then(() => { if (S.route && S.route.name === 'home') render() }).catch(() => {})
+    }
     window.dispatchEvent(new CustomEvent('om:dl', { detail: ev }))
   })
   if (DS.onUpdates) DS.onUpdates(() => {
-    loadUpdates().then(() => { if (S.route && S.route.name === 'home') render() }).catch(() => {})
+    loadShelf().then(() => { if (S.route && S.route.name === 'home') render() }).catch(() => {})
   })
   setupDropImport()
 
@@ -397,7 +407,8 @@ function setupDropImport() {
       invalidateLocal()
       if (n) toast(`已导入 ${n} 项到「本地」库${sk ? `（跳过 ${sk} 项）` : ''}`)
       else toast((r.skipped && r.skipped[0] && r.skipped[0].reason) || '没有可导入的文件（支持视频 / CBZ / EPUB / TXT）')
-      if (n && S.route && S.route.name === 'local') render()
+      await loadShelf().catch(() => {})
+      if (n && S.route && (S.route.name === 'local' || S.route.name === 'home')) render()
     } catch (err) {
       toast(`导入失败：${(err && err.message) || '未知错误'}`)
     }

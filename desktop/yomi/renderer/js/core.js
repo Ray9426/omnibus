@@ -7,12 +7,11 @@ export const SECTIONS = {
   novel: { id: 'novel', label: '轻小说', trackLabel: '我的追书' },
 }
 
-// 每个板块下的五个页面（track 的名称随板块变化）
+// 每个板块下的页面（原「我的追番 / 我的追漫 / 我的追书」已并入书架）
 export const PAGES = [
-  { id: 'home', label: '首页', icon: 'home' },
+  { id: 'home', label: '书架', icon: 'shelf' },
   { id: 'discover', label: '发现', icon: 'discover' },
   { id: 'search', label: '搜索', icon: 'search' },
-  { id: 'track', label: null, icon: 'track' },
   { id: 'local', label: '本地', icon: 'local' },
 ]
 export const PAGE_IDS = PAGES.map((p) => p.id)
@@ -82,6 +81,8 @@ export function parseHash() {
     if ((parts[1] === 'watch' || parts[1] === 'read') && parts[2] && parts[3] != null) {
       return { name: parts[1], section: parts[0], provider: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) }
     }
+    // 旧追踪页地址统一落回书架
+    if (parts[1] === 'track') return { name: 'home', section: parts[0] }
     return { name: PAGE_IDS.includes(parts[1]) ? parts[1] : 'home', section: parts[0] }
   }
   return { name: 'home', section: S.section }

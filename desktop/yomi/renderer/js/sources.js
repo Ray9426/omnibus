@@ -1,6 +1,7 @@
 // 扩展源与作品的衔接（阶段 4）：推荐仓库、找到 / 记住作品对应的源、把扩展详情整理成可用的章节列表。
 import { api, S } from './core.js'
-import { D, loadLibrary } from './data.js'
+import { D, loadShelf } from './data.js'
+import { shelfFieldsFromDetail } from './shelf-common.js'
 
 // 实测可用的三个仓库（GitHub raw 直连；漫画索引含 361 条、动画索引 61 条、LNReader 出厂索引 394 条含 8 个中文小说源）
 export const RECOMMENDED_REPOS = [
@@ -88,12 +89,14 @@ export function findLibraryItem(d) {
 export async function ensureLibraryItem(d) {
   const found = findLibraryItem(d)
   if (found) return found
+  const origin = d.provider === 'offline' ? 'offline' : d.provider === 'local' ? 'local' : 'tracker'
   await api('lib:save', {
-    mode: d.mode, src: d.provider, mediaId: String(d.id),
+    mode: d.mode, src: d.provider, mediaId: String(d.id), origin,
     title: d.title || '', titleNative: (d.titleAlt && d.titleAlt[0]) || '', cover: d.cover || '',
     total: d.total || 0, status: 'current',
+    ...(origin === 'tracker' ? shelfFieldsFromDetail(d) : {}),
   })
-  await loadLibrary()
+  await loadShelf()
   return findLibraryItem(d) || (D.items || []).find((i) => i.src === d.provider && String(i.mediaId) === String(d.id)) || null
 }
 
