@@ -76,6 +76,52 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     emit(ev)
   }
 
+  // 离线播放列表里的 URI 统一指到当前数据目录：便携版整文件夹搬走后（盘符/路径变了），启动时自愈。
+  function localPlaylistUri(uri, outDir) {
+    const s = String(uri || '').trim()
+    if (!s || /^data:/i.test(s)) return uri
+    if (/^deepsync:\/\/media\//i.test(s)) {
+      try {
+        const decoded = unb64(new URL(s).searchParams.get('p') || '')
+        if (!decoded) return uri
+        return mediaUrl(path.join(outDir, path.basename(decoded)))
+      } catch { return uri }
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return uri
+    return mediaUrl(path.resolve(outDir, s.split(/[?#]/)[0]))
+  }
+  function repairPlaylistFile(file, outDir) {
+    let text
+    try { text = fs.readFileSync(file, 'utf8') } catch { return false }
+    let changed = false
+    const out = text.split(/\r?\n/).map((line) => {
+      const t = line.trim()
+      if (!t) return line
+      if (t.startsWith('#')) {
+        return line.replace(/URI="([^"]+)"/g, (m, u) => {
+          const v = localPlaylistUri(u, outDir)
+          if (v !== u) changed = true
+          return `URI="${v}"`
+        })
+      }
+      const v = localPlaylistUri(t, outDir)
+      if (v !== t) changed = true
+      return v
+    }).join('\n')
+    if (changed) { try { fs.writeFileSync(file, out) } catch { /* 忽略 */ } }
+    return changed
+  }
+  function repairPlaylists() {
+    for (const w of Object.values(works)) {
+      for (const c of Object.values(w.chapters || {})) {
+        if (c.kind !== 'hls' || c.state !== 'done') continue
+        const dir = absOf(w.id, `ch-${c.index}`)
+        repairPlaylistFile(path.join(dir, c.file || 'index.m3u8'), dir)
+      }
+    }
+  }
+  repairPlaylists()
+
   function summary(w) {
     const chapters = Object.values(w.chapters || {}).sort((a, b) => a.index - b.index)
     const done = chapters.filter((c) => c.state === 'done')

@@ -1,7 +1,14 @@
 'use strict'
 // Entry point of the child process that hosts ONE extension (see host.js). Runs as plain Node, or as Electron with
 // ELECTRON_RUN_AS_NODE=1. Talks to the parent over IPC with small JSON messages.
-const { createEngine } = require('./engine')
+const path = require('path')
+const fs = require('fs')
+// 打包后 worker.js 被 unpack 到 app.asar.unpacked/（child_process.fork 读不了 asar 里的文件），
+// 引擎与 node_modules 仍在 app.asar 内 —— unpacked 目录往上找不到 asar 的 node_modules。
+// 所以这里显式指到 asar 内的引擎；开发模式（不在 asar 里）就用同目录。
+const ASAR_JS = path.join(__dirname, '..', '..', '..', '..', 'app.asar', 'main', 'extensions', 'js')
+const ENGINE_PATH = fs.existsSync(path.join(ASAR_JS, 'engine.js')) ? path.join(ASAR_JS, 'engine.js') : path.join(__dirname, 'engine.js')
+const { createEngine } = require(ENGINE_PATH)
 
 let engine = null
 const prefs = new Map()

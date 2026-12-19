@@ -116,7 +116,7 @@ function create({ store, getWin, api, iconPath, quit }) {
       if (!quitting && cfg().closeToTray && tray) {
         e.preventDefault()
         win.hide()
-        if (!trayHintShown) ((trayHintShown = true), notify({ title: 'Yomi is still running', body: 'It stays in the notification area. Right-click the tray icon to quit.', force: true }))
+        if (!trayHintShown) ((trayHintShown = true), notify({ title: 'Omnibus-W 仍在运行', body: '它仍在通知区域运行。右键托盘图标可退出。', force: true }))
       }
     })
     win.on('minimize', () => cfg().minimizeToTray && tray && win.hide())
@@ -138,17 +138,17 @@ function create({ store, getWin, api, iconPath, quit }) {
     if (tray) return
     const img = nativeImage.createFromPath(iconPath).resize({ width: 32, height: 32 })
     tray = new Tray(img)
-    tray.setToolTip('Yomi')
+    tray.setToolTip('Omnibus-W')
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: 'Open Yomi', click: show },
+        { label: '打开 Omnibus-W', click: show },
         { type: 'separator' },
-        { label: 'Home', click: () => navigate('/') },
-        { label: 'Local library', click: () => navigate('/library') },
-        { label: 'History', click: () => navigate('/history') },
-        { label: 'Settings', click: () => navigate('/settings') },
+        { label: '首页', click: () => navigate('/anime/home') },
+        { label: '本地与离线', click: () => navigate('/anime/local') },
+        { label: '我的追番', click: () => navigate('/anime/track') },
+        { label: '设置', click: () => navigate('/settings') },
         { type: 'separator' },
-        { label: 'Quit Yomi', click: () => ((quitting = true), quit()) },
+        { label: '退出 Omnibus-W', click: () => ((quitting = true), quit()) },
       ]),
     )
     tray.on('click', () => (getWin()?.isVisible() && getWin().isFocused() ? getWin().hide() : show()))
@@ -163,7 +163,7 @@ function create({ store, getWin, api, iconPath, quit }) {
     if (!Notification.isSupported() || (!force && !cfg().notifications)) return false
     const w = getWin()
     if (!force && w && w.isVisible() && w.isFocused()) return false // you are looking at it already
-    const n = new Notification({ title: String(title || 'Yomi').slice(0, 80), body: String(body || '').slice(0, 240), icon: iconPath })
+    const n = new Notification({ title: String(title || 'Omnibus-W').slice(0, 80), body: String(body || '').slice(0, 240), icon: iconPath })
     toasts.add(n)
     n.on('click', () => (route ? navigate(route) : show()))
     n.on('close', () => toasts.delete(n))
@@ -185,7 +185,7 @@ function create({ store, getWin, api, iconPath, quit }) {
       return await fn()
     } finally {
       if (--busy === 0) setProgress(-1)
-      if (doneToast) notify({ title: 'Yomi', body: doneToast })
+      if (doneToast) notify({ title: 'Omnibus-W', body: doneToast })
     }
   }
   // Mirrors the Java runtime / extension-bridge download into the taskbar button and toasts when it finishes.
@@ -201,8 +201,8 @@ function create({ store, getWin, api, iconPath, quit }) {
       if (!st) return
       if (!busy) setProgress(H.progressFor(st))
       if (was !== st.phase) {
-        if (['downloading', 'extracting'].includes(was) && st.phase === 'ready') notify({ title: 'Extension runtime ready', body: 'Java and the extension bridge are installed. Aniyomi / Mihon sources can run now.', route: '/extensions' })
-        if (st.phase === 'error') notify({ title: 'Extension setup failed', body: String(st.error || 'Open Extensions to try again.'), route: '/extensions' })
+        if (['downloading', 'extracting'].includes(was) && st.phase === 'ready') notify({ title: '扩展运行时就绪', body: 'Java 与扩展桥已安装，可以运行 Aniyomi / Mihon 源了。', route: '/settings' })
+        if (st.phase === 'error') notify({ title: '扩展运行时安装失败', body: String(st.error || '打开设置中的「扩展与源」重试。'), route: '/settings' })
         was = st.phase
       }
     }, 500)
@@ -221,7 +221,7 @@ function create({ store, getWin, api, iconPath, quit }) {
       const removed = new Set((app.getJumpListSettings().removedItems || []).map((i) => i.args))
       const cats = []
       const rec = recent.filter((t) => !removed.has(`--open=${t.route}`))
-      if (rec.length) cats.push({ type: 'custom', name: 'Recent titles', items: rec.map(item) })
+      if (rec.length) cats.push({ type: 'custom', name: '最近观看', items: rec.map(item) })
       cats.push({ type: 'tasks', items: tasks.map(item) })
       app.setJumpList(cats)
     } catch {}
@@ -237,8 +237,8 @@ function create({ store, getWin, api, iconPath, quit }) {
     const a = H.parseLaunchArgs(argv)
     if (a.repo) {
       api.call('ext:repoAdd', { url: a.repo }).then((r) => {
-        send('ds:navigate', '/extensions')
-        send('ds:toast', r.ok ? 'Repo added from link' : String(r.error?.message || 'Could not add that repo'))
+        send('ds:navigate', '/settings')
+        send('ds:toast', r.ok ? '已从链接添加仓库' : String(r.error?.message || '无法添加该仓库'))
       })
     }
     if (a.file) (api.allow(a.file.path), send('ds:open-file', a.file))
@@ -291,7 +291,7 @@ function create({ store, getWin, api, iconPath, quit }) {
     app,
     log: (m) => console.warn('[updater]', m),
     onEvent: (e) => {
-      if (e.type === 'downloaded') notify({ title: `Yomi ${e.version} is ready`, body: 'It installs quietly the next time you close Yomi.', force: true })
+      if (e.type === 'downloaded') notify({ title: `Omnibus-W ${e.version} 已就绪`, body: '下次关闭 Omnibus-W 时会自动安装。', force: true })
       send('ds:update', e)
     },
   })

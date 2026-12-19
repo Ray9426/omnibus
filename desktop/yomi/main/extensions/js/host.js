@@ -6,7 +6,10 @@ const path = require('path')
 const fs = require('fs')
 const { fork } = require('child_process')
 
+// 打包后 worker.js 在 app.asar 里 —— child_process.fork 读不了 asar 内的文件。
+// electron-builder 的 asarUnpack 把它同时放到 app.asar.unpacked/，这里指过去。
 const WORKER = path.join(__dirname, 'worker.js')
+const WORKER_FILE = WORKER.includes('app.asar' + path.sep) ? WORKER.replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep) : WORKER
 const IDLE_MS = 3 * 60 * 1000
 const CALL_TIMEOUT = 60 * 1000
 
@@ -26,7 +29,7 @@ function createPrefsStore(file) {
   }
 }
 
-function createHost({ prefsFile, inline = false, fetchImpl, workerPath = WORKER, forkImpl = fork, onLog = () => {}, idleMs = IDLE_MS } = {}) {
+function createHost({ prefsFile, inline = false, fetchImpl, workerPath = WORKER_FILE, forkImpl = fork, onLog = () => {}, idleMs = IDLE_MS } = {}) {
   const prefs = createPrefsStore(prefsFile || path.join(require('os').tmpdir(), `ds-js-prefs-${process.pid}.json`))
   const live = new Map() // sourceKey -> { child | engine, pending, timer, ready }
 
@@ -58,9 +61,13 @@ function createHost({ prefsFile, inline = false, fetchImpl, workerPath = WORKER,
 
   // ---- child process -------------------------------------------------------------------------------------------------
   function startChild(key, meta) {
-    const env = { ELECTRON_RUN_AS_NODE: '1' }
-    for (const k of ['PATH', 'HOME', 'LANG', 'TZ', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) if (process.env[k]) env[k] = process.env[k]
-    const child = forkImpl(workerPath, [], { execPath: process.execPath, env, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], serialization: 'json' })
+    // 环境整个继承：Windows 上少了 SystemRoot / TEMP / APPDATA 子进程会启动即退；NODE_OPTIONS 不传（打包版 Electron 不支持宿主启动参数）。
+    const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    delete env.NODE_OPTIONS
+    let outFd = null
+    try { outFd = fs.openSync(path.join(path.dirname(prefsFile), 'worker-diag.log'), 'a') } catch {}
+    const child = forkImpl(workerPath, [], { execPath: process.execPath, env, stdio: ['ignore', outFd ?? 'ignore', outFd ?? 'ignore', 'ipc'], serialization: 'json' })
+    try { if (outFd != null) fs.closeSync(outFd) } catch {}
     const e = { child, pending: new Map(), timer: null, seq: 0 }
     live.set(key, e)
     child.on('message', (m) => {

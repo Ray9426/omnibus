@@ -64,12 +64,12 @@ test('parseLaunchArgs accepts routes, aniyomi links and cbz/epub files; rejects 
 })
 
 test('jumpListModel lists the five newest titles and always offers the fixed tasks', () => {
-  const hist = Array.from({ length: 8 }, (_, i) => ({ mode: 'anime', id: i + 1, title: 'T' + (i + 1), at: i, label: 'Episode ' + i }))
+  const hist = Array.from({ length: 8 }, (_, i) => ({ mode: 'anime', id: i + 1, key: `anime:bangumi-${i + 1}`, title: 'T' + (i + 1), at: i, label: 'Episode ' + i }))
   hist.push({ mode: 'manga', id: null, title: 'no id', at: 99 })
   const m = H.jumpListModel(hist)
   assert.equal(m.recent.length, 5)
-  assert.equal(m.recent[0].route, '/media/anime/8')
-  assert.deepEqual(m.tasks.map((t) => t.route), ['/library', '/extensions', '/settings'])
+  assert.equal(m.recent[0].route, '/anime/work/bangumi/8')
+  assert.deepEqual(m.tasks.map((t) => t.route), ['/anime/home', '/anime/local', '/settings'])
   assert.deepEqual(H.jumpListModel(null).recent, [])
 })
 

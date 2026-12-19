@@ -14,6 +14,12 @@ let winx = null // Windows integration (tray, jump list, Mica, toasts...), creat
 
 // 重制版：应用名 Omnibus-W，数据目录独立（%APPDATA%\Omnibus-W），不迁移旧 Yomi / DeepSync 的数据，全部从头开始。
 app.setName('Omnibus-W')
+// 便携模式（zip 便携版 exe 同级带 .portable）：数据放 exe 旁边 Omnibus-W-Data\，整个文件夹可随意搬走/删除。
+// 显式 --user-data-dir 优先；安装版没有 .portable，数据照常进 %APPDATA%\Omnibus-W。
+if (!process.argv.some((a) => a.startsWith('--user-data-dir'))) {
+  const exeDir = path.dirname(app.getPath('exe'))
+  if (fs.existsSync(path.join(exeDir, '.portable'))) app.setPath('userData', path.join(exeDir, 'Omnibus-W-Data'))
+}
 if (isWin) {
   // HEVC (x265) is common in anime releases; let Chromium use the GPU's decoder where the hardware has one.
   app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport')
@@ -112,7 +118,7 @@ if (gotLock) app.whenReady().then(() => {
   protocol.handle('deepsync', handleProtocol)
   ipcMain.handle('ds:call', (e, channel, args) => {
     if (!fromApp(e)) return { ok: false, error: { message: 'Blocked' } }
-    if (winx && channel === 'library:scan') return winx.whileBusy(() => api.call(channel, args), 'Library scan finished')
+    if (winx && channel === 'library:scan') return winx.whileBusy(() => api.call(channel, args), '书库扫描完成')
     return api.call(channel, args)
   })
   ipcMain.handle('ds:win', (e, action, arg) => {

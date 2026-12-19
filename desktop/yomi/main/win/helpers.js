@@ -56,7 +56,19 @@ function parseLaunchArgs(argv, exists = fs.existsSync) {
   return out
 }
 
-const routeFor = (h) => (h && h.mode && h.id != null ? `/media/${h.mode}/${h.id}` : null)
+const routeFor = (h) => {
+  if (!h || !h.mode || h.id == null) return null
+  if (h.provider) return `/${h.mode}/work/${encodeURIComponent(h.provider)}/${encodeURIComponent(h.id)}`
+  // 历史记录 key 形如 anime:bangumi-400602；重制版详情路由是 /<mode>/work/<provider>/<id>
+  const key = String(h.key || '')
+  if (key.startsWith(h.mode + ':')) {
+    const rest = key.slice(h.mode.length + 1)
+    // provider 自身可能带连字符（如 lnr-quanben），以最后一个 '-' 分隔 id
+    const cut = rest.lastIndexOf('-')
+    if (cut > 0) return `/${h.mode}/work/${encodeURIComponent(rest.slice(0, cut))}/${encodeURIComponent(rest.slice(cut + 1))}`
+  }
+  return null
+}
 
 // Jump list model: static tasks plus the five most recent titles. Pure data; integration.js turns it into Electron items.
 function jumpListModel(history, max = 5) {
@@ -64,11 +76,11 @@ function jumpListModel(history, max = 5) {
     .filter((h) => routeFor(h) && h.title)
     .sort((a, b) => (b.at || 0) - (a.at || 0))
     .slice(0, max)
-    .map((h) => ({ title: String(h.title).slice(0, 60), description: h.label ? `${h.label}` : `Open ${h.title}`.slice(0, 80), route: routeFor(h) }))
+    .map((h) => ({ title: String(h.title).slice(0, 60), description: h.label ? `${h.label}` : `打开 ${h.title}`.slice(0, 80), route: routeFor(h) }))
   const tasks = [
-    { title: 'Local library', description: 'Open your scanned library', route: '/library' },
-    { title: 'Extensions', description: 'Sources and the Java runtime', route: '/extensions' },
-    { title: 'Settings', description: 'Open Yomi settings', route: '/settings' },
+    { title: '首页', description: '打开 Omnibus-W 首页', route: '/anime/home' },
+    { title: '本地与离线', description: '本地文件与离线缓存', route: '/anime/local' },
+    { title: '设置', description: '外观、扩展与播放设置', route: '/settings' },
   ]
   return { recent, tasks }
 }
