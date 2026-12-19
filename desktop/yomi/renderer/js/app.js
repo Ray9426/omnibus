@@ -17,7 +17,7 @@ const VIEWS = { home: homeView, discover: discoverView, search: searchView, trac
 const DS = window.deepsync
 const WIN = !!(DS && DS.platform === 'win32')
 
-// 侧栏：品牌 → 三个板块 → 当前板块的五个页面 → 设置
+// 侧栏：品牌 → 当前板块的五个页面 → 设置；板块切换方块固定在窗口右下角。
 function buildSidebar() {
   const side = document.getElementById('sidebar')
   if (!side) return
@@ -28,13 +28,6 @@ function buildSidebar() {
     h('div', null,
       h('div', { class: 'brand-name' }, 'Omnibus'),
       h('div', { class: 'brand-sub' }, '追番 · 追漫 · 追轻小说')))
-
-  const secBtns = SECTION_ORDER.map((id) => h('button', {
-    class: 'sec-btn' + (id === S.section ? ' is-active' : ''),
-    type: 'button',
-    'data-section': id,
-    onclick: () => switchSection(id),
-  }, icon(id, 18), h('span', null, SECTIONS[id].label)))
 
   const navItems = PAGES.map((p) => h('a', {
     class: 'side-item',
@@ -47,15 +40,200 @@ function buildSidebar() {
 
   mount(side,
     brand,
-    h('div', { class: 'side-label' }, '板块'),
-    h('div', { class: 'sections' }, secBtns),
-    h('div', { class: 'side-sep' }),
     h('div', { class: 'side-label' }, '导航'),
     h('nav', { class: 'side-nav', 'aria-label': '板块页面' }, navItems),
     h('div', { class: 'side-spacer' }),
     h('div', { class: 'side-sep' }),
     settingsLink)
+  buildSecDock()
 }
+
+// 右下角的 Q 弹小方块：当前板块图标 + 悬停提示；按住后向左上展开 90° 扇形。
+function buildSecDock() {
+  const sec = SECTIONS[S.section]
+  const fab = h('button', {
+    class: 'sec-fab', type: 'button', 'data-section': S.section,
+    'aria-label': `当前${sec.label}板块，按住并向左上拖动切换`,
+    'aria-haspopup': 'menu', 'aria-expanded': 'false',
+  }, icon(S.section, 26))
+  fab.addEventListener('pointerdown', (e) => beginSecHold(e, fab))
+  fab.addEventListener('contextmenu', (e) => e.preventDefault())
+  fab.addEventListener('dragstart', (e) => e.preventDefault())
+  const tip = h('span', { class: 'sec-fab-tip', 'aria-hidden': 'true' }, `当前：${sec.label} · 按住拖动切换`)
+  const dock = h('div', { id: 'sec-dock', class: 'sec-dock' }, tip, fab)
+  const old = document.getElementById('sec-dock')
+  if (old) old.replaceWith(dock)
+  else document.body.append(dock)
+}
+
+// 板块扇选：按住右下角小方块 → 向左上展开 90° 弧形选项（无扇形背景板）→ 拖到目标松手即切换；松在其他地方取消。
+const SEC_ANGLES = { anime: 195, manga: 225, novel: 255 } // 屏幕坐标：180° 正左、270° 正上，区间内即左上 90°
+const SEC_ARC_R = 172
+const SEC_CARD_OFFSET = 418 // 提示卡放在弧线左侧的横向偏移（228 + 14 + 176）
+const SEC_HOLD_MS = 160
+let secDial = null
+let secHold = null
+
+function ensureSecDial() {
+  if (secDial) return secDial
+  const cardIco = h('span', { class: 'sec-dial-now-ico' })
+  const cardName = h('span', { class: 'sec-dial-now-name' })
+  const tip = h('div', { class: 'sec-dial-tip' }, '按住拖动到目标板块，松开切换')
+  const card = h('div', { class: 'sec-dial-card' },
+    h('div', { class: 'sec-dial-eyebrow' }, '切换板块'),
+    h('div', { class: 'sec-dial-now' }, cardIco, cardName),
+    tip)
+  const optsWrap = h('div', { class: 'sec-dial-opts' })
+  const opts = SECTION_ORDER.map((id, i) => {
+    const opt = h('div', { class: 'sec-dial-opt', 'data-sec': id, role: 'menuitem' },
+      icon(id, 22), h('span', { class: 'sec-dial-opt-label' }, SECTIONS[id].label))
+    opt.style.setProperty('--i', String(i))
+    optsWrap.append(opt)
+    return opt
+  })
+  const root = h('div', { class: 'sec-dial', 'aria-hidden': 'true' }, card, optsWrap)
+  document.body.append(root)
+  secDial = { root, card, cardIco, cardName, tip, opts, centers: new Map(), hot: undefined, anchor: null }
+  return secDial
+}
+
+function setSecDialHot(id) {
+  const d = secDial
+  if (!d || d.hot === id) return
+  d.hot = id
+  for (const opt of d.opts) opt.classList.toggle('is-hot', opt.dataset.sec === id)
+  const sec = SECTIONS[id || S.section]
+  d.cardIco.replaceChildren(icon(sec.id, 18))
+  d.cardName.textContent = sec.label
+  d.tip.textContent = !id
+    ? '按住拖动到目标板块，松开切换'
+    : id === S.section
+      ? '松开保持当前板块，拖到其他板块切换'
+      : `松开切换到「${sec.label}」`
+}
+
+function secDialHit(x, y) {
+  const d = secDial
+  if (!d) return null
+  let best = null
+  let bestD = Infinity
+  for (const [id, c] of d.centers) {
+    const dist = Math.hypot(x - c.x, y - c.y)
+    if (dist < bestD) { bestD = dist; best = id }
+  }
+  return bestD <= 54 ? best : null
+}
+
+function openSecDial(anchor) {
+  const d = ensureSecDial()
+  const r = anchor.getBoundingClientRect()
+  const dr = anchor.closest('.sec-dock')?.getBoundingClientRect()
+  // 以小方块未缩放时的右下角作为 90° 扇形圆心（dock 本身不做缩放/位移动画，取它最稳）。
+  const cx = dr ? dr.right : r.right
+  const cy = dr ? dr.bottom : r.bottom
+  d.anchor = anchor
+  d.root.style.setProperty('--ox', `${cx.toFixed(1)}px`)
+  d.root.style.setProperty('--oy', `${cy.toFixed(1)}px`)
+  d.card.style.left = `${Math.max(12, Math.min(window.innerWidth - 188, Math.round(cx - SEC_CARD_OFFSET)))}px`
+  d.card.style.top = `${Math.max(12, Math.min(window.innerHeight - 104, Math.round(cy - 210)))}px`
+  d.centers.clear()
+  for (const opt of d.opts) {
+    const id = opt.dataset.sec
+    const rad = (SEC_ANGLES[id] * Math.PI) / 180
+    const x = cx + Math.cos(rad) * SEC_ARC_R
+    const y = cy + Math.sin(rad) * SEC_ARC_R
+    opt.style.setProperty('--dx', `${(x - cx).toFixed(1)}px`)
+    opt.style.setProperty('--dy', `${(y - cy).toFixed(1)}px`)
+    opt.classList.toggle('is-current', id === S.section)
+    d.centers.set(id, { x, y })
+  }
+  d.hot = undefined
+  setSecDialHot(S.section)
+  d.root.setAttribute('aria-hidden', 'false')
+  anchor.setAttribute('aria-expanded', 'true')
+  anchor.classList.add('is-holding')
+  anchor.closest('.sec-dock')?.classList.add('is-holding')
+  document.body.classList.add('sec-holding')
+  void d.root.offsetWidth
+  d.root.classList.add('is-open')
+}
+
+function closeSecDial() {
+  const d = secDial
+  if (!d) return
+  d.root.classList.remove('is-open')
+  d.root.setAttribute('aria-hidden', 'true')
+  if (d.anchor) {
+    d.anchor.classList.remove('is-holding')
+    d.anchor.setAttribute('aria-expanded', 'false')
+    d.anchor.closest('.sec-dock')?.classList.remove('is-holding')
+  }
+  d.anchor = null
+  d.hot = undefined
+  for (const opt of d.opts) opt.classList.remove('is-hot')
+  document.body.classList.remove('sec-holding')
+}
+
+function beginSecHold(e, anchor) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  if (secHold) endSecHold(true)
+  e.preventDefault()
+  try { anchor.setPointerCapture(e.pointerId) } catch { /* 忽略 */ }
+  anchor.classList.add('is-pressing')
+  secHold = {
+    pointerId: e.pointerId, anchor, opened: false,
+    timer: setTimeout(() => {
+      if (!secHold) return
+      secHold.opened = true
+      secHold.anchor.classList.remove('is-pressing')
+      openSecDial(secHold.anchor)
+    }, SEC_HOLD_MS),
+  }
+}
+
+function moveSecHold(e) {
+  if (!secHold || e.pointerId !== secHold.pointerId || !secHold.opened) return
+  const id = secDialHit(e.clientX, e.clientY)
+  if (id !== secDial.hot) setSecDialHot(id)
+}
+
+function endSecHold(cancel = false) {
+  if (!secHold) return
+  const h = secHold
+  secHold = null
+  clearTimeout(h.timer)
+  try { h.anchor.releasePointerCapture(h.pointerId) } catch { /* 忽略 */ }
+  h.anchor.classList.remove('is-pressing')
+  if (!h.opened) return
+  const target = cancel ? null : secDialHit(h._x, h._y)
+  closeSecDial()
+  if (target && target !== S.section) switchSection(target)
+}
+
+function onSecPointerUp(e) {
+  if (!secHold || e.pointerId !== secHold.pointerId) return
+  secHold._x = e.clientX
+  secHold._y = e.clientY
+  endSecHold(false)
+}
+
+function cancelSecHold() {
+  endSecHold(true)
+}
+
+window.addEventListener('pointermove', (e) => {
+  if (!secHold || e.pointerId !== secHold.pointerId) return
+  secHold._x = e.clientX
+  secHold._y = e.clientY
+  moveSecHold(e)
+})
+window.addEventListener('pointerup', onSecPointerUp)
+window.addEventListener('pointercancel', cancelSecHold)
+window.addEventListener('blur', cancelSecHold)
+window.addEventListener('resize', cancelSecHold)
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && secHold) { e.preventDefault(); cancelSecHold() }
+})
 
 function switchSection(id) {
   if (!SECTIONS[id] || id === S.section) {
@@ -70,9 +248,8 @@ function switchSection(id) {
 
 function markActive(route) {
   const section = route.section || S.section
-  document.querySelectorAll('.sec-btn').forEach((b) => {
-    b.classList.toggle('is-active', b.dataset.section === section)
-  })
+  const fab = document.querySelector('.sec-fab')
+  if (fab) fab.dataset.section = section
   document.querySelectorAll('.side-nav .side-item').forEach((a) => {
     a.classList.toggle('is-active', route.name !== 'settings' && a.dataset.page === route.name)
   })
@@ -83,6 +260,10 @@ function markActive(route) {
 function render() {
   const route = parseHash()
   S.route = route
+  // 播放页 / 阅读页是全屏内容，收起右下角的板块方块，避免挡住播放器和翻页控件。
+  const immersive = route.name === 'watch' || route.name === 'read'
+  document.body.classList.toggle('sec-dock-hidden', immersive)
+  if (immersive && secHold) cancelSecHold()
   if (route.section && route.section !== S.section) {
     S.section = route.section
     buildSidebar()
