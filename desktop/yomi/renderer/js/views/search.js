@@ -1,7 +1,8 @@
 // 搜索页：限定在当前板块（动画 / 漫画 / 轻小说）内搜索作品；数据源跟随设置里的元数据来源。
 import { h, SECTIONS, api, toast, requestRender } from '../core.js'
 import { icon } from '../icons.js'
-import { C, currentMeta, metaName, sourceBar, workCard, skeletonGrid, errorBlock, fmtCount, friendlyError } from '../catalog.js'
+import { C, currentMeta, metaName, sourceBar, workCard, workGridNode, skeletonGrid, errorBlock, fmtCount, friendlyError } from '../catalog.js'
+import { registerAutoLoad, resetAutoLoadBlock } from '../autoload.js'
 
 const SUGGEST = {
   bangumi: {
@@ -25,32 +26,58 @@ function ensure(section) {
   const provider = currentMeta()
   let st = C.search[section]
   if (!st || st.provider !== provider) {
-    st = C.search[section] = { provider, query: '', items: [], page: 0, hasMore: false, loading: false, searched: false, error: '', total: 0 }
+    st = C.search[section] = {
+      provider, query: '', activeQuery: '', items: [], page: 0, hasMore: false, loading: false,
+      searched: false, error: '', moreError: '', total: 0, seq: 0,
+    }
   }
   return st
 }
 
+function resetSearchState(st) {
+  st.seq = (st.seq || 0) + 1 // 让在途请求的响应作废
+  st.activeQuery = ''
+  st.items = []
+  st.page = 0
+  st.hasMore = false
+  st.searched = false
+  st.error = ''
+  st.moreError = ''
+  st.loading = false
+  st.total = 0
+}
+
 async function runSearch(section, { append = false } = {}) {
   const st = ensure(section)
-  const q = st.query.trim()
-  if (!q || st.loading) return
+  const q = String(st.activeQuery || '').trim()
+  if (!q) return
+  if (append && (st.loading || !st.hasMore || st.moreError)) return
   const page = append ? st.page + 1 : 0
   const provider = st.provider
+  const seq = (st.seq = (st.seq || 0) + 1)
+  if (!append) { st.items = []; st.page = 0; st.hasMore = false; st.searched = false; st.error = ''; st.moreError = ''; st.total = 0 }
+  else st.moreError = ''
   st.loading = true
-  st.error = ''
-  if (!append) { st.items = []; st.page = 0; st.hasMore = false; st.searched = false; st.total = 0 }
   requestRender()
   try {
     const r = await api('catalog:search', { provider, mode: section, query: q, page })
-    if (st.provider === provider && st.query.trim() === q) {
+    if (st.seq !== seq) return
+    if (st.provider === provider && st.activeQuery.trim() === q) {
       st.items = append ? [...st.items, ...(r.items || [])] : (r.items || [])
       st.page = page
       st.hasMore = !!r.hasMore
       st.total = r.total || st.items.length
       st.searched = true
+      st.error = ''
+      st.moreError = ''
     }
   } catch (e) {
-    if (st.provider === provider && st.query.trim() === q) { st.error = friendlyError(e); st.searched = true }
+    if (st.seq !== seq) return
+    if (st.provider === provider && st.activeQuery.trim() === q) {
+      if (append) st.moreError = friendlyError(e)
+      else st.error = friendlyError(e)
+      st.searched = true
+    }
   }
   st.loading = false
   requestRender()
@@ -61,11 +88,15 @@ function startSearch(section, q) {
   const text = String(q || '').trim()
   if (!text) return
   st.query = text
+  st.activeQuery = text
   st.items = []
   st.page = 0
   st.hasMore = false
   st.searched = false
   st.error = ''
+  st.moreError = ''
+  st.total = 0
+  resetAutoLoadBlock()
   runSearch(section)
 }
 
@@ -73,18 +104,57 @@ function retry(section) {
   const st = ensure(section)
   st.error = ''
   st.searched = false
+  st.moreError = ''
+  resetAutoLoadBlock()
   runSearch(section)
+}
+
+function moreStatusNode(section, st) {
+  if (st.moreError) {
+    return h('div', { class: 'dc-more is-error', 'data-auto-load': 'error' },
+      h('button', {
+        class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'more-retry',
+        onclick: () => { st.moreError = ''; resetAutoLoadBlock(); runSearch(section, { append: true }) },
+      }, '重试'))
+  }
+  if (st.loading && st.items.length) {
+    return h('div', { class: 'dc-more is-loading', 'data-auto-load': 'loading' },
+      h('span', { class: 'dc-spinner', role: 'status', 'aria-label': '正在加载更多' }))
+  }
+  return null
 }
 
 export function searchView(section) {
   const sec = SECTIONS[section]
   const st = ensure(section)
+  const shownQuery = String(st.activeQuery || st.query || '').trim()
+
+  registerAutoLoad(`search:${section}:${st.provider}:${st.activeQuery}`, {
+    hasMore: () => !!st.hasMore && !!st.activeQuery,
+    isLoading: () => st.loading,
+    hasError: () => !!st.moreError || !!st.error,
+    itemCount: () => st.items.length,
+    load: () => runSearch(section, { append: true }),
+  })
 
   const input = h('input', {
     class: 'search-input', type: 'search', autocomplete: 'off', spellcheck: 'false',
     placeholder: `搜索${sec.label}作品…（${metaName(st.provider)}）`, 'aria-label': `搜索${sec.label}作品`,
     value: st.query,
-    oninput: (e) => { st.query = e.target.value },
+    oninput: (e) => {
+      const v = e.target.value
+      st.query = v
+      if (!v.trim()) {
+        // 清空搜索：重置分页与自动加载状态并回到初始提示
+        resetSearchState(st)
+        resetAutoLoadBlock()
+        requestRender()
+        try {
+          const cur = document.querySelector('.search-input')
+          if (cur) cur.focus()
+        } catch { /* 忽略 */ }
+      }
+    },
   })
   const form = h('form', {
     class: 'search-box',
@@ -98,7 +168,7 @@ export function searchView(section) {
 
   let body
   if (st.loading && !st.items.length) {
-    body = h('div', null, h('p', { class: 'dc-loading' }, `正在从 ${metaName(st.provider)} 搜索「${st.query.trim()}」…`), skeletonGrid(12))
+    body = h('div', null, h('p', { class: 'dc-loading' }, `正在从 ${metaName(st.provider)} 搜索「${shownQuery}」…`), skeletonGrid(12))
   } else if (st.error) {
     body = errorBlock(st.error, () => retry(section))
   } else if (st.searched && !st.items.length) {
@@ -106,18 +176,14 @@ export function searchView(section) {
       ? '换个关键词试试，或者点到发现页逛逛。'
       : '当前数据源用的是外文条目名，试试原名或罗马音（如 Frieren），或把上方数据源切到 Bangumi 用中文名搜。'
     body = h('div', { class: 'empty dc-state' }, icon('search', 22),
-      h('div', { class: 'empty-title' }, `没有找到「${st.query.trim()}」`),
+      h('div', { class: 'empty-title' }, `没有找到「${shownQuery}」`),
       h('div', { class: 'empty-sub' }, `${metaName(st.provider)} 的${sec.label}里没有匹配结果。${tip}`))
   } else if (st.items.length) {
     const total = st.total || st.items.length
     body = h('div', null,
-      h('p', { class: 'sc-count', 'data-count': String(st.items.length) }, `「${st.query.trim()}」的搜索结果 · ${st.hasMore ? `共 ${fmtCount(total)} 条` : `${st.items.length} 条`}`),
-      h('div', { class: 'poster-grid' },
-        ...st.items.map((c) => workCard(c, { section }))),
-      st.hasMore
-        ? h('div', { class: 'dc-more' },
-          h('button', { class: 'btn btn-soft', type: 'button', 'data-act': 'more', disabled: st.loading, onclick: () => runSearch(section, { append: true }) }, st.loading ? '加载中…' : '加载更多'))
-        : null)
+      h('p', { class: 'sc-count', 'data-count': String(st.items.length) }, `「${shownQuery}」的搜索结果 · ${st.hasMore ? `共 ${fmtCount(total)} 条` : `${st.items.length} 条`}`),
+      workGridNode(...st.items.map((c) => workCard(c, { section }))),
+      moreStatusNode(section, st))
   } else {
     const sug = (SUGGEST[st.provider] || SUGGEST.bangumi)[section] || []
     body = h('div', { class: 'sc-start' },

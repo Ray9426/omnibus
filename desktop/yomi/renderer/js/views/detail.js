@@ -4,7 +4,8 @@
 import { h, api, toast, requestRender, go, backInChain } from '../core.js'
 import { icon } from '../icons.js'
 import { D, loadShelf, friendlyError, statusLabel, unitLabel, STATUS_ORDER } from '../data.js'
-import { C, metaName, fmtScore, fmtCount, modeLabel, unitOf, workOf, shelfEntryFor, addedBadge, bindWorkLongPress } from '../catalog.js'
+import { C, metaName, fmtScore, fmtCount, modeLabel, unitOf, workOf, workCard, workGridNode, shelfEntryFor, addedBadge, bindWorkLongPress } from '../catalog.js'
+import { registerAutoLoad, resetAutoLoadBlock } from '../autoload.js'
 import {
   ORIGIN_LABEL, FREQ_OPTIONS, PUB_OPTIONS, PUB_LABEL, LANG_OPTIONS, LANG_LABEL,
   shelfCategories, saveShelfCategories, newCategoryId, shelfFieldsFromDetail,
@@ -62,6 +63,10 @@ async function loadDetail(route) {
   try {
     const data = await fetchDetail(route)
     st.data = data
+    if (data && data.comments && typeof data.comments === 'object') {
+      if (data.comments.moreError === undefined) data.comments.moreError = ''
+      if (data.comments.loadingMore === undefined) data.comments.loadingMore = false
+    }
   } catch (e) {
     st.error = friendlyError(e)
   }
@@ -135,16 +140,19 @@ function playLabel(d, libItem) {
 
 async function loadMoreComments(route, d) {
   const c = d.comments
-  if (!c || c.loadingMore || !c.hasMore) return
+  if (!c || c.loadingMore || !c.hasMore || c.moreError) return
   c.loadingMore = true
+  c.moreError = ''
   requestRender()
   try {
     const r = await api('catalog:comments', { provider: route.provider, id: route.id, page: (c.page || 1) + 1 })
     c.items = [...(c.items || []), ...(r.items || [])]
     c.page = r.page || (c.page || 1) + 1
     c.hasMore = !!r.hasMore
+    c.moreError = ''
   } catch (e) {
-    toast(`加载短评失败：${friendlyError(e)}`)
+    // 追加失败只在短评列表底部显示重试按钮（不弹 toast、不清空已加载短评）
+    c.moreError = friendlyError(e) || '加载失败'
   }
   c.loadingMore = false
   requestRender()
@@ -511,25 +519,16 @@ function staffBlock(d, ui) {
 function relationsBlock(d, route) {
   const list = d.relations || []
   if (!list.length) return null
+  const cards = list.map((r) => {
+    const mode = r.mode === 'anime' ? 'anime' : r.mode === 'nav' ? 'anime' : (r.mode === 'novel' ? 'novel' : (route.section === 'novel' ? 'novel' : 'manga'))
+    const provider = r.provider || d.provider
+    return workCard({ ...r, provider, mode, titleAlt: r.titleAlt || '', relation: r.relation || '' }, { section: mode, related: true })
+  })
+  const grid = workGridNode(...cards)
+  grid.classList.add('dt-rels')
   return h('section', { class: 'dt-sec' },
     h('h2', { class: 'dt-h2' }, '关联条目'),
-    h('div', { class: 'dt-rels' }, ...list.map((r) => {
-      const mode = r.mode === 'anime' ? 'anime' : r.mode === 'nav' ? 'anime' : (r.mode === 'novel' ? 'novel' : (route.section === 'novel' ? 'novel' : 'manga'))
-      const provider = r.provider || d.provider
-      const href = `#/${mode}/work/${provider}/${encodeURIComponent(r.id)}`
-      const work = workOf({ ...r, mode, provider }, mode)
-      const inShelf = !!shelfEntryFor(work)
-      const link = h('a', { class: 'dt-rel', href, title: r.title, 'data-in-shelf': inShelf ? '1' : null },
-        h('div', { class: 'dt-rel-cover', title: inShelf ? '已在书架' : null },
-          h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(r.title || '?').slice(0, 1)),
-          r.cover ? h('img', { src: r.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null,
-          inShelf ? addedBadge() : null),
-        h('div', { class: 'dt-rel-meta' },
-          r.relation ? h('span', { class: 'dt-rel-badge' }, r.relation) : null,
-          h('div', { class: 'dt-rel-title' }, r.title)))
-      bindWorkLongPress(link, work)
-      return link
-    })))
+    grid)
 }
 
 function episodesBlock(d, ui) {
@@ -613,9 +612,17 @@ function commentsBlock(d, route) {
             h('span', { class: 'dt-c-time' }, (x.time || '').replace(/^\s+/, ''))),
           h('p', { class: 'dt-c-text' }, x.text)))))
       : null,
-    c.hasMore
-      ? h('div', { class: 'dc-more' },
-        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'more-comments', disabled: !!c.loadingMore, onclick: () => loadMoreComments(route, d) }, c.loadingMore ? '加载中…' : '加载更多短评'))
+    c.hasMore || c.moreError || c.loadingMore
+      ? (c.moreError
+        ? h('div', { class: 'dc-more is-error', 'data-auto-load': 'error' },
+          h('button', {
+            class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'more-retry',
+            onclick: () => { c.moreError = ''; resetAutoLoadBlock(); loadMoreComments(route, d) },
+          }, '重试'))
+        : (c.loadingMore
+          ? h('div', { class: 'dc-more is-loading', 'data-auto-load': 'loading' },
+            h('span', { class: 'dc-spinner', role: 'status', 'aria-label': '正在加载更多短评' }))
+          : null))
       : null)
 }
 
@@ -647,6 +654,14 @@ export function detailView(route) {
     return loadingView(route)
   }
   const ui = uiOf(key)
+  const c = d.comments
+  registerAutoLoad(`work:${route.section}:${route.provider}:${route.id}`, {
+    hasMore: () => !!(c && c.hasMore),
+    isLoading: () => !!(c && c.loadingMore),
+    hasError: () => !!(c && c.moreError),
+    itemCount: () => (c && c.items ? c.items.length : 0),
+    load: () => loadMoreComments(route, d),
+  })
   return h('div', { class: 'page detail-page', 'data-view': 'detail', 'data-state': 'ready', 'data-provider': d.provider, 'data-mode': d.mode, 'data-id': String(d.id) },
     backLink(route),
     heroBlock(d, route),

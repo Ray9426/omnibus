@@ -824,6 +824,7 @@ function displayTab(section, view) {
     ['workCount', '显示作品数'],
   ]
   return h('div', { class: 'sh-tab-body', 'data-tab': 'display' },
+    h('div', { class: 'sh-tip', 'data-display-scope-tip': '1' }, '显示模式与每行数目全局同步到发现页、搜索与详情关联作品；其余项目仅影响书架。'),
     h('div', { class: 'sh-subhead' }, h('span', null, '显示模式'), h('span', { class: 'sh-sub' }, mName(view.mode))),
     modeGrid,
     h('div', { class: 'sh-range-block' },

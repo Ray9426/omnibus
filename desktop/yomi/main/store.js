@@ -40,7 +40,8 @@ const DEFAULTS = {
   // 书架：每板块独立的筛选 / 排序 / 显示 / 分组设置 + 手动分类定义
   shelf: {
     categories: { anime: [], manga: [], novel: [] }, // [{ id, name, hidden }]
-    views: { anime: {}, manga: {}, novel: {} }, // 每板块的书架视图设置（缺省由渲染层补默认值）
+    views: { anime: {}, manga: {}, novel: {} }, // 每板块的排序 / 筛选 / 分组（缺省由渲染层补默认值）
+    display: {}, // 全局显示设置：显示模式 + 每行数目 + 其余显示项（缺省由渲染层补默认值）
   },
   player: { mode: 'builtin', mpvPath: 'mpv', autoPick: true, quality: 'auto', audio: 'sub', subLang: 'en', autoNext: true, skipSeconds: 85, endSkip: 85, volumeScope: process.platform === 'win32' ? 'player' : 'system' }, // mode: builtin | mpv；skipSeconds 片头秒数，endSkip 距片尾还剩多少秒时出现「跳过片尾」
   // 弹幕默认值与弹弹play 开放平台凭证（AppSecret 只在主进程，不进 publicSettings）

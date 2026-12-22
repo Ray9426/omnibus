@@ -1,7 +1,8 @@
 // 发现页：热门 / 排行 / 分类 / 标签 / 新番时间表（仅动画）。数据来自当前元数据源（默认 Bangumi）。
 import { h, SECTIONS, api, requestRender } from '../core.js'
 import { icon } from '../icons.js'
-import { C, currentMeta, metaName, sourceBar, workCard, workOf, shelfEntryFor, addedBadge, bindWorkLongPress, skeletonGrid, errorBlock, fmtCount, fmtScore, friendlyError } from '../catalog.js'
+import { C, currentMeta, metaName, sourceBar, workCard, workGridNode, workOf, shelfEntryFor, addedBadge, bindWorkLongPress, skeletonGrid, errorBlock, fmtCount, fmtScore, friendlyError } from '../catalog.js'
+import { registerAutoLoad, resetAutoLoadBlock } from '../autoload.js'
 
 const BASE_TABS = [
   { id: 'hot', label: '热门' },
@@ -17,7 +18,7 @@ function ensure(section) {
   if (!st || st.provider !== provider) {
     st = C.discover[section] = {
       provider, tab: 'hot', topic: '',
-      items: [], page: 0, hasMore: false, loading: false, loaded: false, error: '', total: 0, note: '',
+      items: [], page: 0, hasMore: false, loading: false, loaded: false, error: '', moreError: '', total: 0, note: '',
       facets: null, facetsLoading: false, facetsError: '',
       days: null, today: 0, schedLoaded: false, schedLoading: false, schedError: '', schedNote: '',
     }
@@ -28,12 +29,13 @@ function ensure(section) {
 async function loadList(section, { append = false } = {}) {
   const st = ensure(section)
   if (st.loading) return
+  if (append && (!st.hasMore || st.moreError)) return
   const page = append ? st.page + 1 : 0
   const tab = st.tab
   const topic = tab === 'category' || tab === 'tag' ? st.topic : ''
-  if (!append) { st.items = []; st.page = 0; st.hasMore = false; st.note = ''; st.loaded = false }
+  if (!append) { st.items = []; st.page = 0; st.hasMore = false; st.note = ''; st.loaded = false; st.error = ''; st.moreError = '' }
+  else st.moreError = ''
   st.loading = true
-  st.error = ''
   requestRender()
   try {
     const r = await api('catalog:discover', { provider: st.provider, mode: section, tab, topic, page })
@@ -45,9 +47,16 @@ async function loadList(section, { append = false } = {}) {
       st.total = r.total || st.items.length
       st.note = r.note || ''
       st.loaded = true
+      st.error = ''
+      st.moreError = ''
     }
   } catch (e) {
-    if (st.tab === tab && st.provider === currentMeta()) { st.error = friendlyError(e); st.loaded = true }
+    if (st.tab === tab && st.provider === currentMeta() && (tab !== 'category' && tab !== 'tag' || st.topic === topic)) {
+      // 追加失败只在底部显示重试按钮，已加载的卡片继续保留；首次加载失败仍用整块错误态
+      if (append) st.moreError = friendlyError(e)
+      else st.error = friendlyError(e)
+      st.loaded = true
+    }
   }
   st.loading = false
   requestRender()
@@ -99,7 +108,9 @@ function setTab(section, tab) {
   st.hasMore = false
   st.loaded = false
   st.error = ''
+  st.moreError = ''
   st.note = ''
+  resetAutoLoadBlock()
   requestRender()
 }
 
@@ -111,23 +122,32 @@ function pickTopic(section, topic) {
   st.hasMore = false
   st.loaded = false
   st.error = ''
+  st.moreError = ''
   st.note = ''
+  resetAutoLoadBlock()
   requestRender()
 }
 
 function retryTab(section) {
   const st = ensure(section)
-  if (st.tab === 'schedule') { st.schedError = ''; st.schedLoaded = false } else { st.error = ''; st.loaded = false }
+  if (st.tab === 'schedule') { st.schedError = ''; st.schedLoaded = false } else { st.error = ''; st.moreError = ''; st.loaded = false }
+  resetAutoLoadBlock()
   requestRender()
 }
 
-function moreButton(section, st) {
-  if (!st.hasMore) return null
-  return h('div', { class: 'dc-more' },
-    h('button', {
-      class: 'btn btn-soft', type: 'button', 'data-act': 'more', disabled: st.loading,
-      onclick: () => loadList(section, { append: true }),
-    }, st.loading ? '加载中…' : '加载更多'))
+function moreStatusNode(section, st) {
+  if (st.moreError) {
+    return h('div', { class: 'dc-more is-error', 'data-auto-load': 'error' },
+      h('button', {
+        class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'more-retry',
+        onclick: () => { st.moreError = ''; resetAutoLoadBlock(); loadList(section, { append: true }) },
+      }, '重试'))
+  }
+  if (st.loading && st.items.length) {
+    return h('div', { class: 'dc-more is-loading', 'data-auto-load': 'loading' },
+      h('span', { class: 'dc-spinner', role: 'status', 'aria-label': '正在加载更多' }))
+  }
+  return null
 }
 
 function gridBlock(section, st) {
@@ -141,9 +161,8 @@ function gridBlock(section, st) {
   const ranked = st.tab === 'rank'
   return h('div', null,
     st.note ? h('div', { class: 'notice' }, icon('info', 16), h('span', null, st.note)) : null,
-    h('div', { class: 'poster-grid' },
-      ...st.items.map((c, i) => workCard(c, { section, rank: ranked ? (c.rank != null ? c.rank : i + 1) : null }))),
-    moreButton(section, st))
+    workGridNode(...st.items.map((c, i) => workCard(c, { section, rank: ranked ? (c.rank != null ? c.rank : i + 1) : null }))),
+    moreStatusNode(section, st))
 }
 
 function topicBlock(section, st) {
@@ -232,6 +251,17 @@ export function discoverView(section) {
   const sec = SECTIONS[section]
   const st = ensure(section)
   const tabs = section === 'anime' ? [...BASE_TABS, ANIME_EXTRA] : BASE_TABS
+
+  // 触底自动加载：注册当前标签页列表（新番时间表保持原样，不参与自动加载）
+  if (st.tab !== 'schedule') {
+    registerAutoLoad(`discover:${section}:${st.provider}:${st.tab}:${st.topic}`, {
+      hasMore: () => st.hasMore,
+      isLoading: () => st.loading,
+      hasError: () => !!st.moreError || !!st.error,
+      itemCount: () => st.items.length,
+      load: () => loadList(section, { append: true }),
+    })
+  }
 
   // 渲染时按当前标签页按需触发加载（最多触发一次，状态里有 loading / loaded 守卫）
   if (st.tab === 'schedule') {

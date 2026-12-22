@@ -62,6 +62,10 @@ export const VIEW_DEFAULT = {
   display: DISPLAY_DEFAULT,
 }
 
+// 显示设置全局唯一一份（2026-12-22 第五轮）：显示模式 + 每行数目同步到发现页 / 搜索 / 详情关联作品；
+// 其余 10 项 DISPLAY_DEFAULT 只作用于三个板块的书架卡片。升级时旧版按板块保存的 mode/cols/display 一律忽略，
+// 因此老数据第一次使用新版本时自动回到默认值（一次性重置），各板块的排序 / 筛选 / 分组仍按板块保留。
+
 export const FREQ_OPTIONS = [
   { value: 'default', label: '跟随全局' },
   { value: '15m', label: '15 分钟' },
@@ -100,6 +104,23 @@ export const newCategoryId = () => 'c' + Date.now().toString(36) + Math.random()
 
 function clone(v) { return JSON.parse(JSON.stringify(v)) }
 
+export function normalizeDisplay(raw) {
+  const v = raw && typeof raw === 'object' ? raw : {}
+  const out = { mode: 'cover', cols: 0, display: clone(DISPLAY_DEFAULT) }
+  if (DISPLAY_MODES.some((m) => m.id === v.mode)) out.mode = v.mode
+  if (Number.isFinite(Number(v.cols))) out.cols = Math.max(0, Math.min(12, Math.floor(Number(v.cols))))
+  if (v.display && typeof v.display === 'object') {
+    for (const k of Object.keys(DISPLAY_DEFAULT)) out.display[k] = !!v.display[k]
+  }
+  return out
+}
+
+// 当前全局显示设置（书架三个板块、发现页、搜索、详情关联作品共用这一份）
+export function shelfDisplay() {
+  const shelf = (S.settings && S.settings.shelf) || {}
+  return normalizeDisplay(shelf.display)
+}
+
 export function normalizeView(raw) {
   const v = raw && typeof raw === 'object' ? raw : {}
   const base = clone(VIEW_DEFAULT)
@@ -123,7 +144,16 @@ export function normalizeView(raw) {
 export function shelfView(section) {
   const shelf = (S.settings && S.settings.shelf) || {}
   const views = shelf.views || {}
-  return normalizeView(views[section])
+  const saved = views[section] && typeof views[section] === 'object' ? views[section] : {}
+  // 只从板块存储读排序 / 筛选 / 分组；旧版遗留的 mode / cols / display 字段故意不再读取
+  const view = normalizeView({
+    sort: saved.sort, sortDir: saved.sortDir, group: saved.group, groupSel: saved.groupSel, filters: saved.filters,
+  })
+  const disp = shelfDisplay()
+  view.mode = disp.mode
+  view.cols = disp.cols
+  view.display = disp.display
+  return view
 }
 
 export function shelfCategories(section) {
@@ -137,13 +167,20 @@ export function shelfCategories(section) {
 
 export async function saveShelfView(section, view) {
   const next = normalizeView(view)
+  // 每板块只落盘排序 / 筛选 / 分组；显示模式、每行数目与其余显示项写入全局 shelf.display
+  const sectionData = {
+    sort: next.sort, sortDir: next.sortDir, group: next.group, groupSel: next.groupSel,
+    filters: clone(next.filters),
+  }
+  const globalDisplay = { mode: next.mode, cols: next.cols, display: clone(next.display) }
   // 先写内存里的设置，保证紧接着的重绘立刻读到新值；再异步落盘
   if (!S.settings) S.settings = {}
   if (!S.settings.shelf) S.settings.shelf = { categories: { anime: [], manga: [], novel: [] }, views: { anime: {}, manga: {}, novel: {} } }
   if (!S.settings.shelf.views) S.settings.shelf.views = { anime: {}, manga: {}, novel: {} }
-  S.settings.shelf.views[section] = next
+  S.settings.shelf.views[section] = sectionData
+  S.settings.shelf.display = globalDisplay
   try {
-    const s = await api('settings:set', { shelf: { views: { [section]: next } } })
+    const s = await api('settings:set', { shelf: { views: { [section]: sectionData }, display: globalDisplay } })
     if (s) S.settings = s
   } catch { /* 设置存失败不影响本次界面 */ }
   return next

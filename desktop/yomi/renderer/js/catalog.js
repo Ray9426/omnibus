@@ -3,7 +3,7 @@
 import { h, S, api, toast, requestRender, go, shelfFocus } from './core.js'
 import { icon } from './icons.js'
 import { D, loadShelf, friendlyError } from './data.js'
-import { shelfFieldsFromDetail } from './shelf-common.js'
+import { shelfFieldsFromDetail, shelfDisplay } from './shelf-common.js'
 
 export { friendlyError }
 
@@ -104,24 +104,42 @@ export function workOf(c, mode) {
   }
 }
 
+// 发现 / 搜索 / 详情关联作品的网格容器：列宽、间距、列数完全跟随书架的全局显示设置
+export function workGridNode(...children) {
+  const disp = shelfDisplay()
+  const grid = h('div', {
+    class: `poster-grid shelf-grid is-${disp.mode}${disp.cols > 0 && disp.mode !== 'list' ? ' is-fixed-cols' : ''}`,
+    'data-display': disp.mode,
+  }, ...children)
+  if (disp.cols > 0 && disp.mode !== 'list') grid.style.setProperty('--cols', String(disp.cols))
+  return grid
+}
+
 // 一张海报卡：封面 + 标题 + 副标题（年份 / 集数 / 形态）。点进去是详情页；长按封面 500ms 加入书架（已在书架则弹去书架页 / 移出菜单）。
-// opts: { section, rank }  rank 给了就在封面左上角显示名次
+// opts: { section, rank, related }  rank 给了就在封面左上角显示名次；related 为详情页关联作品（保留 .dt-rel / .dt-rel-cover / .dt-rel-badge 兼容选择器）
 export function workCard(c, opts = {}) {
   const mode = c.mode || opts.section || 'anime'
   const work = workOf(c, mode)
   const inShelf = !!shelfEntryFor(work)
-  const poster = h('div', { class: 'wk-poster', title: inShelf ? '已在书架' : null },
+  const related = !!opts.related
+  const poster = h('div', { class: 'wk-poster' + (related ? ' dt-rel-cover' : ''), title: inShelf ? '已在书架' : null },
     h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(c.title || '?').slice(0, 1)),
     c.cover ? h('img', { src: c.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null,
     opts.rank != null ? h('span', { class: 'wk-rank' }, `#${opts.rank}`) : null,
     c.score != null ? h('span', { class: 'wk-score' }, `★ ${fmtScore(c.score)}`) : null,
     inShelf ? addedBadge() : null)
-  const card = h('a', { class: 'wk-card', href: `#/${mode}/work/${c.provider}/${encodeURIComponent(c.id)}`, title: c.title, 'data-work': `${c.provider}-${c.id}`, 'data-in-shelf': inShelf ? '1' : null },
+  const card = h('a', {
+    class: 'wk-card' + (related ? ' dt-rel' : ''),
+    href: `#/${mode}/work/${c.provider}/${encodeURIComponent(c.id)}`,
+    title: c.title, 'data-work': `${c.provider}-${c.id}`, 'data-in-shelf': inShelf ? '1' : null,
+  },
     poster,
     h('div', { class: 'wk-meta' },
       h('div', { class: 'wk-title' }, c.title),
       c.titleAlt ? h('div', { class: 'wk-alt' }, c.titleAlt) : null,
-      h('div', { class: 'wk-sub' }, cardSub({ ...c, mode }))))
+      h('div', { class: 'wk-sub' }, related && c.relation
+        ? h('span', { class: 'dt-rel-badge' }, c.relation)
+        : cardSub({ ...c, mode }))))
   bindWorkLongPress(card, work)
   return card
 }

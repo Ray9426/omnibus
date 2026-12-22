@@ -11,6 +11,7 @@ import { detailView } from './views/detail.js'
 import { settingsView, resolveSettingsRoute, rememberSettingsNav, resetSettingsRail } from './views/settings.js'
 import { watchView, disposeWatch } from './views/watch.js'
 import { readView, disposeRead } from './views/read.js'
+import { beginAutoLoadRender, checkAutoLoadAfterRender } from './autoload.js'
 
 const VIEWS = { home: homeView, discover: discoverView, search: searchView, local: localView }
 const DS = window.deepsync
@@ -317,6 +318,7 @@ function render() {
     : route.name === 'settings' && route.settings
       ? `settings:${route.settings.l1}:${route.settings.l2}`
       : `${route.name}:${route.section || ''}`
+  beginAutoLoadRender(routeKey)
   // 离开播放 / 阅读页时停掉视频、HLS、计时器并保存断点
   if (S.renderedKey && S.renderedKey !== routeKey) {
     if (S.renderedKey.startsWith('watch:')) disposeWatch()
@@ -339,6 +341,7 @@ function render() {
   if (host && !(host.firstChild === view && host.childNodes.length === 1)) host.replaceChildren(view)
   if (main) main.scrollTop = keepScroll
   S.renderedKey = routeKey
+  checkAutoLoadAfterRender()
 }
 
 async function boot() {
