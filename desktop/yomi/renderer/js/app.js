@@ -8,7 +8,7 @@ import { discoverView } from './views/discover.js'
 import { searchView } from './views/search.js'
 import { localView, invalidateLocal } from './views/local.js'
 import { detailView } from './views/detail.js'
-import { settingsView } from './views/settings.js'
+import { settingsView, resolveSettingsRoute, rememberSettingsNav } from './views/settings.js'
 import { watchView, disposeWatch } from './views/watch.js'
 import { readView, disposeRead } from './views/read.js'
 
@@ -243,7 +243,8 @@ function switchSection(id) {
   S.section = id
   buildSidebar()
   let nextHash = `#/${id}/home`
-  if (current.name === 'settings') nextHash = '#/settings'
+  // 设置页：保留当前设置子页（#/settings/<一级>/<二级>），不把 hash 退回 #/settings
+  if (current.name === 'settings') nextHash = /^#\/settings\//.test(location.hash) ? location.hash : '#/settings'
   else if (['home', 'discover', 'search', 'local'].includes(current.name) && current.section) {
     nextHash = `#/${id}/${current.name}`
   }
@@ -274,6 +275,17 @@ function normalizeTrackHash() {
 
 function render() {
   normalizeTrackHash()
+  let route = parseHash()
+  // 设置页两级侧栏：把 #/settings、只给一级、非法子路径统一归一到 #/settings/<一级>/<二级>（replace，不新增历史记录）
+  if (route.name === 'settings') {
+    const nav = resolveSettingsRoute(route.settings)
+    const canonical = `#/settings/${nav.l1}/${nav.l2}`
+    if ((location.hash || '') !== canonical) {
+      try { history.replaceState(history.state, '', canonical) } catch { /* 忽略 */ }
+    }
+    route = { name: 'settings', section: null, settings: nav }
+    rememberSettingsNav(nav.l1, nav.l2)
+  }
   // 给每一条新的历史记录记下来源页 hash（返回键按真实链路退回；刷新 / 后退时保留原记录）
   const rawHash = location.hash || ''
   if (!(history.state && history.state.__om && typeof history.state.__om.from === 'string')) {
@@ -281,7 +293,6 @@ function render() {
     try { history.replaceState({ ...(history.state || {}), __om: { from } }, '', location.href) } catch { /* 忽略 */ }
   }
   lastRenderedHash = rawHash
-  const route = parseHash()
   S.route = route
   // 播放页 / 阅读页是全屏内容，收起右下角的板块方块，避免挡住播放器和翻页控件。
   const immersive = route.name === 'watch' || route.name === 'read'
@@ -294,14 +305,16 @@ function render() {
   markActive(route)
   const routeKey = ['work', 'watch', 'read'].includes(route.name)
     ? `${route.name}:${route.section}:${route.provider}:${route.id}`
-    : `${route.name}:${route.section || ''}`
+    : route.name === 'settings' && route.settings
+      ? `settings:${route.settings.l1}:${route.settings.l2}`
+      : `${route.name}:${route.section || ''}`
   // 离开播放 / 阅读页时停掉视频、HLS、计时器并保存断点
   if (S.renderedKey && S.renderedKey !== routeKey) {
     if (S.renderedKey.startsWith('watch:')) disposeWatch()
     if (S.renderedKey.startsWith('read:')) disposeRead()
   }
   const view = route.name === 'settings'
-    ? settingsView()
+    ? settingsView(route)
     : route.name === 'work'
       ? detailView(route)
       : route.name === 'watch'

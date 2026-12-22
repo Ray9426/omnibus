@@ -1,5 +1,5 @@
-// 设置页：外观与主题（颜色模式 + 13 套主题卡）+ 追踪与账号（仅本地 / Bangumi / AniList / MAL）。
-import { h, S, api, toast, requestRender } from '../core.js'
+// 设置页：两级侧栏（一级 9 类 / 二级 19 页）+ 搜索（宽窗一级栏顶部 / 窄窗浮层）+ 位置记忆 + hash 深链。
+import { h, S, api, toast, requestRender, go } from '../core.js'
 import { icon } from '../icons.js'
 import { themesOfKind } from '../themes.js'
 import { MODES, applyTheme, normalizeTheme, resolvedMode } from '../theme.js'
@@ -8,6 +8,109 @@ import { META_SOURCES, currentMeta, setMetaSource } from '../catalog.js'
 import { RECOMMENDED_REPOS } from '../sources.js'
 
 const TYPE_LABEL = { anime: '动画', manga: '漫画', novel: '小说' }
+const PROJECT_URL = 'https://github.com/Ray9426/omnibus'
+const NAV_MEM_KEY = 'om.settingsNav'
+const DEFAULT_NAV = { l1: 'appearance', l2: 'color-mode' }
+
+// 一级 9 类 / 二级 19 页（顺序即侧栏顺序）；hash：#/settings/<l1>/<l2>
+export const SETTINGS_NAV = [
+  { id: 'appearance', label: '外观与主题', icon: 'sun', subs: [
+    { id: 'color-mode', label: '颜色模式', sub: '浅色、深色都做了，默认浅色，也可以跟随系统；点一下立刻生效并记住。' },
+    { id: 'light-theme', label: '浅色主题', sub: '浅色模式下使用的主题；打勾的那一套就是当前生效的浅色主题。' },
+    { id: 'dark-theme', label: '深色主题', sub: '深色模式下使用的主题；打勾的那一套就是当前生效的深色主题。' },
+  ] },
+  { id: 'metadata', label: '元数据与数据源', icon: 'layers', subs: [
+    { id: 'source', label: '数据源选择', sub: '发现页、搜索页和作品详情从哪一家取数据，点一下立刻生效。' },
+  ] },
+  { id: 'trackers', label: '追踪与账号', icon: 'track', subs: [
+    { id: 'source', label: '当前追踪来源', sub: '作品和进度总是先存在本机，不登录也能用；选了哪一家并连接后，本地改动会推送到该账号。' },
+    { id: 'bangumi', label: 'Bangumi', sub: '中文番组 / 漫画 / 轻小说的收藏与进度。' },
+    { id: 'anilist', label: 'AniList', sub: '动画 / 漫画 / 轻小说（轻小说是 NOVEL 分类）。' },
+    { id: 'mal', label: 'MAL', sub: '动画与漫画老牌站点（轻小说在漫画列表里）。' },
+  ] },
+  { id: 'extensions', label: '扩展与源', icon: 'grid', subs: [
+    { id: 'repos', label: '扩展仓库', sub: '先加仓库，才能装源：推荐仓库一键添加，也可以填自定义仓库地址。' },
+    { id: 'installed', label: '已安装的源', sub: '已经装好的源；不需要的可以随时卸载。' },
+    { id: 'available', label: '可用源', sub: '从已添加的仓库里挑源安装：中文源优先，可按类型、语言和关键词筛选。' },
+  ] },
+  { id: 'playback', label: '弹幕与播放', icon: 'danmaku', subs: [
+    { id: 'skip', label: '跳过片头片尾', sub: '设置跳过片头 / 片尾的秒数，0 表示关闭。' },
+    { id: 'danmaku', label: '弹幕默认', sub: '弹幕默认显示与否和字号；播放器里也能随时单独调整。' },
+    { id: 'dandanplay', label: '弹弹play 在线弹幕', sub: '弹弹play 开放 API 需要 AppId + AppSecret 才能搜索在线弹幕。' },
+  ] },
+  { id: 'local', label: '本地文件夹', icon: 'local', subs: [
+    { id: 'folders', label: '本地文件夹与自动扫描', sub: '把视频 / CBZ / EPUB / TXT 放进这些文件夹会自动出现在「本地」页，新增文件自动刷新。' },
+  ] },
+  { id: 'offline', label: '离线下载', icon: 'download', subs: [
+    { id: 'downloads', label: '离线下载', sub: '查看已缓存的离线内容与占用空间，打开下载目录或清空全部下载。' },
+  ] },
+  { id: 'updates', label: '更新', icon: 'refresh', subs: [
+    { id: 'check', label: '后台检查更新', sub: '定时检查在追作品有没有新集 / 新话，也可以手动立即检查一次。' },
+    { id: 'notify', label: 'Windows 通知', sub: '有更新时弹 Windows 系统通知，点击通知直接打开那部作品。' },
+  ] },
+  { id: 'about', label: '关于', icon: 'info', subs: [
+    { id: 'about', label: '关于', sub: '应用信息、版本号与项目地址。' },
+  ] },
+]
+
+const NAV_L1 = new Map(SETTINGS_NAV.map((g) => [g.id, g]))
+
+function subDef(l1, l2) {
+  const g = NAV_L1.get(l1)
+  return g ? (g.subs.find((s) => s.id === l2) || null) : null
+}
+
+// ---- 位置记忆（localStorage：上次一级+二级 + 每个一级各自上次的二级）----
+function readNavMem() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NAV_MEM_KEY) || 'null')
+    if (raw && typeof raw === 'object') {
+      const byL1 = {}
+      if (raw.byL1 && typeof raw.byL1 === 'object') {
+        for (const [k, v] of Object.entries(raw.byL1)) if (typeof v === 'string' && subDef(k, v)) byL1[k] = v
+      }
+      const last = raw.last && subDef(raw.last.l1, raw.last.l2) ? { l1: raw.last.l1, l2: raw.last.l2 } : null
+      return { last, byL1 }
+    }
+  } catch { /* 忽略损坏的本地记忆 */ }
+  return { last: null, byL1: {} }
+}
+
+function writeNavMem(mem) {
+  try { localStorage.setItem(NAV_MEM_KEY, JSON.stringify(mem)) } catch { /* 写不进去就只在本次会话生效 */ }
+}
+
+// 把 hash 里的设置子路径解析成合法的一级 / 二级：
+// 显式且合法 → 用它；只给了一级（或二级不存在）→ 该一级上次的二级 / 第一项；否则 → 上次位置；首次 → 默认。
+export function resolveSettingsRoute(sel) {
+  if (sel && sel.l1) {
+    if (sel.l2 && subDef(sel.l1, sel.l2)) return { l1: sel.l1, l2: sel.l2 }
+    const g = NAV_L1.get(sel.l1)
+    if (g) {
+      const mem = readNavMem()
+      const prev = mem.byL1[g.id]
+      return { l1: g.id, l2: g.subs.some((s) => s.id === prev) ? prev : g.subs[0].id }
+    }
+  }
+  const mem = readNavMem()
+  if (mem.last) return { ...mem.last }
+  return { ...DEFAULT_NAV }
+}
+
+export function rememberSettingsNav(l1, l2) {
+  if (!subDef(l1, l2)) return
+  const mem = readNavMem()
+  mem.last = { l1, l2 }
+  mem.byL1[l1] = l2
+  writeNavMem(mem)
+}
+
+// 当前渲染的位置 + 搜索词（模块级，重渲染后保留）
+let curNav = { l1: '', l2: '' }
+const navState = { q: '' }
+// 同页重渲染（改设置 / 异步加载回来）时恢复内容区滚动位置
+let lastStg = { key: '', top: 0 }
+
 // 本地 / 离线 / 更新区块的异步状态
 const lg = { dl: null, loading: false, loaded: false, checking: false }
 async function loadStorage() {
@@ -31,7 +134,6 @@ const ex = {
 const dd = { appId: null, secret: '' }
 // 关于区块：应用版本号（从主进程取一次）
 const ab = { version: '', loaded: false }
-const PROJECT_URL = 'https://github.com/Ray9426/omnibus'
 
 function loadAbout() {
   if (ab.loaded) return
@@ -184,7 +286,7 @@ function availListContent() {
   const installedPkgs = new Set((ex.installed || []).map((s) => s.pkgName))
   const nodes = []
   if (!ex.repos.length) {
-    nodes.push(h('div', { class: 'set-hint' }, '还没有添加任何仓库：点上面的「一键添加」把推荐仓库加进来，才能装源。'))
+    nodes.push(h('div', { class: 'set-hint' }, '还没有添加任何仓库：先到「扩展仓库」里把推荐仓库一键加进来，才能装源。'))
     return { nodes, count: 0, zhCount }
   }
   if (ex.availErrors.length) {
@@ -246,12 +348,43 @@ function extRepoRow(r) {
       : h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'repo-add', 'data-url': r.url, disabled: !!ex.busy, onclick: () => addRepo(r.url) }, busy ? '添加中…' : '一键添加'))
 }
 
-function extensionsBlock() {
-  if (!ex.loaded && !ex.loading) loadExtensions()
-  const accepted = !!(S.settings && S.settings.extensions && S.settings.extensions.acceptedRisk)
-  const { zhCount } = filteredAvailable()
-  const installed = ex.installed || []
+// ---- 扩展与源：3 个二级页共用的提示条（风险提示未接受时 + 操作结果 / 错误）----
+function extNotice(accepted) {
+  const out = []
+  if (!accepted) {
+    out.push(h('div', { class: 'ext-risk', 'data-role': 'ext-risk' },
+      icon('info', 18),
+      h('div', { class: 'ext-risk-main' },
+        h('div', { class: 'ext-risk-title' }, '安装扩展前请了解'),
+        h('div', { class: 'ext-risk-text' }, '扩展来自第三方仓库，本质是会自动访问外部网站抓取内容的脚本，内容和可用性不受 Omnibus 控制。只在了解来源的情况下安装。'),
+        h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'ext-accept', onclick: () => acceptRisk() }, '我已了解，启用扩展安装'))))
+  }
+  if (ex.error) out.push(h('div', { class: 'form-error', 'data-role': 'ext-error' }, ex.error))
+  if (ex.msg) out.push(h('div', { class: 'ext-msg', 'data-role': 'ext-msg' }, ex.msg))
+  return out
+}
 
+function extReposPage(accepted) {
+  return [h('div', { class: 'card set-card ext-card' },
+    ...extNotice(accepted),
+    h('div', { class: 'set-hint' }, '源是第三方站点的抓取扩展（Mangayomi 动画/漫画、LNReader 小说，均为 JS 扩展，不需要装 Java）。装好源以后，详情页的「开始观看 / 开始阅读」会自动匹配源：中文源优先、你手动选过的源会记住。'),
+    h('div', { class: 'ext-repos' }, ...RECOMMENDED_REPOS.map(extRepoRow)),
+    (ex.repos || []).filter((u) => !RECOMMENDED_REPOS.some((r) => r.url === u)).map((u) => h('div', { class: 'ext-repo', 'data-repo': u },
+      h('div', { class: 'ext-repo-main' },
+        h('div', { class: 'tk-name-line' }, h('span', { class: 'ext-row-name' }, '自定义仓库'), h('span', { class: 'tk-badge is-on' }, '已添加')),
+        h('div', { class: 'ext-repo-url' }, u)),
+      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', disabled: !!ex.busy, onclick: () => removeRepo(u) }, '移除'))),
+    h('div', { class: 'ext-repo-add' },
+      h('input', {
+        class: 'input', type: 'text', placeholder: '自定义仓库地址（index.json / index.min.json / plugins.min.json）', value: ex.repoInput, 'data-role': 'ext-repo-input',
+        oninput: (e) => { ex.repoInput = e.target.value },
+        onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); addRepo(ex.repoInput) } },
+      }),
+      h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'repo-add-custom', disabled: !!ex.busy, onclick: () => addRepo(ex.repoInput) }, '添加仓库')))]
+}
+
+function extInstalledPage(accepted) {
+  const installed = ex.installed || []
   const installedNodes = installed.length
     ? installed.map((s) => {
       const busyKey = 'uninstall:' + (s.pkgName || s.id)
@@ -266,63 +399,38 @@ function extensionsBlock() {
           h('div', { class: 'tk-desc' }, `${s.id}${s.baseUrl ? ` · ${s.baseUrl}` : ''}`)),
         h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'ext-uninstall', disabled: ex.busy === busyKey || !!ex.busy, onclick: () => uninstallExt(s) }, ex.busy === busyKey ? '卸载中…' : '卸载'))
     })
-    : [h('div', { class: 'set-hint' }, ex.installedError && !ex.loading ? `读取已安装源失败：${ex.installedError}` : '还没有安装任何源。添加仓库后，从下面「可用源」里挑中文源安装（推荐：360资源 / 漫画柜 / 全本）。')]
-
-  const avail = availListContent()
-
-  return h('section', { class: 'set-block', 'data-block': 'extensions' },
-    h('h2', { class: 'set-h2' }, '扩展与源'),
-    h('div', { class: 'card set-card ext-card' },
-      h('div', { class: 'set-hint' }, '源是第三方站点的抓取扩展（Mangayomi 动画/漫画、LNReader 小说，均为 JS 扩展，不需要装 Java）。装好源以后，详情页的「开始观看 / 开始阅读」会自动匹配源：中文源优先、你手动选过的源会记住。'),
-
-      !accepted
-        ? h('div', { class: 'ext-risk', 'data-role': 'ext-risk' },
-          icon('info', 18),
-          h('div', { class: 'ext-risk-main' },
-            h('div', { class: 'ext-risk-title' }, '安装扩展前请了解'),
-            h('div', { class: 'ext-risk-text' }, '扩展来自第三方仓库，本质是会自动访问外部网站抓取内容的脚本，内容和可用性不受 Omnibus 控制。只在了解来源的情况下安装。'),
-            h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'ext-accept', onclick: () => acceptRisk() }, '我已了解，启用扩展安装')))
-        : null,
-
-      ex.error ? h('div', { class: 'form-error', 'data-role': 'ext-error' }, ex.error) : null,
-      ex.msg ? h('div', { class: 'ext-msg', 'data-role': 'ext-msg' }, ex.msg) : null,
-
-      h('h3', { class: 'ext-h3' }, '扩展仓库'),
-      h('div', { class: 'ext-repos' }, ...RECOMMENDED_REPOS.map(extRepoRow)),
-      (ex.repos || []).filter((u) => !RECOMMENDED_REPOS.some((r) => r.url === u)).map((u) => h('div', { class: 'ext-repo', 'data-repo': u },
-        h('div', { class: 'ext-repo-main' },
-          h('div', { class: 'tk-name-line' }, h('span', { class: 'ext-row-name' }, '自定义仓库'), h('span', { class: 'tk-badge is-on' }, '已添加')),
-          h('div', { class: 'ext-repo-url' }, u)),
-        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', disabled: !!ex.busy, onclick: () => removeRepo(u) }, '移除'))),
-      h('div', { class: 'ext-repo-add' },
-        h('input', {
-          class: 'input', type: 'text', placeholder: '自定义仓库地址（index.json / index.min.json / plugins.min.json）', value: ex.repoInput, 'data-role': 'ext-repo-input',
-          oninput: (e) => { ex.repoInput = e.target.value },
-          onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); addRepo(ex.repoInput) } },
-        }),
-        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'repo-add-custom', disabled: !!ex.busy, onclick: () => addRepo(ex.repoInput) }, '添加仓库')),
-
-      h('h3', { class: 'ext-h3' }, `已安装的源（${installed.length}）`),
-      h('div', { class: 'ext-list', 'data-role': 'ext-installed' }, ...installedNodes),
-
-      h('h3', { class: 'ext-h3' }, `可用源（${ex.loading && !ex.loaded ? '加载中…' : `${avail.count} 个符合条件`}）`),
-      h('div', { class: 'ext-avail-bar' },
-        h('div', { class: 'seg', role: 'group', 'aria-label': '按类型筛选' },
-          ...[['all', '全部'], ['anime', '动画'], ['manga', '漫画'], ['novel', '小说']].map(([id, label]) => h('button', {
-            class: 'seg-btn' + (ex.type === id ? ' is-active' : ''), type: 'button', 'data-ext-type': id,
-            onclick: () => { ex.type = id; paintAvail() },
-          }, label))),
-        h('input', {
-          class: 'input ext-search', type: 'search', placeholder: '搜索源名称 / 语言 / 包名', value: ex.query, 'data-role': 'ext-search',
-          oninput: (e) => { ex.query = e.target.value; paintAvail() },
-        }),
-        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'ext-zh-toggle', onclick: () => { ex.showAll = !ex.showAll; paintAvail() } },
-          ex.showAll ? `只看中文（${zhCount}）` : '显示全部语言')),
-      h('div', { class: 'ext-avail' },
-        h('div', { 'data-role': 'ext-avail' }, ...avail.nodes))))
+    : [h('div', { class: 'set-hint', 'data-role': 'ext-installed-empty' }, ex.installedError && !ex.loading ? `读取已安装源失败：${ex.installedError}` : '还没有安装任何源。添加仓库后，到「可用源」里挑中文源安装（推荐：360资源 / 漫画柜 / 全本）。')]
+  return [h('div', { class: 'card set-card ext-card' },
+    ...extNotice(accepted),
+    installed.length
+      ? h('div', { class: 'set-hint', 'data-role': 'ext-installed-count' }, `已安装 ${installed.length} 个源；不需要的可以随时卸载。`)
+      : null,
+    h('div', { class: 'ext-list', 'data-role': 'ext-installed' }, ...installedNodes))]
 }
 
-function danmakuBlock() {
+function extAvailablePage(accepted) {
+  const { zhCount } = filteredAvailable()
+  const avail = availListContent()
+  return [h('div', { class: 'card set-card ext-card' },
+    ...extNotice(accepted),
+    h('div', { class: 'ext-avail-bar' },
+      h('div', { class: 'seg', role: 'group', 'aria-label': '按类型筛选' },
+        ...[['all', '全部'], ['anime', '动画'], ['manga', '漫画'], ['novel', '小说']].map(([id, label]) => h('button', {
+          class: 'seg-btn' + (ex.type === id ? ' is-active' : ''), type: 'button', 'data-ext-type': id,
+          onclick: () => { ex.type = id; paintAvail() },
+        }, label))),
+      h('input', {
+        class: 'input ext-search', type: 'search', placeholder: '搜索源名称 / 语言 / 包名', value: ex.query, 'data-role': 'ext-search',
+        oninput: (e) => { ex.query = e.target.value; paintAvail() },
+      }),
+      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'ext-zh-toggle', onclick: () => { ex.showAll = !ex.showAll; paintAvail() } },
+        ex.showAll ? `只看中文（${zhCount}）` : '显示全部语言')),
+    h('div', { class: 'ext-avail' },
+      h('div', { 'data-role': 'ext-avail' }, ...avail.nodes)))]
+}
+
+// ---- 弹幕与播放：3 个二级页 ----
+function playbackPages() {
   const st = S.settings || {}
   const player = st.player || {}
   const dm = st.danmaku || {}
@@ -364,34 +472,27 @@ function danmakuBlock() {
     }
   }
 
-  return h('section', { class: 'set-block', 'data-block': 'danmaku-play' },
-    h('h2', { class: 'set-h2' }, '弹幕与播放'),
-    h('div', { class: 'card set-card' },
-      h('div', { class: 'set-row' },
-        h('div', null,
-          h('div', { class: 'set-label' }, '跳过片头 / 片尾'),
-          h('div', { class: 'set-hint' }, '播放时显示「跳过片头」，点一下直接跳到这个秒数；临近片尾时显示「跳过片尾 · 下一集」（0 表示关闭）。')),
-        h('div', { class: 'ext-inline-fields' },
-          h('span', { class: 'ext-inline-label' }, '片头'),
-          skipIn, h('span', { class: 'ext-inline-unit' }, '秒'),
-          h('span', { class: 'ext-inline-label' }, '片尾'),
-          endIn, h('span', { class: 'ext-inline-unit' }, '秒'))),
-
-      h('div', { class: 'set-row' },
-        h('div', null,
-          h('div', { class: 'set-label' }, '弹幕默认'),
-          h('div', { class: 'set-hint' }, '播放器里也可以随时打开弹幕面板单独调整；这里改的是默认值。')),
-        h('div', { class: 'ext-inline-fields' },
-          h('div', { class: 'seg', role: 'group', 'aria-label': '默认显示弹幕' },
-            h('button', { class: 'seg-btn' + (dmShow ? ' is-active' : ''), type: 'button', 'data-dm-default': 'show', onclick: () => save({ danmaku: { show: true } }) }, '显示'),
-            h('button', { class: 'seg-btn' + (!dmShow ? ' is-active' : ''), type: 'button', 'data-dm-default': 'hide', onclick: () => save({ danmaku: { show: false } }) }, '隐藏')),
-          h('span', { class: 'ext-inline-label' }, '字号'),
-          h('div', { class: 'seg', role: 'group', 'aria-label': '默认弹幕字号' },
-            ...[['小', 18], ['中', 24], ['大', 30]].map(([label, px]) => h('button', {
-              class: 'seg-btn' + (sizeVal === px ? ' is-active' : ''), type: 'button', 'data-dm-size': String(px),
-              onclick: () => save({ danmaku: { size: px } }),
-            }, label))))),
-
+  return {
+    skip: [h('div', { class: 'card set-card' },
+      h('div', { class: 'set-hint' }, '播放时显示「跳过片头」，点一下直接跳到这个秒数；临近片尾时显示「跳过片尾 · 下一集」（0 表示关闭）。'),
+      h('div', { class: 'ext-inline-fields' },
+        h('span', { class: 'ext-inline-label' }, '片头'),
+        skipIn, h('span', { class: 'ext-inline-unit' }, '秒'),
+        h('span', { class: 'ext-inline-label' }, '片尾'),
+        endIn, h('span', { class: 'ext-inline-unit' }, '秒')))],
+    danmaku: [h('div', { class: 'card set-card' },
+      h('div', { class: 'set-hint' }, '播放器里也可以随时打开弹幕面板单独调整；这里改的是默认值。'),
+      h('div', { class: 'ext-inline-fields' },
+        h('div', { class: 'seg', role: 'group', 'aria-label': '默认显示弹幕' },
+          h('button', { class: 'seg-btn' + (dmShow ? ' is-active' : ''), type: 'button', 'data-dm-default': 'show', onclick: () => save({ danmaku: { show: true } }) }, '显示'),
+          h('button', { class: 'seg-btn' + (!dmShow ? ' is-active' : ''), type: 'button', 'data-dm-default': 'hide', onclick: () => save({ danmaku: { show: false } }) }, '隐藏')),
+        h('span', { class: 'ext-inline-label' }, '字号'),
+        h('div', { class: 'seg', role: 'group', 'aria-label': '默认弹幕字号' },
+          ...[['小', 18], ['中', 24], ['大', 30]].map(([label, px]) => h('button', {
+            class: 'seg-btn' + (sizeVal === px ? ' is-active' : ''), type: 'button', 'data-dm-size': String(px),
+            onclick: () => save({ danmaku: { size: px } }),
+          }, label)))))],
+    dandanplay: [h('div', { class: 'card set-card' },
       h('div', { class: 'ext-dandan' },
         h('div', { class: 'tk-name-line' },
           h('span', { class: 'set-label' }, '弹弹play 在线弹幕'),
@@ -401,72 +502,71 @@ function danmakuBlock() {
         h('div', { class: 'ext-dandan-actions' },
           h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'dd-save', onclick: () => saveDandan(false) }, '保存凭证'),
           configured ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'dd-clear', onclick: () => saveDandan(true) }, '清除凭证') : null,
-          h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'dd-open-dev', onclick: () => api('app:openExternal', { url: 'https://dev.dandanplay.com' }).catch(() => toast('打不开外部链接')) }, '打开 dev.dandanplay.com ↗')))))
+          h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'dd-open-dev', onclick: () => api('app:openExternal', { url: 'https://dev.dandanplay.com' }).catch(() => toast('打不开外部链接')) }, '打开 dev.dandanplay.com ↗'))))],
+  }
 }
 
-function storageBlock() {
-  if (!lg.loaded && !lg.loading) loadStorage()
+// ---- 本地 / 离线 / 更新的动作 ----
+const fmtBytes = (n) => {
+  const v = Number(n) || 0
+  if (v >= 1073741824) return `${(v / 1073741824).toFixed(1)} GB`
+  if (v >= 1048576) return `${(v / 1048576).toFixed(1)} MB`
+  if (v >= 1024) return `${Math.round(v / 1024)} KB`
+  return `${v} B`
+}
+
+async function addFolder(section) {
+  try {
+    const p = await api('dialog:folder')
+    if (!p) return
+    await api('local:addFolder', { section, path: p })
+    S.settings = await api('settings:get')
+    toast('已添加本地文件夹，文件会自动扫描')
+    requestRender()
+  } catch (e) {
+    toast(`添加失败：${friendlyError(e)}`)
+  }
+}
+async function removeFolder(section, p) {
+  try {
+    await api('local:removeFolder', { section, path: p })
+    S.settings = await api('settings:get')
+    toast('已从本地库移除这个位置')
+    requestRender()
+  } catch (e) {
+    toast(`移除失败：${friendlyError(e)}`)
+  }
+}
+async function clearDl() {
+  if (!window.confirm('确定清空全部离线下载吗？已下载到本机的文件会被删除。')) return
+  try {
+    await api('dl:clear')
+    lg.dl = await api('dl:list')
+    toast('已清空离线下载')
+    requestRender()
+  } catch (e) {
+    toast(`清空失败：${friendlyError(e)}`)
+  }
+}
+async function checkNow() {
+  if (lg.checking) return
+  lg.checking = true
+  requestRender()
+  try {
+    const r = await api('updates:check')
+    toast(r && r.updated ? `发现 ${r.updated} 部作品有更新，已写入首页更新列表` : `检查完成：检查了 ${r ? r.checked : 0} 部在追作品，暂无新更新`)
+  } catch (e) {
+    toast(`检查更新失败：${friendlyError(e)}`)
+  } finally {
+    lg.checking = false
+    requestRender()
+  }
+}
+
+function localPage() {
   const st = S.settings || {}
   const paths = st.libraryPaths || {}
   const files = st.localFiles || {}
-  const upd = { auto: true, intervalMin: 30, notify: true, ...(st.updates || {}) }
-  const dl = lg.dl || { works: [], usageBytes: 0 }
-  const fmtBytes = (n) => {
-    const v = Number(n) || 0
-    if (v >= 1073741824) return `${(v / 1073741824).toFixed(1)} GB`
-    if (v >= 1048576) return `${(v / 1048576).toFixed(1)} MB`
-    if (v >= 1024) return `${Math.round(v / 1024)} KB`
-    return `${v} B`
-  }
-
-  async function addFolder(section) {
-    try {
-      const p = await api('dialog:folder')
-      if (!p) return
-      await api('local:addFolder', { section, path: p })
-      S.settings = await api('settings:get')
-      toast('已添加本地文件夹，文件会自动扫描')
-      requestRender()
-    } catch (e) {
-      toast(`添加失败：${friendlyError(e)}`)
-    }
-  }
-  async function removeFolder(section, p) {
-    try {
-      await api('local:removeFolder', { section, path: p })
-      S.settings = await api('settings:get')
-      toast('已从本地库移除这个位置')
-      requestRender()
-    } catch (e) {
-      toast(`移除失败：${friendlyError(e)}`)
-    }
-  }
-  async function clearDl() {
-    if (!window.confirm('确定清空全部离线下载吗？已下载到本机的文件会被删除。')) return
-    try {
-      await api('dl:clear')
-      lg.dl = await api('dl:list')
-      toast('已清空离线下载')
-      requestRender()
-    } catch (e) {
-      toast(`清空失败：${friendlyError(e)}`)
-    }
-  }
-  async function checkNow() {
-    if (lg.checking) return
-    lg.checking = true
-    requestRender()
-    try {
-      const r = await api('updates:check')
-      toast(r && r.updated ? `发现 ${r.updated} 部作品有更新，已写入首页更新列表` : `检查完成：检查了 ${r ? r.checked : 0} 部在追作品，暂无新更新`)
-    } catch (e) {
-      toast(`检查更新失败：${friendlyError(e)}`)
-    } finally {
-      lg.checking = false
-      requestRender()
-    }
-  }
-
   const localRows = ['anime', 'manga', 'novel'].map((sec) => {
     const list = [...(paths[sec] || []).map((p) => ({ p, kind: 'dir' })), ...(files[sec] || []).map((p) => ({ p, kind: 'file' }))]
     return h('div', { class: 'stg-local-row', 'data-local-sec': sec },
@@ -480,34 +580,34 @@ function storageBlock() {
           : h('span', { class: 'stg-local-empty' }, '还没有设置文件夹（也可以把文件直接拖进窗口）')),
       h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': `add-local-${sec}`, onclick: () => addFolder(sec) }, icon('plus', 14), h('span', null, '添加文件夹')))
   })
+  return [h('div', { class: 'card set-card' },
+    h('div', { class: 'set-hint' }, '把视频 / CBZ / EPUB / TXT 放进这些文件夹会自动出现在「本地」页；文件夹里新增文件会自动刷新。也可以把文件或整个文件夹拖进窗口导入（原地引用，不复制文件）。'),
+    h('div', { class: 'stg-local-rows' }, ...localRows))]
+}
 
+function offlinePage() {
+  if (!lg.loaded && !lg.loading) loadStorage()
+  const dl = lg.dl || { works: [], usageBytes: 0 }
+  return [h('div', { class: 'card set-card' },
+    h('div', { class: 'set-hint' }, `已缓存 ${dl.works.length} 部 · ${fmtBytes(dl.usageBytes)}。在播放 / 阅读页右上角点「下载本集 / 缓存本话 / 缓存本章」，下载完成后在「本地」页离线观看或阅读，断网也能用。`),
+    h('div', { class: 'ext-inline-fields' },
+      h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'open-downloads', onclick: () => api('app:openDownloads').catch(() => {}) }, '打开下载目录'),
+      dl.works.length ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'clear-downloads', onclick: clearDl }, '清空全部下载') : null))]
+}
+
+function updatesPages() {
+  const st = S.settings || {}
+  const upd = { auto: true, intervalMin: 30, notify: true, ...(st.updates || {}) }
   const segPair = (on, onPick) => h('div', { class: 'seg', role: 'group' },
     h('button', { class: 'seg-btn' + (on ? ' is-active' : ''), type: 'button', onclick: () => onPick(true) }, '开'),
     h('button', { class: 'seg-btn' + (!on ? ' is-active' : ''), type: 'button', onclick: () => onPick(false) }, '关'))
-
   const intervals = [[15, '15 分钟'], [30, '30 分钟'], [60, '1 小时'], [120, '2 小时']]
-
-  return h('section', { class: 'set-block', 'data-block': 'local-offline-updates' },
-    h('h2', { class: 'set-h2' }, '本地、离线与更新'),
-    h('div', { class: 'card set-card' },
-      h('div', { class: 'set-row stg-local-head' },
-        h('div', null,
-          h('div', { class: 'set-label' }, '本地文件夹与自动扫描'),
-          h('div', { class: 'set-hint' }, '把视频 / CBZ / EPUB / TXT 放进这些文件夹会自动出现在「本地」页；文件夹里新增文件会自动刷新。也可以把文件或整个文件夹拖进窗口导入（原地引用，不复制文件）。'))),
-      h('div', { class: 'stg-local-rows' }, ...localRows),
-      h('div', { class: 'set-sep' }),
-      h('div', { class: 'set-row' },
-        h('div', null,
-          h('div', { class: 'set-label' }, '离线下载'),
-          h('div', { class: 'set-hint' }, `已缓存 ${dl.works.length} 部 · ${fmtBytes(dl.usageBytes)}。在播放 / 阅读页右上角点「下载本集 / 缓存本话 / 缓存本章」，下载完成后在「本地」页离线观看或阅读，断网也能用。`)),
-        h('div', { class: 'ext-inline-fields' },
-          h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'open-downloads', onclick: () => api('app:openDownloads').catch(() => {}) }, '打开下载目录'),
-          dl.works.length ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'clear-downloads', onclick: clearDl }, '清空全部下载') : null)),
-      h('div', { class: 'set-sep' }),
+  return {
+    check: [h('div', { class: 'card set-card' },
       h('div', { class: 'set-row' },
         h('div', null,
           h('div', { class: 'set-label' }, '后台检查更新'),
-          h('div', { class: 'set-hint' }, '定时检查「在看」的已追踪作品：对比源站章节数变化，发现新集 / 新话就写入首页「更新提醒」，并弹 Windows 系统通知。首次检查只记录基线，不会误报。')),
+          h('div', { class: 'set-hint' }, '定时检查「在看」的已追踪作品：对比源站章节数变化，发现新集 / 新话就写入首页「更新提醒」。首次检查只记录基线，不会误报。')),
         h('div', { class: 'ext-inline-fields' },
           segPair(upd.auto !== false, (on) => save({ updates: { auto: on } })),
           h('span', { class: 'ext-inline-label' }, '间隔'),
@@ -516,13 +616,21 @@ function storageBlock() {
               class: 'seg-btn' + (Number(upd.intervalMin || 30) === m ? ' is-active' : ''), type: 'button', 'data-upd-interval': String(m),
               onclick: () => save({ updates: { intervalMin: m } }),
             }, label))))),
+      h('div', { class: 'set-sep' }),
+      h('div', { class: 'set-row' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '立即检查'),
+          h('div', { class: 'set-hint' }, '马上检查一次在追作品有没有新集 / 新话，并弹一次通知（方便确认通知是否正常）。')),
+        h('div', { class: 'ext-inline-fields' },
+          h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'check-updates-now', disabled: lg.checking, onclick: checkNow }, icon('refresh', 14), h('span', null, lg.checking ? '检查中…' : '立即检查更新')))))],
+    notify: [h('div', { class: 'card set-card' },
       h('div', { class: 'set-row' },
         h('div', null,
           h('div', { class: 'set-label' }, '更新时弹 Windows 系统通知'),
-          h('div', { class: 'set-hint' }, '有更新时弹系统通知（点击通知直接打开那部作品）。手动点下面的「立即检查」同样会弹通知，方便确认通知是否正常。')),
+          h('div', { class: 'set-hint' }, '有更新时弹系统通知（点击通知直接打开那部作品）。手动点「后台检查更新」页里的「立即检查更新」同样会弹通知，方便确认通知是否正常。')),
         h('div', { class: 'ext-inline-fields' },
-          segPair(upd.notify !== false, (on) => save({ updates: { notify: on } })),
-          h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'check-updates-now', disabled: lg.checking, onclick: checkNow }, icon('refresh', 14), h('span', null, lg.checking ? '检查中…' : '立即检查更新'))))))
+          segPair(upd.notify !== false, (on) => save({ updates: { notify: on } })))))],
+  }
 }
 
 const PROVIDERS = [
@@ -655,102 +763,10 @@ async function disconnect(provider) {
   }
 }
 
-// 元数据与数据源：发现页 / 搜索页 / 作品详情从哪一家取数据（默认 Bangumi）
-function metaBlock() {
-  const cur = currentMeta()
-  const cards = META_SOURCES.map((s) => h('button', {
-    class: 'tk-item meta-item' + (cur === s.id ? ' is-active' : ''),
-    type: 'button', 'data-meta': s.id, 'aria-pressed': cur === s.id ? 'true' : 'false',
-    onclick: () => setMetaSource(s.id),
-  },
-  h('div', { class: 'tk-row' },
-    h('div', { class: 'tk-info' },
-      h('div', { class: 'tk-name-line' },
-        h('span', { class: 'tk-name' }, s.name),
-        cur === s.id ? h('span', { class: 'tk-badge is-on' }, '当前数据源') : null),
-      h('div', { class: 'tk-desc' }, s.desc)),
-    cur === s.id ? h('span', { class: 'meta-check' }, icon('check', 16)) : null)))
-  return h('section', { class: 'set-block', 'data-block': 'metadata' },
-    h('h2', { class: 'set-h2' }, '元数据与数据源'),
-    h('div', { class: 'card set-card tk-card' },
-      h('div', { class: 'tk-list meta-list' }, ...cards),
-      h('div', { class: 'set-hint' }, '发现页、搜索页和作品详情从这一家取数据，点一下立刻生效；它和上面「追踪与账号」选哪家同步互不影响，可以混着用。')))
-}
+// ---- 各二级页的内容 ----
 
-function trackerBlock() {
-  const info = D.trackers || { active: 'local', providers: {} }
-  const active = info.active || 'local'
-  const options = [{ id: 'local', label: '仅本地' }, ...PROVIDERS.map((p) => ({ id: p.id, label: p.short }))]
-
-  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': '当前追踪来源' },
-    ...options.map((o) => h('button', {
-      class: 'seg-btn' + (active === o.id ? ' is-active' : ''), type: 'button', disabled: tk.busy,
-      'data-tracker': o.id, 'aria-pressed': active === o.id ? 'true' : 'false',
-      onclick: () => setActive(o.id),
-    }, h('span', null, o.label))))
-
-  const cards = PROVIDERS.map((p) => {
-    const st = info.providers[p.id] || { connected: false, user: null }
-    const open = tk.open === p.id
-    return h('div', { class: 'tk-item', 'data-provider': p.id },
-      h('div', { class: 'tk-row' },
-        h('div', { class: 'tk-info' },
-          h('div', { class: 'tk-name-line' },
-            h('span', { class: 'tk-name' }, p.name),
-            st.connected
-              ? h('span', { class: 'tk-badge is-on' }, `已连接${st.user && st.user.name ? ` · ${st.user.name}` : ''}`)
-              : h('span', { class: 'tk-badge' }, '未连接'),
-            active === p.id ? h('span', { class: 'tk-badge is-active' }, '当前来源') : null),
-          h('div', { class: 'tk-desc' }, p.tagline)),
-        h('div', { class: 'tk-actions' },
-          h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'connect', onclick: () => { tk.open = open ? null : p.id; tk.error = ''; requestRender() } },
-            h('span', null, st.connected ? '更换令牌' : '连接')),
-          st.connected
-            ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'disconnect', onclick: () => disconnect(p.id) }, h('span', null, '断开'))
-            : null)),
-      open
-        ? h('form', { class: 'tk-form', 'data-form': 'token', onsubmit: (e) => { e.preventDefault(); connect(p.id) } },
-          h('div', { class: 'tk-help' }, p.help),
-          h('div', { class: 'tk-form-row' },
-            h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: p.placeholder, value: tk.draft[p.id] || '', oninput: (e) => { tk.draft[p.id] = e.target.value } }),
-            h('button', { class: 'btn btn-accent btn-sm', type: 'submit', 'data-act': 'save-token', disabled: tk.busy }, tk.busy ? '验证中…' : '保存并连接')),
-          tk.error ? h('div', { class: 'form-error' }, tk.error) : null)
-        : null)
-  })
-
-  return h('section', { class: 'set-block', 'data-block': 'trackers' },
-    h('h2', { class: 'set-h2' }, '追踪与账号'),
-    h('div', { class: 'card set-card tk-card' },
-      h('div', { class: 'set-row' },
-        h('div', { class: 'set-label' }, '当前追踪来源'),
-        seg),
-      h('div', { class: 'set-hint' }, '作品和进度总是先存在本机，不登录也能用。选了某一家并连接后，本地改动会推送到该账号，账号里的收藏也会拉回来（以绑定方为准）。'),
-      h('div', { class: 'tk-list' }, ...cards)))
-}
-
-function aboutBlock() {
-  return h('section', { class: 'set-block about-block', 'data-block': 'about' },
-    h('h2', { class: 'set-h2' }, '关于'),
-    h('div', { class: 'card set-card about-card' },
-      h('div', { class: 'about-head' },
-        h('div', { class: 'about-brand' },
-          h('div', { class: 'about-mark' }, icon('book', 20)),
-          h('div', null,
-            h('div', { class: 'about-name' }, 'Omnibus-W', ab.version ? h('span', { class: 'about-ver' }, `v${ab.version}`) : null),
-            h('div', { class: 'set-hint' }, '追番 · 追漫 · 追轻小说 · Windows 桌面端'))),
-        h('span', { class: 'about-license' }, 'GPL-3.0')),
-      h('div', { class: 'set-row about-row' },
-        h('div', { class: 'about-link-info' },
-          h('div', { class: 'set-label' }, '项目地址'),
-          h('code', { class: 'about-url' }, PROJECT_URL)),
-        h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'open-project', title: '在浏览器打开 GitHub 项目主页', onclick: openProject },
-          icon('info', 14), h('span', null, '打开 GitHub ↗'))),
-      h('div', { class: 'set-hint' }, '源码、版本说明和问题反馈都在 GitHub；点右侧按钮会用系统默认浏览器打开。')))
-}
-
-export function settingsView() {
-  if (!D.trackers) loadTrackers().then(() => requestRender()).catch(() => {})
-  loadAbout()
+// 外观与主题：颜色模式 / 浅色主题 / 深色主题
+function appearancePages() {
   const st = normalizeTheme(S.settings || {})
   const resolved = resolvedMode(st.colorMode)
 
@@ -770,29 +786,324 @@ export function settingsView() {
     ? `当前生效：${themeName}（${resolvedLabel}，跟随系统）`
     : `当前生效：${themeName}（${resolvedLabel}主题）`
 
-  return h('div', { class: 'page' },
-    h('p', { class: 'eyebrow' }, '设置'),
-    h('h1', { class: 'page-title' }, '外观与主题'),
-    h('p', { class: 'page-sub' }, '浅色、深色都做了，默认浅色，也可以跟随系统；主题点一下立刻生效并记住。'),
+  return {
+    'color-mode': [
+      h('div', { class: 'card set-card' },
+        h('div', { class: 'set-row' }, modeRow),
+        h('div', { class: 'set-hint', 'data-role': 'mode-hint' }, hintText)),
+    ],
+    'light-theme': [h('div', { class: 'theme-grid' }, lightCards)],
+    'dark-theme': [h('div', { class: 'theme-grid' }, darkCards)],
+  }
+}
 
-    h('section', { class: 'card set-card' },
-      h('div', { class: 'set-row' },
-        h('div', { class: 'set-label' }, '颜色模式'),
-        modeRow),
-      h('div', { class: 'set-hint' }, hintText)),
+// 元数据与数据源：数据源选择（发现页 / 搜索页 / 作品详情从哪一家取数据，默认 Bangumi）
+function metadataPage() {
+  const cur = currentMeta()
+  const cards = META_SOURCES.map((s) => h('button', {
+    class: 'tk-item meta-item' + (cur === s.id ? ' is-active' : ''),
+    type: 'button', 'data-meta': s.id, 'aria-pressed': cur === s.id ? 'true' : 'false',
+    onclick: () => setMetaSource(s.id),
+  },
+  h('div', { class: 'tk-row' },
+    h('div', { class: 'tk-info' },
+      h('div', { class: 'tk-name-line' },
+        h('span', { class: 'tk-name' }, s.name),
+        cur === s.id ? h('span', { class: 'tk-badge is-on' }, '当前数据源') : null),
+      h('div', { class: 'tk-desc' }, s.desc)),
+    cur === s.id ? h('span', { class: 'meta-check' }, icon('check', 16)) : null)))
+  return [h('div', { class: 'card set-card tk-card' },
+    h('div', { class: 'tk-list meta-list' }, ...cards),
+    h('div', { class: 'set-hint' }, '发现页、搜索页和作品详情从这一家取数据，点一下立刻生效；它和「追踪与账号」选哪家同步互不影响，可以混着用。'))]
+}
 
-    h('section', { class: 'set-block' },
-      h('h2', { class: 'set-h2' }, '浅色主题'),
-      h('div', { class: 'theme-grid' }, lightCards)),
+// 追踪与账号：当前追踪来源
+function trackerSourcePage() {
+  const info = D.trackers || { active: 'local', providers: {} }
+  const active = info.active || 'local'
+  const options = [{ id: 'local', label: '仅本地' }, ...PROVIDERS.map((p) => ({ id: p.id, label: p.short }))]
+  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': '当前追踪来源' },
+    ...options.map((o) => h('button', {
+      class: 'seg-btn' + (active === o.id ? ' is-active' : ''), type: 'button', disabled: tk.busy,
+      'data-tracker': o.id, 'aria-pressed': active === o.id ? 'true' : 'false',
+      onclick: () => setActive(o.id),
+    }, h('span', null, o.label))))
+  return [h('div', { class: 'card set-card tk-card' },
+    h('div', { class: 'set-row' }, seg),
+    h('div', { class: 'set-hint' }, '作品和进度总是先存在本机，不登录也能用。选了某一家并连接后，本地改动会推送到该账号，账号里的收藏也会拉回来（以绑定方为准）。'))]
+}
 
-    h('section', { class: 'set-block' },
-      h('h2', { class: 'set-h2' }, '深色主题'),
-      h('div', { class: 'theme-grid' }, darkCards)),
+// 追踪与账号：Bangumi / AniList / MAL 各自的账号卡
+function trackerProviderPage(pid) {
+  const p = PROVIDERS.find((x) => x.id === pid) || PROVIDERS[0]
+  const info = D.trackers || { active: 'local', providers: {} }
+  const active = info.active || 'local'
+  const st = info.providers[p.id] || { connected: false, user: null }
+  const open = tk.open === p.id
+  const item = h('div', { class: 'tk-item', 'data-provider': p.id },
+    h('div', { class: 'tk-row' },
+      h('div', { class: 'tk-info' },
+        h('div', { class: 'tk-name-line' },
+          h('span', { class: 'tk-name' }, p.name),
+          st.connected
+            ? h('span', { class: 'tk-badge is-on' }, `已连接${st.user && st.user.name ? ` · ${st.user.name}` : ''}`)
+            : h('span', { class: 'tk-badge' }, '未连接'),
+          active === p.id ? h('span', { class: 'tk-badge is-active' }, '当前来源') : null),
+        h('div', { class: 'tk-desc' }, p.tagline)),
+      h('div', { class: 'tk-actions' },
+        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'connect', onclick: () => { tk.open = open ? null : p.id; tk.error = ''; requestRender() } },
+          h('span', null, st.connected ? '更换令牌' : '连接')),
+        st.connected
+          ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'disconnect', onclick: () => disconnect(p.id) }, h('span', null, '断开'))
+          : null)),
+    open
+      ? h('form', { class: 'tk-form', 'data-form': 'token', onsubmit: (e) => { e.preventDefault(); connect(p.id) } },
+        h('div', { class: 'tk-help' }, p.help),
+        h('div', { class: 'tk-form-row' },
+          h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: p.placeholder, value: tk.draft[p.id] || '', oninput: (e) => { tk.draft[p.id] = e.target.value } }),
+          h('button', { class: 'btn btn-accent btn-sm', type: 'submit', 'data-act': 'save-token', disabled: tk.busy }, tk.busy ? '验证中…' : '保存并连接')),
+        tk.error ? h('div', { class: 'form-error' }, tk.error) : null)
+      : null)
+  return [h('div', { class: 'card set-card tk-card' }, h('div', { class: 'tk-list' }, item))]
+}
 
-    metaBlock(),
-    trackerBlock(),
-    extensionsBlock(),
-    danmakuBlock(),
-    storageBlock(),
-    aboutBlock())
+// 关于
+function aboutPage() {
+  return [h('div', { class: 'card set-card about-card', 'data-block': 'about' },
+    h('div', { class: 'about-head' },
+      h('div', { class: 'about-brand' },
+        h('div', { class: 'about-mark' }, icon('book', 20)),
+        h('div', null,
+          h('div', { class: 'about-name' }, 'Omnibus-W', ab.version ? h('span', { class: 'about-ver' }, `v${ab.version}`) : null),
+          h('div', { class: 'set-hint' }, '追番 · 追漫 · 追轻小说 · Windows 桌面端'))),
+      h('span', { class: 'about-license' }, 'GPL-3.0')),
+    h('div', { class: 'set-row about-row' },
+      h('div', { class: 'about-link-info' },
+        h('div', { class: 'set-label' }, '项目地址'),
+        h('code', { class: 'about-url' }, PROJECT_URL)),
+      h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'open-project', title: '在浏览器打开 GitHub 项目主页', onclick: openProject },
+        icon('info', 14), h('span', null, '打开 GitHub ↗'))),
+    h('div', { class: 'set-hint' }, '源码、版本说明和问题反馈都在 GitHub；点右侧按钮会用系统默认浏览器打开。'))]
+}
+
+function pageNodes(l1, l2, accepted) {
+  if (l1 === 'appearance') {
+    const pages = appearancePages()
+    return pages[l2] || []
+  }
+  if (l1 === 'metadata') return metadataPage()
+  if (l1 === 'trackers') return l2 === 'source' ? trackerSourcePage() : trackerProviderPage(l2)
+  if (l1 === 'extensions') {
+    if (l2 === 'repos') return extReposPage(accepted)
+    if (l2 === 'installed') return extInstalledPage(accepted)
+    return extAvailablePage(accepted)
+  }
+  if (l1 === 'playback') {
+    const pages = playbackPages()
+    return pages[l2] || []
+  }
+  if (l1 === 'local') return localPage()
+  if (l1 === 'offline') return offlinePage()
+  if (l1 === 'updates') {
+    const pages = updatesPages()
+    return pages[l2] || []
+  }
+  if (l1 === 'about') return aboutPage()
+  return []
+}
+
+// ---- 搜索：一级名 / 二级名（含英文名与 slug，大小写不敏感）；命中一级 → 该一级全部二级 ----
+function navSearchItems(q) {
+  const s = String(q || '').trim().toLowerCase()
+  if (!s) return []
+  const out = []
+  for (const g of SETTINGS_NAV) {
+    const gHit = g.label.toLowerCase().includes(s) || g.id.toLowerCase().includes(s)
+    for (const sub of g.subs) {
+      if (gHit || sub.label.toLowerCase().includes(s) || sub.id.toLowerCase().includes(s)) out.push({ g, sub })
+    }
+  }
+  return out
+}
+
+function searchResultNodes(q) {
+  const items = navSearchItems(q)
+  if (!items.length) return [h('div', { class: 'stg-search-empty' }, '没有匹配的设置项')]
+  return items.map(({ g, sub }) => h('button', {
+    class: 'stg-result', type: 'button', 'data-result-l1': g.id, 'data-result-l2': sub.id,
+    onclick: () => gotoSettingsSub(g.id, sub.id),
+  },
+  h('span', { class: 'stg-result-l1' }, g.label),
+  h('span', { class: 'stg-result-sep', 'aria-hidden': 'true' }, '›'),
+  h('span', { class: 'stg-result-l2' }, sub.label)))
+}
+
+function paintSearch() {
+  const navEl = document.querySelector('[data-role="stg-l1-nav"]')
+  const resEl = document.querySelector('[data-role="stg-search-results"]')
+  const clearBtn = document.querySelector('[data-role="stg-search-clear"]')
+  if (!navEl || !resEl) return
+  const q = navState.q.trim()
+  if (clearBtn) clearBtn.hidden = !q
+  if (!q) {
+    navEl.hidden = false
+    resEl.hidden = true
+    resEl.replaceChildren()
+    return
+  }
+  navEl.hidden = true
+  resEl.hidden = false
+  resEl.replaceChildren(...searchResultNodes(navState.q))
+}
+
+function closeSearchPop() {
+  const veil = document.querySelector('[data-role="stg-search-veil"]')
+  if (veil) veil.remove()
+}
+
+function paintSearchPop() {
+  const input = document.querySelector('[data-role="stg-search-pop-input"]')
+  const host = document.querySelector('[data-role="stg-search-pop-results"]')
+  if (!input || !host) return
+  const q = String(input.value || '').trim()
+  if (!q) {
+    host.replaceChildren(h('div', { class: 'stg-search-empty' }, '输入关键词搜索设置项'))
+    return
+  }
+  const items = navSearchItems(q)
+  host.replaceChildren(...(items.length
+    ? items.map(({ g, sub }) => h('button', {
+      class: 'stg-result', type: 'button', 'data-result-l1': g.id, 'data-result-l2': sub.id,
+      onclick: () => { closeSearchPop(); gotoSettingsSub(g.id, sub.id) },
+    },
+    h('span', { class: 'stg-result-l1' }, g.label),
+    h('span', { class: 'stg-result-sep', 'aria-hidden': 'true' }, '›'),
+    h('span', { class: 'stg-result-l2' }, sub.label)))
+    : [h('div', { class: 'stg-search-empty' }, '没有匹配的设置项')]))
+}
+
+// 窄窗（一级栏收成图标栏）点放大镜：浮层搜索
+function openSearchPop() {
+  if (document.querySelector('[data-role="stg-search-veil"]')) return
+  const input = h('input', {
+    class: 'input stg-search-pop-input', type: 'search', placeholder: '搜索设置…', autocomplete: 'off', 'aria-label': '搜索设置项', 'data-role': 'stg-search-pop-input',
+    onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSearchPop() } },
+  })
+  input.addEventListener('input', () => paintSearchPop())
+  const host = h('div', { class: 'stg-search-pop-results', 'data-role': 'stg-search-pop-results' })
+  const pop = h('div', { class: 'stg-search-pop', 'data-role': 'stg-search-pop', role: 'dialog', 'aria-label': '搜索设置' }, input, host)
+  pop.addEventListener('click', (e) => e.stopPropagation())
+  const veil = h('div', { class: 'stg-search-veil', 'data-role': 'stg-search-veil', onclick: () => closeSearchPop() }, pop)
+  document.body.append(veil)
+  paintSearchPop()
+  input.focus()
+}
+
+function gotoSettingsSub(l1, l2) {
+  navState.q = ''
+  const target = `#/settings/${l1}/${l2}`
+  if (location.hash === target) requestRender()
+  else go(target)
+}
+
+function pickL1(id) {
+  if (id === curNav.l1) return
+  const g = NAV_L1.get(id)
+  if (!g) return
+  const mem = readNavMem()
+  const prev = mem.byL1[id]
+  const l2 = g.subs.some((s) => s.id === prev) ? prev : g.subs[0].id
+  gotoSettingsSub(id, l2)
+}
+
+function pickL2(l1, id) {
+  if (l1 === curNav.l1 && id === curNav.l2) return
+  gotoSettingsSub(l1, id)
+}
+
+export function settingsView(route) {
+  const nav = resolveSettingsRoute(route && route.settings ? route.settings : null)
+  const g = NAV_L1.get(nav.l1) || SETTINGS_NAV[0]
+  const sub = g.subs.find((s) => s.id === nav.l2) || g.subs[0]
+
+  // 换了页面就清空搜索词；同页重渲染（改设置 / 异步加载完成）保留输入
+  if (curNav.l1 !== g.id || curNav.l2 !== sub.id) navState.q = ''
+  curNav = { l1: g.id, l2: sub.id }
+
+  if (!D.trackers) loadTrackers().then(() => requestRender()).catch(() => {})
+  loadAbout()
+  const accepted = !!(S.settings && S.settings.extensions && S.settings.extensions.acceptedRisk)
+  if (g.id === 'extensions' && !ex.loaded && !ex.loading) loadExtensions()
+
+  const hasQuery = !!navState.q.trim()
+
+  const l1Buttons = SETTINGS_NAV.map((it) => h('button', {
+    class: 'stg-l1-item' + (it.id === g.id ? ' is-active' : ''),
+    type: 'button', 'data-l1': it.id, 'data-label': it.label, title: it.label,
+    'aria-current': it.id === g.id ? 'page' : null,
+    onclick: () => pickL1(it.id),
+  }, icon(it.icon, 18), h('span', { class: 'stg-l1-label' }, it.label)))
+
+  const l2Buttons = g.subs.map((s) => h('button', {
+    class: 'stg-l2-item' + (s.id === sub.id ? ' is-active' : ''),
+    type: 'button', 'data-l2': s.id, 'aria-current': s.id === sub.id ? 'page' : null,
+    onclick: () => pickL2(g.id, s.id),
+  }, s.label))
+
+  const searchInput = h('input', {
+    class: 'stg-search-input', type: 'search', placeholder: '搜索设置…', autocomplete: 'off', 'aria-label': '搜索设置项', 'data-role': 'stg-search', value: navState.q,
+    oninput: (e) => { navState.q = e.target.value; paintSearch() },
+    onkeydown: (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.target.value = ''
+        navState.q = ''
+        paintSearch()
+      }
+    },
+  })
+  const clearBtn = h('button', {
+    class: 'stg-search-clear', type: 'button', 'data-role': 'stg-search-clear', 'aria-label': '清空搜索', title: '清空搜索', hidden: !hasQuery,
+    onclick: () => {
+      const input = document.querySelector('[data-role="stg-search"]')
+      navState.q = ''
+      if (input) { input.value = ''; input.focus() }
+      paintSearch()
+    },
+  }, icon('x', 12))
+
+  const l1Col = h('aside', { class: 'stg-col stg-l1', 'aria-label': '设置分类' },
+    h('div', { class: 'stg-l1-top' },
+      h('div', { class: 'stg-search' },
+        h('span', { class: 'stg-search-ico' }, icon('search', 14)),
+        searchInput,
+        clearBtn),
+      h('button', { class: 'stg-search-btn', type: 'button', 'data-role': 'stg-search-open', 'aria-label': '搜索设置项', title: '搜索设置', onclick: () => openSearchPop() }, icon('search', 18))),
+    h('nav', { class: 'stg-l1-nav', 'data-role': 'stg-l1-nav', 'aria-label': '设置分类', hidden: hasQuery }, l1Buttons),
+    h('div', { class: 'stg-search-results', 'data-role': 'stg-search-results', hidden: !hasQuery }, hasQuery ? searchResultNodes(navState.q) : []))
+
+  const l2Col = h('aside', { class: 'stg-col stg-l2', 'aria-label': `${g.label} 子项` },
+    h('nav', { class: 'stg-l2-nav', 'data-role': 'stg-l2-nav', 'aria-label': `${g.label} 子项` }, l2Buttons))
+
+  const mainEl = h('section', { class: 'stg-main', 'data-role': 'stg-main', 'aria-label': '设置内容' },
+    h('div', { class: 'stg-inner' },
+      h('header', { class: 'stg-head' },
+        h('p', { class: 'eyebrow stg-crumb' },
+          h('span', null, '设置'),
+          h('span', { class: 'stg-crumb-sep', 'aria-hidden': 'true' }, '/'),
+          h('span', { 'data-role': 'stg-crumb-l1' }, g.label)),
+        h('h1', { class: 'page-title', 'data-role': 'stg-title' }, sub.label),
+        h('p', { class: 'page-sub', 'data-role': 'stg-sub' }, sub.sub || '')),
+      h('div', { class: 'stg-body', 'data-stg': `${g.id}/${sub.id}` }, pageNodes(g.id, sub.id, accepted))))
+
+  const key = `${g.id}/${sub.id}`
+  mainEl.addEventListener('scroll', () => { if (lastStg.key === key) lastStg.top = mainEl.scrollTop }, { passive: true })
+  if (lastStg.key === key) {
+    const top = lastStg.top
+    if (top > 0) requestAnimationFrame(() => { if (mainEl.isConnected) mainEl.scrollTop = top })
+  } else {
+    lastStg = { key, top: 0 }
+  }
+
+  return h('div', { class: 'stg-shell', 'data-role': 'stg-shell', 'data-l1': g.id, 'data-l2': sub.id }, l1Col, l2Col, mainEl)
 }

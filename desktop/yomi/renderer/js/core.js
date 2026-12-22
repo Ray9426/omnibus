@@ -70,10 +70,17 @@ export function sectionOf(mode) {
   return SECTIONS[mode] ? mode : 'anime'
 }
 
-// '#/anime/home' / '#/settings' / '#/anime/work/bangumi/400602' → { name, section, provider?, id? }
+// '#/anime/home' / '#/settings' / '#/settings/trackers/bangumi' / '#/anime/work/bangumi/400602' → { name, section, provider?, id?, settings? }
 export function parseHash() {
   const parts = (location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean)
-  if (parts[0] === 'settings') return { name: 'settings', section: null }
+  if (parts[0] === 'settings') {
+    // 设置页两级侧栏：settings = { l1, l2 }；缺省或非法子路径由 settings.js 归一后再 replace 成规范地址
+    if (!parts[1]) return { name: 'settings', section: null, settings: null }
+    return {
+      name: 'settings', section: null,
+      settings: { l1: decodeURIComponent(parts[1]), l2: parts[2] ? decodeURIComponent(parts[2]) : null },
+    }
+  }
   if (SECTIONS[parts[0]]) {
     if (parts[1] === 'work' && parts[2] && parts[3] != null) {
       return { name: 'work', section: parts[0], provider: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) }

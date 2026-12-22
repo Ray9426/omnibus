@@ -1296,3 +1296,85 @@ html[data-mode="dark"] .sh-cover-foot .sh-title { text-shadow: 0 1px 3px color-m
   .sh-card, .sh-sheet, .sh-dropdown, .sh-ctx { animation: none; }
   .sh-card:hover .sh-cover, .sh-card:focus-visible .sh-cover { transform: none; }
 }
+
+/* ================= 设置 · 两级侧栏（2026-12-22）：一级 9 类 / 二级 19 页 ================= */
+.stg-shell { height: calc(100vh - var(--tb-h)); display: grid; grid-template-columns: 208px 172px minmax(0, 1fr); overflow: hidden; background: var(--bg); }
+.stg-shell [hidden] { display: none !important; }
+.stg-col { min-height: 0; overflow-y: auto; }
+
+/* 一级栏：延续全局侧栏（--side-* 变量，缺省回落到 --bg-elev / --text-*） */
+.stg-l1 { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px 18px; background: var(--side-bg, var(--bg-elev)); border-right: 1px solid var(--side-line, var(--border)); color: var(--side-text, var(--text)); transition: background-color .18s ease; }
+.stg-l1-top { display: flex; align-items: center; gap: 6px; padding: 2px 2px 10px; }
+.stg-search { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.stg-search-ico { position: absolute; left: 9px; display: inline-flex; color: var(--side-dim, var(--text-3)); pointer-events: none; }
+.stg-search-input { width: 100%; height: 34px; padding: 0 28px 0 30px; border-radius: 10px; border: 1px solid var(--side-line, var(--border)); background: var(--side-hover, var(--surface)); color: var(--side-text, var(--text)); font: inherit; font-size: 12.5px; outline: none; }
+.stg-search-input::placeholder { color: var(--side-dim, var(--text-3)); }
+.stg-search-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.stg-search-input::-webkit-search-cancel-button { display: none; }
+.stg-search-clear { position: absolute; right: 5px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; color: var(--side-dim, var(--text-3)); }
+.stg-search-clear:hover { background: var(--side-active-bg, var(--surface-2)); color: var(--side-text, var(--text)); }
+.stg-search-btn { display: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 11px; color: var(--side-muted, var(--text-2)); }
+.stg-search-btn:hover { background: var(--side-hover, var(--surface-2)); color: var(--side-text, var(--text)); }
+.stg-l1-nav { display: flex; flex-direction: column; gap: 2px; }
+.stg-l1-item { position: relative; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 9px; color: var(--side-muted, var(--text-2)); font-size: 13.5px; font-weight: 500; text-align: left; transition: background-color .14s, color .14s; }
+.stg-l1-item:hover:not(.is-active) { background: var(--side-hover, var(--surface-2)); color: var(--side-text, var(--text)); }
+.stg-l1-item.is-active { background: var(--side-active-bg, var(--surface-2)); color: var(--side-text, var(--text)); font-weight: 600; }
+.stg-l1-item.is-active::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--accent); }
+.stg-l1-item .ico { flex: none; }
+.stg-l1-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 一级栏搜索结果（跨级直出）：每行「一级 › 二级」 */
+.stg-search-results { display: flex; flex-direction: column; gap: 2px; }
+.stg-result { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; padding: 7px 9px; border-radius: 8px; text-align: left; color: var(--side-muted, var(--text-2)); font-size: 13px; line-height: 1.35; }
+.stg-result:hover { background: var(--side-hover, var(--surface-2)); }
+.stg-result-l1 { color: var(--side-dim, var(--text-3)); font-size: 11.5px; }
+.stg-result-sep { color: var(--side-dim, var(--text-3)); font-size: 11.5px; }
+.stg-result-l2 { color: var(--side-text, var(--text)); font-weight: 600; }
+.stg-search-empty { padding: 10px 8px; font-size: 12.5px; color: var(--side-dim, var(--text-3)); }
+
+/* 二级栏：更轻（无图标 / 32px 行高 / 浅胶囊 + 主题色文字） */
+.stg-l2 { padding: 14px 10px 18px; background: var(--bg); border-right: 1px solid var(--border); }
+.stg-l2-nav { display: flex; flex-direction: column; gap: 2px; }
+.stg-l2-item { display: flex; align-items: center; min-height: 32px; padding: 5px 10px; border-radius: 8px; color: var(--text-2); font-size: 13px; line-height: 1.35; text-align: left; transition: background-color .14s, color .14s; }
+.stg-l2-item:hover:not(.is-active) { background: var(--surface-2); color: var(--text); }
+.stg-l2-item.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+/* 内容区：独立滚动 */
+.stg-main { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.stg-inner { max-width: 940px; margin: 0 auto; padding: 26px 30px 96px; }
+.stg-crumb { display: flex; align-items: center; gap: 6px; }
+.stg-crumb-sep { color: var(--text-3); font-weight: 500; }
+.stg-head .page-sub { margin-top: 8px; }
+.stg-body { margin-top: 20px; }
+.stg-body .set-card { margin-top: 0; }
+.stg-body .stg-local-rows { margin-top: 0; }
+.stg-body .ext-dandan { padding-top: 0; border-top: 0; }
+
+/* 窄窗浮层搜索（一级栏收成图标栏时） */
+.stg-search-veil { position: fixed; inset: 0; z-index: 70; }
+.stg-search-pop { position: absolute; left: calc(var(--sidebar-w) + 10px); top: calc(var(--tb-h) + 46px); width: min(340px, calc(100vw - var(--sidebar-w) - 30px)); max-height: 70vh; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-2); }
+.stg-search-pop-input { width: 100%; }
+.stg-search-pop-results { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; max-height: 46vh; }
+.stg-search-pop .stg-result { color: var(--text-2); }
+.stg-search-pop .stg-result:hover { background: var(--surface-2); }
+.stg-search-pop .stg-result-l1, .stg-search-pop .stg-result-sep { color: var(--text-3); }
+.stg-search-pop .stg-result-l2 { color: var(--text); }
+.stg-search-pop .stg-search-empty { color: var(--text-3); }
+
+/* 窄窗（< 1100px）：一级栏收成约 60px 图标栏（悬停 title 显示名称），搜索收成放大镜按钮 */
+@media (max-width: 1100px) {
+  .stg-shell { grid-template-columns: 60px 176px minmax(0, 1fr); }
+  .stg-l1 { padding: 12px 8px 18px; }
+  .stg-l1-top { justify-content: center; padding: 0 0 10px; }
+  .stg-search { display: none; }
+  .stg-search-btn { display: flex; }
+  .stg-l1-nav { align-items: center; }
+  .stg-l1-item { width: 42px; height: 42px; padding: 0; justify-content: center; border-radius: 11px; }
+  .stg-l1-label { display: none; }
+  .stg-search-results { display: none !important; }
+  .stg-inner { padding: 22px 22px 96px; }
+  .stg-l2-item { font-size: 12.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stg-l1, .stg-l1-item, .stg-l2-item { transition: none; }
+}
