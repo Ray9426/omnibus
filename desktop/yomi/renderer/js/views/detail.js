@@ -6,6 +6,7 @@ import { icon } from '../icons.js'
 import { D, loadShelf, friendlyError, statusLabel, unitLabel, STATUS_ORDER } from '../data.js'
 import { C, metaName, fmtScore, fmtCount, modeLabel, unitOf, workOf, workCard, workGridNode, shelfEntryFor, addedBadge, bindWorkLongPress } from '../catalog.js'
 import { registerAutoLoad, resetAutoLoadBlock } from '../autoload.js'
+import { toggleAvatarPreview } from '../avatar-preview.js'
 import {
   ORIGIN_LABEL, FREQ_OPTIONS, PUB_OPTIONS, PUB_LABEL, LANG_OPTIONS, LANG_LABEL,
   shelfCategories, saveShelfCategories, newCategoryId, shelfFieldsFromDetail,
@@ -456,6 +457,18 @@ function infoBlock(d) {
       h('dd', null, x.value)))))
 }
 
+function avatarButton(item, kind, cv) {
+  const name = String(item.name || '未命名')
+  const payload = { kind, name, role: item.relation || '', cv: cv || '', image: item.image || '' }
+  return h('button', {
+    class: 'dt-avatar dt-avatar-btn', type: 'button', 'data-avatar-trigger': kind,
+    'aria-label': `查看 ${name} 的头像原图`, 'aria-expanded': 'false',
+    onclick: (e) => toggleAvatarPreview(e.currentTarget, payload),
+  },
+  h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(item.name || '?').slice(0, 1)),
+  item.image ? h('img', { src: item.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null)
+}
+
 function charsBlock(d, ui) {
   const all = d.characters || []
   if (!all.length) return null
@@ -468,9 +481,7 @@ function charsBlock(d, ui) {
       h('h2', { class: 'dt-h2' }, '角色'),
       h('span', { class: 'dt-h2-note' }, `共 ${total} 位${total > all.length ? `，展示前 ${all.length} 位` : ''}`)),
     h('div', { class: 'dt-chars' }, ...list.map((c) => h('div', { class: 'dt-char' },
-      h('div', { class: 'dt-avatar' },
-        h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(c.name || '?').slice(0, 1)),
-        c.image ? h('img', { src: c.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null),
+      avatarButton(c, 'character', c.actors && c.actors.length ? `CV ${c.actors.map((a) => a.name).join(' / ')}` : ''),
       h('div', { class: 'dt-char-meta' },
         h('div', { class: 'dt-char-name' }, c.name),
         c.relation ? h('span', { class: 'dt-char-role' }, c.relation) : null,
@@ -491,9 +502,11 @@ function staffBlock(d, ui) {
     h('div', { class: 'dt-h2-row' },
       h('h2', { class: 'dt-h2' }, '制作人员'),
       h('span', { class: 'dt-h2-note' }, `共 ${total} 人${total > all.length ? `，展示前 ${all.length} 人` : ''}`)),
-    h('div', { class: 'dt-staff' }, ...list.map((p) => h('div', { class: 'dt-staff-row' },
-      h('span', { class: 'dt-staff-name' }, p.name),
-      h('span', { class: 'dt-staff-role' }, p.relation)))),
+    h('div', { class: 'dt-chars dt-staff-cards', 'data-staff-grid': '' }, ...list.map((p) => h('div', { class: 'dt-char' },
+      avatarButton(p, 'staff', ''),
+      h('div', { class: 'dt-char-meta' },
+        h('div', { class: 'dt-char-name' }, p.name),
+        p.relation ? h('span', { class: 'dt-char-role' }, p.relation) : null)))),
     all.length > limit
       ? h('button', { class: 'dt-more-btn', type: 'button', 'data-act': 'toggle-staff', onclick: () => { ui.staff = !open; requestRender() } }, open ? '收起' : `展开全部 ${all.length} 人`)
       : null)
