@@ -1,5 +1,5 @@
 'use strict'
-const { app, BrowserWindow, ipcMain, protocol, dialog, shell, Menu, safeStorage } = require('electron')
+const { app, BrowserWindow, ipcMain, protocol, dialog, shell, Menu, safeStorage, screen } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { Readable } = require('stream')
@@ -70,8 +70,15 @@ async function handleProtocol(req) {
 function createWindow() {
   const custom = store.settings.customTitlebar
   const icon = path.join(__dirname, '..', 'renderer', 'assets', 'icon.png') // build/ is not packaged; renderer/ is
+  // 2026-12-22：首次启动默认窗口 = 当前屏幕工作区 60% 自适应（不小于 900×600）；之后位置 / 大小 / 最大化由 integration.js 记忆并在越界时缩回工作区
+  let defW = 1360, defH = 860
+  try {
+    const wa = screen.getPrimaryDisplay().workAreaSize
+    defW = Math.max(900, Math.round(wa.width * 0.6))
+    defH = Math.max(600, Math.round(wa.height * 0.6))
+  } catch { /* 取不到屏幕信息就用默认值 */ }
   const base = {
-    width: 1360, height: 860, minWidth: 900, minHeight: 600,
+    width: defW, height: defH, minWidth: 900, minHeight: 600, center: true,
     backgroundColor: '#eff1f5', title: 'Omnibus-W', icon,
     frame: !custom, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },

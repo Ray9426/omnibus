@@ -22,6 +22,9 @@ export const S = {
   route: { name: 'home', section: 'anime' },
 }
 
+// 去书架页定位：长按已在书架的作品 →「去书架页」时写入 key，home.js 渲染后滚动到该卡片并短暂高亮（2026-12-22 第三轮）
+export const shelfFocus = { key: '' }
+
 // h('div', { class: 'x', onclick: fn, dataset: { page: 'home' } }, ...children)
 export function h(tag, props, ...children) {
   const el = document.createElement(tag)

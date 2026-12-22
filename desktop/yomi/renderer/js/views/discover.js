@@ -1,7 +1,7 @@
 // 发现页：热门 / 排行 / 分类 / 标签 / 新番时间表（仅动画）。数据来自当前元数据源（默认 Bangumi）。
 import { h, SECTIONS, api, requestRender } from '../core.js'
 import { icon } from '../icons.js'
-import { C, currentMeta, metaName, sourceBar, workCard, skeletonGrid, errorBlock, fmtCount, fmtScore, friendlyError } from '../catalog.js'
+import { C, currentMeta, metaName, sourceBar, workCard, workOf, shelfEntryFor, addedBadge, bindWorkLongPress, skeletonGrid, errorBlock, fmtCount, fmtScore, friendlyError } from '../catalog.js'
 
 const BASE_TABS = [
   { id: 'hot', label: '热门' },
@@ -195,16 +195,22 @@ function scheduleBlock(section, st) {
     const sub = c.time
       ? `${c.time}${c.episode ? ` · 第 ${c.episode} 话` : ''}`
       : c.score != null ? `★ ${fmtScore(c.score)}` : (c.badge || '')
-    const cover = h('div', { class: 'sched-cover' },
+    // 长按封面加书架（2026-12-22 第三轮）：新番表的小封面同样支持；已在书架显示 ✓ 角标
+    const work = workOf({ ...c, mode: 'anime' }, 'anime')
+    const inShelf = !!shelfEntryFor(work)
+    const cover = h('div', { class: 'sched-cover', title: inShelf ? '已在书架' : null },
       h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(c.title || '?').slice(0, 1)),
-      c.cover ? h('img', { src: c.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null)
+      c.cover ? h('img', { src: c.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null,
+      inShelf ? addedBadge() : null)
     const meta = h('div', { class: 'sched-meta' },
       h('div', { class: 'sched-title' }, c.title),
       h('div', { class: 'sched-sub' }, sub))
-    return h('a', {
-      class: 'sched-item', href: `#/anime/work/${c.provider}/${encodeURIComponent(c.id)}`,
-      title: c.title, 'data-work': `${c.provider}-${c.id}`,
+    const link = h('a', {
+      class: 'sched-item', href: `#/${work.mode}/work/${c.provider}/${encodeURIComponent(c.id)}`,
+      title: c.title, 'data-work': `${c.provider}-${c.id}`, 'data-in-shelf': inShelf ? '1' : null,
     }, cover, meta)
+    bindWorkLongPress(link, work)
+    return link
   }
 
   const dayNode = (d) => {

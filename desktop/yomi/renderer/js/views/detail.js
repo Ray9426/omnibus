@@ -4,7 +4,7 @@
 import { h, api, toast, requestRender, go, backInChain } from '../core.js'
 import { icon } from '../icons.js'
 import { D, loadShelf, friendlyError, statusLabel, unitLabel, STATUS_ORDER } from '../data.js'
-import { C, metaName, fmtScore, fmtCount, modeLabel, unitOf } from '../catalog.js'
+import { C, metaName, fmtScore, fmtCount, modeLabel, unitOf, workOf, shelfEntryFor, addedBadge, bindWorkLongPress } from '../catalog.js'
 import {
   ORIGIN_LABEL, FREQ_OPTIONS, PUB_OPTIONS, PUB_LABEL, LANG_OPTIONS, LANG_LABEL,
   shelfCategories, saveShelfCategories, newCategoryId, shelfFieldsFromDetail,
@@ -227,10 +227,16 @@ function heroBlock(d, route) {
       : null))
 
   const kicker = `${providerLabel(d.provider, isManual)} · ${modeLabel(d.mode)}${d.platform && d.platform !== modeLabel(d.mode) ? ` · ${d.platform}` : ''}`
+  // 长按封面加书架（2026-12-22 第三轮）：主封面与关联作品小封面同样支持（local / offline 来源不绑定，仍走原有管理区）
+  const heroWork = workOf({ ...d, titleAlt: (d.titleAlt && d.titleAlt[0]) || '' }, d.mode)
+  const heroInShelf = !!shelfEntryFor(heroWork)
+  const heroCover = h('div', { class: 'dt-cover', title: heroInShelf ? '已在书架' : null },
+    h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(d.title || '?').slice(0, 1)),
+    d.cover ? h('img', { src: d.cover, alt: '', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null,
+    heroInShelf ? addedBadge() : null)
+  bindWorkLongPress(heroCover, heroWork)
   return h('section', { class: 'card dt-hero' },
-    h('div', { class: 'dt-cover' },
-      h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(d.title || '?').slice(0, 1)),
-      d.cover ? h('img', { src: d.cover, alt: '', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null),
+    heroCover,
     h('div', { class: 'dt-info' },
       h('div', { class: 'dt-kicker' }, kicker),
       h('h1', { class: 'dt-title' }, d.title),
@@ -509,14 +515,20 @@ function relationsBlock(d, route) {
     h('h2', { class: 'dt-h2' }, '关联条目'),
     h('div', { class: 'dt-rels' }, ...list.map((r) => {
       const mode = r.mode === 'anime' ? 'anime' : r.mode === 'nav' ? 'anime' : (r.mode === 'novel' ? 'novel' : (route.section === 'novel' ? 'novel' : 'manga'))
-      const href = `#/${mode}/work/${r.provider || d.provider}/${encodeURIComponent(r.id)}`
-      return h('a', { class: 'dt-rel', href, title: r.title },
-        h('div', { class: 'dt-rel-cover' },
+      const provider = r.provider || d.provider
+      const href = `#/${mode}/work/${provider}/${encodeURIComponent(r.id)}`
+      const work = workOf({ ...r, mode, provider }, mode)
+      const inShelf = !!shelfEntryFor(work)
+      const link = h('a', { class: 'dt-rel', href, title: r.title, 'data-in-shelf': inShelf ? '1' : null },
+        h('div', { class: 'dt-rel-cover', title: inShelf ? '已在书架' : null },
           h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(r.title || '?').slice(0, 1)),
-          r.cover ? h('img', { src: r.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null),
+          r.cover ? h('img', { src: r.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null,
+          inShelf ? addedBadge() : null),
         h('div', { class: 'dt-rel-meta' },
           r.relation ? h('span', { class: 'dt-rel-badge' }, r.relation) : null,
           h('div', { class: 'dt-rel-title' }, r.title)))
+      bindWorkLongPress(link, work)
+      return link
     })))
 }
 

@@ -1,7 +1,8 @@
 // 书架首页：封面优先的个人书架。在线收藏、本地导入、离线下载统一上架；
 // 顶栏 添加 / 同步 / 就地搜索 / 四页签菜单（筛选 / 排序 / 显示 / 分组），每个板块独立记忆设置。
-import { h, S, SECTIONS, api, toast, requestRender, go, mount } from '../core.js'
+import { h, S, SECTIONS, api, toast, requestRender, go, mount, shelfFocus } from '../core.js'
 import { icon } from '../icons.js'
+import { attachLongPress } from '../catalog.js'
 import {
   D, itemsOf, trackerInfo, runSync, syncSummary, friendlyError,
   STATUS_ORDER, statusLabel, unitLabel, loadShelf,
@@ -392,6 +393,13 @@ function cardNode(section, d, view, idx, ui) {
     h('span', { class: 'sh-list-title', title: d.title }, d.title),
     h('span', { class: 'sh-list-sub' }, metaBits.join(' · '))))
   card.style.setProperty('--i', String(Math.min(idx, 20)))
+  // 长按封面（2026-12-22 第三轮）：书架卡片长按 = 右键，呼出现有完整快捷菜单（查看详情 / 继续 / 进度 +1 / 改状态 / 书签 / 归类 / 移出）
+  attachLongPress(card, {
+    onTrigger: ({ x, y }) => {
+      ui.ctx = { key: d.key, x: Math.max(8, Math.min(window.innerWidth - 230, x)), y: Math.max(8, Math.min(window.innerHeight - 360, y)), sub: '', confirm: false }
+      requestRender()
+    },
+  })
   return card
 }
 
@@ -1108,6 +1116,21 @@ export function homeView(section) {
     ui.panel ? sheetNode(section, view, ui) : null,
     resultsHost)
   updateResults()
+
+  // 「去书架页」定位：从发现 / 搜索 / 详情长按已在书架的作品点「去书架页」→ 滚到该卡片并高亮 1.5s（被筛选隐藏时只停在书架页）
+  if (shelfFocus.key) {
+    const key = shelfFocus.key
+    shelfFocus.key = ''
+    requestAnimationFrame(() => {
+      let card = null
+      try { card = document.querySelector(`.sh-card[data-key="${CSS.escape(key)}"]`) } catch { card = null }
+      if (!card) return
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      card.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
+      card.classList.add('is-locate')
+      setTimeout(() => card.classList.remove('is-locate'), 1500)
+    })
+  }
 
   return h('div', { class: 'page shelf-page', 'data-view': 'shelf', 'data-section': section, 'data-display': view.mode, 'data-group': view.group },
     shell,

@@ -20,13 +20,15 @@ const NOVEL_THEMES = {
 
 function loadReaderPrefs() {
   const p = LS.getJson('om.reader.prefs', null) || {}
+  const nw = p.novel && p.novel.width != null ? Number(p.novel.width) : NaN
   return {
     mangaMode: p.mangaMode === 'webtoon' ? 'webtoon' : 'single',
     mangaFit: p.mangaFit === 'width' ? 'width' : 'contain',
     novel: {
       size: clamp(Number(p.novel?.size) || 18, 14, 28),
       line: clamp(Number(p.novel?.line) || 1.9, 1.4, 2.6),
-      width: clamp(Number(p.novel?.width) || 720, 520, 980),
+      // 2026-12-22 第三轮：版心默认 0 = 跟随窗口铺满（不再固定 720px）；手动点过「窄 / 宽」后按像素值保存
+      width: Number.isFinite(nw) ? (nw > 0 ? clamp(nw, 520, 4000) : 0) : 0,
       theme: NOVEL_THEMES[p.novel?.theme] ? p.novel.theme : 'default',
     },
   }
@@ -485,7 +487,7 @@ function renderNovelPrefs(st) {
   box.replaceChildren(
     h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '字号'), mk('A−', 'sm', () => { np.size = clamp(np.size - 1, 14, 28); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) }), h('span', { class: 'rd-pref-val' }, `${np.size}px`), mk('A+', 'lg', () => { np.size = clamp(np.size + 1, 14, 28); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) })),
     h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '行距'), mk('紧', 'tighter', () => { np.line = clamp(Math.round((np.line - 0.1) * 10) / 10, 1.4, 2.6); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) }), h('span', { class: 'rd-pref-val' }, String(np.line)), mk('松', 'looser', () => { np.line = clamp(Math.round((np.line + 0.1) * 10) / 10, 1.4, 2.6); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) })),
-    h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '版心'), mk('窄', 'narrow', () => { np.width = clamp(np.width - 60, 520, 980); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) }), h('span', { class: 'rd-pref-val' }, `${np.width}px`), mk('宽', 'wide', () => { np.width = clamp(np.width + 60, 520, 980); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) })),
+    h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '版心'), mk('窄', 'narrow', () => { const cur = np.width || Math.round(st.novelBody?.clientWidth || 720); np.width = Math.max(520, cur - 60); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) }), h('span', { class: 'rd-pref-val' }, np.width > 0 ? `${np.width}px` : '铺满'), mk('宽', 'wide', () => { const cur = np.width || Math.round(st.novelBody?.clientWidth || 720); np.width = cur + 60; saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) })),
     h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '底色'), h('div', { class: 'seg', role: 'group', 'aria-label': '阅读底色' }, ...themeBtns)))
 }
 
@@ -497,7 +499,7 @@ function applyNovelStyle(st) {
     st.novelScroll.style.color = t.fg || ''
   }
   if (st.novelBody) {
-    st.novelBody.style.maxWidth = `${np.width}px`
+    st.novelBody.style.maxWidth = np.width > 0 ? `${np.width}px` : 'none'
     st.novelBody.style.fontSize = `${np.size}px`
     st.novelBody.style.lineHeight = String(np.line)
     st.novelBody.style.color = t.fg || ''
