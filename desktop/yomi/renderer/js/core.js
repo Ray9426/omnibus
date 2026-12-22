@@ -148,3 +148,76 @@ export function toast(message) {
 export function requestRender() {
   window.dispatchEvent(new Event('om:rerender'))
 }
+
+// ---- 两列「默认简化 + 悬停/聚焦展开」（2026-12-22）----
+// 简化态（无 is-expanded 类）是默认态；鼠标移入延迟 delay 毫秒加 is-expanded 展开成完整态，移开立即收回；
+// 键盘聚焦（focusin）立即展开，焦点离开后收回；opt.keepOpen() 为真时（如设置搜索框有词）移开/失焦也不收回。
+// 设置页一级栏每次渲染都会重建 DOM：重建出的元素用 opt.open 传回上次状态，并在挂载后按最近的指针位置还原悬停态。
+let _lastPtr = null
+if (typeof window !== 'undefined' && window.addEventListener) {
+  const trackPtr = (e) => { _lastPtr = { x: e.clientX, y: e.clientY } }
+  window.addEventListener('pointermove', trackPtr, { passive: true, capture: true })
+  window.addEventListener('pointerdown', trackPtr, { passive: true, capture: true })
+}
+
+export function wireRailExpand(el, opt = {}) {
+  const delay = opt.delay == null ? 120 : opt.delay
+  const keepOpen = typeof opt.keepOpen === 'function' ? opt.keepOpen : () => false
+  // 只有键盘焦点（Tab / :focus-visible）才算「聚焦展开」；鼠标点击按钮顺带产生的焦点不占用展开态，
+  // 这样「移开立即收回」在点击菜单项后依然生效（搜索框是文本输入，:focus-visible 恒为真，仍按搜索聚焦保持展开）
+  const isKbdFocus = (node) => {
+    if (!node || typeof node.matches !== 'function') return false
+    try { return node.matches(':focus-visible') } catch { return false }
+  }
+  let hovered = false
+  let focused = false
+  let timer = 0
+  let open = !!opt.open
+  const apply = () => {
+    const want = hovered || focused || !!keepOpen()
+    if (want === open) return
+    open = want
+    el.classList.toggle('is-expanded', open)
+    if (typeof opt.onChange === 'function') opt.onChange(open)
+  }
+  const clear = () => { if (timer) { clearTimeout(timer); timer = 0 } }
+  el.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'touch') return
+    hovered = true
+    if (open || timer) return
+    timer = setTimeout(() => { timer = 0; if (hovered || focused) apply() }, delay)
+  })
+  el.addEventListener('pointerleave', () => {
+    hovered = false
+    clear()
+    apply()
+  })
+  el.addEventListener('focusin', (e) => {
+    if (!isKbdFocus(e.target)) return
+    focused = true
+    clear()
+    apply()
+  })
+  el.addEventListener('focusout', (e) => {
+    focused = isKbdFocus(e.relatedTarget) && el.contains(e.relatedTarget)
+    if (focused) return
+    setTimeout(() => {
+      const ae = document.activeElement
+      focused = !!(ae && el.contains(ae) && isKbdFocus(ae))
+      apply()
+    }, 0)
+  })
+  if (open) el.classList.add('is-expanded')
+  // 挂载后按最近指针位置还原悬停态：设置页点一级项 / 改设置会重建一级栏，指针还在栏上时不闪回简化态
+  if (opt.restoreHover !== false) {
+    requestAnimationFrame(() => {
+      if (!el.isConnected || !_lastPtr) return
+      const r = el.getBoundingClientRect()
+      if (_lastPtr.x >= r.left && _lastPtr.x <= r.right && _lastPtr.y >= r.top && _lastPtr.y <= r.bottom) {
+        hovered = true
+        apply()
+      }
+    })
+  }
+  return { refresh: apply }
+}

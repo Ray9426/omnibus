@@ -1,5 +1,5 @@
 // 设置页：两级侧栏（一级 9 类 / 二级 19 页）+ 搜索（宽窗一级栏顶部 / 窄窗浮层）+ 位置记忆 + hash 深链。
-import { h, S, api, toast, requestRender, go } from '../core.js'
+import { h, S, api, toast, requestRender, go, wireRailExpand } from '../core.js'
 import { icon } from '../icons.js'
 import { themesOfKind } from '../themes.js'
 import { MODES, applyTheme, normalizeTheme, resolvedMode } from '../theme.js'
@@ -108,6 +108,12 @@ export function rememberSettingsNav(l1, l2) {
 // 当前渲染的位置 + 搜索词（模块级，重渲染后保留）
 let curNav = { l1: '', l2: '' }
 const navState = { q: '' }
+// 一级栏展开态（模块级：一级栏每次渲染都重建，重建后按上次展开态 + 最近指针位置还原，避免点一级项时闪回简化态）
+let l1RailOpen = false
+let l1Rail = null
+export function resetSettingsRail() {
+  l1RailOpen = false
+}
 // 同页重渲染（改设置 / 异步加载回来）时恢复内容区滚动位置
 let lastStg = { key: '', top: 0 }
 
@@ -949,54 +955,13 @@ function paintSearch() {
     navEl.hidden = false
     resEl.hidden = true
     resEl.replaceChildren()
-    return
+  } else {
+    navEl.hidden = true
+    resEl.hidden = false
+    resEl.replaceChildren(...searchResultNodes(navState.q))
   }
-  navEl.hidden = true
-  resEl.hidden = false
-  resEl.replaceChildren(...searchResultNodes(navState.q))
-}
-
-function closeSearchPop() {
-  const veil = document.querySelector('[data-role="stg-search-veil"]')
-  if (veil) veil.remove()
-}
-
-function paintSearchPop() {
-  const input = document.querySelector('[data-role="stg-search-pop-input"]')
-  const host = document.querySelector('[data-role="stg-search-pop-results"]')
-  if (!input || !host) return
-  const q = String(input.value || '').trim()
-  if (!q) {
-    host.replaceChildren(h('div', { class: 'stg-search-empty' }, '输入关键词搜索设置项'))
-    return
-  }
-  const items = navSearchItems(q)
-  host.replaceChildren(...(items.length
-    ? items.map(({ g, sub }) => h('button', {
-      class: 'stg-result', type: 'button', 'data-result-l1': g.id, 'data-result-l2': sub.id,
-      onclick: () => { closeSearchPop(); gotoSettingsSub(g.id, sub.id) },
-    },
-    h('span', { class: 'stg-result-l1' }, g.label),
-    h('span', { class: 'stg-result-sep', 'aria-hidden': 'true' }, '›'),
-    h('span', { class: 'stg-result-l2' }, sub.label)))
-    : [h('div', { class: 'stg-search-empty' }, '没有匹配的设置项')]))
-}
-
-// 窄窗（一级栏收成图标栏）点放大镜：浮层搜索
-function openSearchPop() {
-  if (document.querySelector('[data-role="stg-search-veil"]')) return
-  const input = h('input', {
-    class: 'input stg-search-pop-input', type: 'search', placeholder: '搜索设置…', autocomplete: 'off', 'aria-label': '搜索设置项', 'data-role': 'stg-search-pop-input',
-    onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSearchPop() } },
-  })
-  input.addEventListener('input', () => paintSearchPop())
-  const host = h('div', { class: 'stg-search-pop-results', 'data-role': 'stg-search-pop-results' })
-  const pop = h('div', { class: 'stg-search-pop', 'data-role': 'stg-search-pop', role: 'dialog', 'aria-label': '搜索设置' }, input, host)
-  pop.addEventListener('click', (e) => e.stopPropagation())
-  const veil = h('div', { class: 'stg-search-veil', 'data-role': 'stg-search-veil', onclick: () => closeSearchPop() }, pop)
-  document.body.append(veil)
-  paintSearchPop()
-  input.focus()
+  // 搜索词变化后刷新一级栏的展开判定（有词保持展开，清空后按焦点 / 悬停决定是否收回）
+  if (l1Rail && l1Rail.refresh) l1Rail.refresh()
 }
 
 function gotoSettingsSub(l1, l2) {
@@ -1077,10 +1042,16 @@ export function settingsView(route) {
       h('div', { class: 'stg-search' },
         h('span', { class: 'stg-search-ico' }, icon('search', 14)),
         searchInput,
-        clearBtn),
-      h('button', { class: 'stg-search-btn', type: 'button', 'data-role': 'stg-search-open', 'aria-label': '搜索设置项', title: '搜索设置', onclick: () => openSearchPop() }, icon('search', 18))),
+        clearBtn)),
     h('nav', { class: 'stg-l1-nav', 'data-role': 'stg-l1-nav', 'aria-label': '设置分类', hidden: hasQuery }, l1Buttons),
     h('div', { class: 'stg-search-results', 'data-role': 'stg-search-results', hidden: !hasQuery }, hasQuery ? searchResultNodes(navState.q) : []))
+  // 一级栏默认 60px 简化图标栏：悬停 120ms / 键盘聚焦展开 208px；搜索词非空时保持展开（窄窗放大镜浮层已取消）
+  l1Rail = wireRailExpand(l1Col, {
+    delay: 120,
+    open: l1RailOpen,
+    keepOpen: () => !!navState.q.trim(),
+    onChange: (v) => { l1RailOpen = v },
+  })
 
   const l2Col = h('aside', { class: 'stg-col stg-l2', 'aria-label': `${g.label} 子项` },
     h('nav', { class: 'stg-l2-nav', 'data-role': 'stg-l2-nav', 'aria-label': `${g.label} 子项` }, l2Buttons))

@@ -1,5 +1,5 @@
 // 入口：读设置 → 套主题 → 画侧栏 → 按 hash 路由渲染页面；处理板块切换与主进程发来的事件。
-import { h, S, SECTIONS, SECTION_ORDER, PAGES, api, toast, parseHash, sectionOf, mount, go } from './core.js'
+import { h, S, SECTIONS, SECTION_ORDER, PAGES, api, toast, parseHash, sectionOf, mount, go, wireRailExpand } from './core.js'
 import { applyTheme } from './theme.js'
 import { icon } from './icons.js'
 import { loadShelf, loadTrackers } from './data.js'
@@ -8,7 +8,7 @@ import { discoverView } from './views/discover.js'
 import { searchView } from './views/search.js'
 import { localView, invalidateLocal } from './views/local.js'
 import { detailView } from './views/detail.js'
-import { settingsView, resolveSettingsRoute, rememberSettingsNav } from './views/settings.js'
+import { settingsView, resolveSettingsRoute, rememberSettingsNav, resetSettingsRail } from './views/settings.js'
 import { watchView, disposeWatch } from './views/watch.js'
 import { readView, disposeRead } from './views/read.js'
 
@@ -16,7 +16,9 @@ const VIEWS = { home: homeView, discover: discoverView, search: searchView, loca
 const DS = window.deepsync
 const WIN = !!(DS && DS.platform === 'win32')
 
-// 侧栏：品牌 → 当前板块的五个页面 → 设置；板块切换方块固定在窗口右下角。
+// 侧栏：品牌 → 当前板块的页面 → 设置；板块切换方块固定在窗口右下角。
+// 侧栏默认是 64px 简化图标栏（所有页面一致），鼠标移入 120ms 或键盘聚焦时展开成完整 232px，移开立即收回。
+let sideWired = false
 function buildSidebar() {
   const side = document.getElementById('sidebar')
   if (!side) return
@@ -24,7 +26,7 @@ function buildSidebar() {
 
   const brand = h('div', { class: 'side-brand' },
     h('div', { class: 'brand-mark', 'aria-hidden': 'true' }, h('span', { class: 'brand-glyph' })),
-    h('div', null,
+    h('div', { class: 'brand-text' },
       h('div', { class: 'brand-name' }, 'Omnibus'),
       h('div', { class: 'brand-sub' }, '追番 · 追漫 · 追轻小说')))
 
@@ -32,18 +34,22 @@ function buildSidebar() {
     class: 'side-item',
     'data-page': p.id,
     href: `#/${S.section}/${p.id}`,
-  }, icon(p.icon, 18), h('span', null, p.label || sec.trackLabel)))
+  }, icon(p.icon, 18), h('span', { class: 'side-item-label' }, p.label || sec.trackLabel)))
 
   const settingsLink = h('a', { class: 'side-item side-settings', 'data-page': 'settings', href: '#/settings' },
-    icon('settings', 18), h('span', null, '设置'))
+    icon('settings', 18), h('span', { class: 'side-item-label' }, '设置'))
 
+  // 「导航」小标题已按 2026-12-22 反馈删除（两态都不再显示）
   mount(side,
     brand,
-    h('div', { class: 'side-label' }, '导航'),
     h('nav', { class: 'side-nav', 'aria-label': '板块页面' }, navItems),
     h('div', { class: 'side-spacer' }),
     h('div', { class: 'side-sep' }),
     settingsLink)
+  if (!sideWired) {
+    sideWired = true
+    wireRailExpand(side, { delay: 120 })
+  }
   buildSecDock()
 }
 
@@ -285,6 +291,9 @@ function render() {
     }
     route = { name: 'settings', section: null, settings: nav }
     rememberSettingsNav(nav.l1, nav.l2)
+  } else {
+    // 离开设置页：清掉一级栏的「展开」记忆，下次进设置页回到默认简化态
+    resetSettingsRail()
   }
   // 给每一条新的历史记录记下来源页 hash（返回键按真实链路退回；刷新 / 后退时保留原记录）
   const rawHash = location.hash || ''

@@ -14,6 +14,7 @@
   --radius-m: 10px;
   --radius-l: 16px;
   --sidebar-w: 232px;
+  --side-rail-w: 64px;
   --tb-h: 36px;
 }
 
@@ -49,14 +50,17 @@ img { display: block; }
 #titlebar .tb-logo { width: 16px; height: 16px; border-radius: 4px; }
 
 /* ---- 壳 ---- */
-#app { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--sidebar-w) 1fr; }
+/* 全局侧栏与设置一级栏：任何窗口宽度下都默认简化成图标栏；悬停 120ms / 键盘聚焦加 .is-expanded 展开成完整态（推开右侧，平滑宽度过渡） */
+#app { flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); }
 
 #sidebar {
-  min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
-  padding: 10px 12px 12px; background: var(--side-bg, var(--bg-elev)); border-right: 1px solid var(--side-line, var(--border));
-  transition: background-color .18s ease;
+  width: var(--side-rail-w); min-height: 0; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
+  padding: 10px 10.5px 12px; background: var(--side-bg, var(--bg-elev)); border-right: 1px solid var(--side-line, var(--border));
+  transition: width .17s ease, padding .17s ease, background-color .18s ease;
 }
+#sidebar.is-expanded { width: var(--sidebar-w); padding: 10px 12px 12px; }
 .side-brand { display: flex; align-items: center; gap: 10px; padding: 6px 6px 14px; }
+.brand-text { min-width: 0; overflow: hidden; }
 .brand-mark {
   flex: none; display: flex; align-items: center; justify-content: center;
   width: 34px; height: 34px; border-radius: 9px; background: var(--accent);
@@ -66,11 +70,21 @@ img { display: block; }
   -webkit-mask: url('../assets/logo-mark.png') center / contain no-repeat;
   mask: url('../assets/logo-mark.png') center / contain no-repeat;
 }
-.brand-name { font-size: 16px; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; color: var(--side-text, var(--text)); }
+.brand-name { font-size: 16px; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; color: var(--side-text, var(--text)); white-space: nowrap; }
 .brand-sub { margin-top: 2px; font-size: 11px; color: var(--side-dim, var(--text-3)); white-space: nowrap; }
-.side-label { padding: 8px 8px 6px; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--side-dim, var(--text-3)); }
+/* 「导航」小标题已按 2026-12-22 反馈删除，两态都不显示 */
 .side-sep { height: 1px; margin: 8px 6px; background: var(--side-line, var(--border)); }
 .side-spacer { flex: 1; min-height: 12px; }
+/* 简化态（默认）：只留图标（品牌区只留 Omnibus 图标 / 菜单项只留图标），hover 展开后文字才出现 */
+#sidebar:not(.is-expanded) .side-brand { justify-content: center; gap: 0; padding: 6px 0 14px; }
+#sidebar:not(.is-expanded) .brand-text { display: none; }
+#sidebar:not(.is-expanded) .side-nav { align-items: center; }
+#sidebar:not(.is-expanded) .side-item {
+  width: 42px; height: 42px; padding: 0; justify-content: center; gap: 0; align-self: center; border-radius: 11px;
+}
+#sidebar:not(.is-expanded) .side-item-label { display: none; }
+#sidebar:not(.is-expanded) .side-item.is-active::before { top: 10px; bottom: 10px; }
+#sidebar:not(.is-expanded) .side-sep { margin: 8px 4px; }
 
 /* ---- 板块：右下角 Q 弹小方块 + 向左上展开 90° 扇选（颜色全部取自主题变量） ---- */
 .sec-dock {
@@ -150,10 +164,11 @@ body.sec-holding, body.sec-holding * { cursor: grabbing !important; user-select:
 
 .side-nav { display: flex; flex-direction: column; gap: 2px; }
 .side-item {
-  position: relative; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px;
+  position: relative; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; white-space: nowrap;
   border-radius: 9px; color: var(--side-muted, var(--text-2)); font-size: 13.5px; font-weight: 500;
   transition: background-color .14s, color .14s;
 }
+.side-item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-item:hover:not(.is-active) { background: var(--side-hover, var(--surface-2)); color: var(--side-text, var(--text)); }
 .side-item.is-active { background: var(--side-active-bg, var(--surface-2)); color: var(--side-text, var(--text)); font-weight: 600; }
 .side-item.is-active::before {
@@ -1298,13 +1313,22 @@ html[data-mode="dark"] .sh-cover-foot .sh-title { text-shadow: 0 1px 3px color-m
 }
 
 /* ================= 设置 · 两级侧栏（2026-12-22）：一级 9 类 / 二级 19 页 ================= */
-.stg-shell { height: calc(100vh - var(--tb-h)); display: grid; grid-template-columns: 208px 172px minmax(0, 1fr); overflow: hidden; background: var(--bg); }
+/* 一级栏与全局侧栏一样：任何宽度都默认 60px 简化图标栏，悬停 120ms / 键盘聚焦加 .is-expanded 展开成 208px（推开右侧，平滑宽度过渡）；二级栏固定 172px，无窄窗特例 */
+.stg-shell { height: calc(100vh - var(--tb-h)); display: grid; grid-template-columns: auto 172px minmax(0, 1fr); overflow: hidden; background: var(--bg); }
 .stg-shell [hidden] { display: none !important; }
 .stg-col { min-height: 0; overflow-y: auto; }
 
 /* 一级栏：延续全局侧栏（--side-* 变量，缺省回落到 --bg-elev / --text-*） */
-.stg-l1 { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px 18px; background: var(--side-bg, var(--bg-elev)); border-right: 1px solid var(--side-line, var(--border)); color: var(--side-text, var(--text)); transition: background-color .18s ease; }
+.stg-l1 { width: 60px; overflow-x: hidden; display: flex; flex-direction: column; gap: 2px; padding: 12px 8.5px 18px; background: var(--side-bg, var(--bg-elev)); border-right: 1px solid var(--side-line, var(--border)); color: var(--side-text, var(--text)); transition: width .17s ease, padding .17s ease, background-color .18s ease; }
+.stg-l1.is-expanded { width: 208px; padding: 12px 10px 18px; }
 .stg-l1-top { display: flex; align-items: center; gap: 6px; padding: 2px 2px 10px; }
+/* 简化态（默认）：不显示搜索入口与文字，只留 42×42 图标；展开后搜索框与文字才出现 */
+.stg-l1:not(.is-expanded) .stg-l1-top { display: none; }
+.stg-l1:not(.is-expanded) .stg-l1-nav { align-items: center; }
+.stg-l1:not(.is-expanded) .stg-l1-item { width: 42px; height: 42px; padding: 0; justify-content: center; gap: 0; border-radius: 11px; }
+.stg-l1:not(.is-expanded) .stg-l1-item.is-active::before { top: 10px; bottom: 10px; }
+.stg-l1:not(.is-expanded) .stg-l1-label { display: none; }
+.stg-l1:not(.is-expanded) .stg-search-results { display: none !important; }
 .stg-search { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
 .stg-search-ico { position: absolute; left: 9px; display: inline-flex; color: var(--side-dim, var(--text-3)); pointer-events: none; }
 .stg-search-input { width: 100%; height: 34px; padding: 0 28px 0 30px; border-radius: 10px; border: 1px solid var(--side-line, var(--border)); background: var(--side-hover, var(--surface)); color: var(--side-text, var(--text)); font: inherit; font-size: 12.5px; outline: none; }
@@ -1313,10 +1337,8 @@ html[data-mode="dark"] .sh-cover-foot .sh-title { text-shadow: 0 1px 3px color-m
 .stg-search-input::-webkit-search-cancel-button { display: none; }
 .stg-search-clear { position: absolute; right: 5px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; color: var(--side-dim, var(--text-3)); }
 .stg-search-clear:hover { background: var(--side-active-bg, var(--surface-2)); color: var(--side-text, var(--text)); }
-.stg-search-btn { display: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 11px; color: var(--side-muted, var(--text-2)); }
-.stg-search-btn:hover { background: var(--side-hover, var(--surface-2)); color: var(--side-text, var(--text)); }
 .stg-l1-nav { display: flex; flex-direction: column; gap: 2px; }
-.stg-l1-item { position: relative; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 9px; color: var(--side-muted, var(--text-2)); font-size: 13.5px; font-weight: 500; text-align: left; transition: background-color .14s, color .14s; }
+.stg-l1-item { position: relative; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; white-space: nowrap; border-radius: 9px; color: var(--side-muted, var(--text-2)); font-size: 13.5px; font-weight: 500; text-align: left; transition: background-color .14s, color .14s; }
 .stg-l1-item:hover:not(.is-active) { background: var(--side-hover, var(--surface-2)); color: var(--side-text, var(--text)); }
 .stg-l1-item.is-active { background: var(--side-active-bg, var(--surface-2)); color: var(--side-text, var(--text)); font-weight: 600; }
 .stg-l1-item.is-active::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--accent); }
@@ -1350,31 +1372,7 @@ html[data-mode="dark"] .sh-cover-foot .sh-title { text-shadow: 0 1px 3px color-m
 .stg-body .stg-local-rows { margin-top: 0; }
 .stg-body .ext-dandan { padding-top: 0; border-top: 0; }
 
-/* 窄窗浮层搜索（一级栏收成图标栏时） */
-.stg-search-veil { position: fixed; inset: 0; z-index: 70; }
-.stg-search-pop { position: absolute; left: calc(var(--sidebar-w) + 10px); top: calc(var(--tb-h) + 46px); width: min(340px, calc(100vw - var(--sidebar-w) - 30px)); max-height: 70vh; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-2); }
-.stg-search-pop-input { width: 100%; }
-.stg-search-pop-results { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; max-height: 46vh; }
-.stg-search-pop .stg-result { color: var(--text-2); }
-.stg-search-pop .stg-result:hover { background: var(--surface-2); }
-.stg-search-pop .stg-result-l1, .stg-search-pop .stg-result-sep { color: var(--text-3); }
-.stg-search-pop .stg-result-l2 { color: var(--text); }
-.stg-search-pop .stg-search-empty { color: var(--text-3); }
-
-/* 窄窗（< 1100px）：一级栏收成约 60px 图标栏（悬停 title 显示名称），搜索收成放大镜按钮 */
-@media (max-width: 1100px) {
-  .stg-shell { grid-template-columns: 60px 176px minmax(0, 1fr); }
-  .stg-l1 { padding: 12px 8px 18px; }
-  .stg-l1-top { justify-content: center; padding: 0 0 10px; }
-  .stg-search { display: none; }
-  .stg-search-btn { display: flex; }
-  .stg-l1-nav { align-items: center; }
-  .stg-l1-item { width: 42px; height: 42px; padding: 0; justify-content: center; border-radius: 11px; }
-  .stg-l1-label { display: none; }
-  .stg-search-results { display: none !important; }
-  .stg-inner { padding: 22px 22px 96px; }
-  .stg-l2-item { font-size: 12.5px; }
-}
+/* 窄窗（< 1100px）特例与放大镜浮层搜索已按 2026-12-22 第二轮反馈取消：宽窄一致，一级栏 60/208 靠悬停展开 */
 @media (prefers-reduced-motion: reduce) {
-  .stg-l1, .stg-l1-item, .stg-l2-item { transition: none; }
+  #sidebar, .stg-l1, .stg-l1-item, .stg-l2-item { transition: none; }
 }
