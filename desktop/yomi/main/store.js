@@ -37,6 +37,8 @@ const DEFAULTS = {
   libraryPaths: { anime: [], manga: [], novel: [] },
   localFiles: { anime: [], manga: [], novel: [] }, // 拖拽导入的单个文件（原地引用，不复制）
   updates: { auto: true, intervalMin: 30, notify: true }, // 追更检查：后台定时 + Windows 通知
+  // 离线下载（第九轮）：dir 为空用默认 userData/downloads；自定义时存实际目录（所选目录下 Omnibus-Downloads）
+  downloads: { dir: '', concurrency: 2, notify: false },
   // 书架：每板块独立的筛选 / 排序 / 显示 / 分组设置 + 手动分类定义
   shelf: {
     categories: { anime: [], manga: [], novel: [] }, // [{ id, name, hidden }]

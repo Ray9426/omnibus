@@ -10,11 +10,31 @@ import { detailView } from './views/detail.js'
 import { settingsView, resolveSettingsRoute, rememberSettingsNav, resetSettingsRail } from './views/settings.js'
 import { watchView, disposeWatch } from './views/watch.js'
 import { readView, disposeRead } from './views/read.js'
+import { downloadsView } from './views/downloads.js'
 import { beginAutoLoadRender, checkAutoLoadAfterRender } from './autoload.js'
 
 const VIEWS = { home: homeView, discover: discoverView, search: searchView }
 const DS = window.deepsync
 const WIN = !!(DS && DS.platform === 'win32')
+let dlActiveCount = 0
+let dlBadgeTimer = 0
+
+function paintDlBadge() {
+  const b = document.querySelector('.side-downloads .side-badge')
+  if (!b) return
+  b.textContent = dlActiveCount > 99 ? '99+' : String(dlActiveCount)
+  b.hidden = !dlActiveCount
+}
+function refreshDlBadge() {
+  clearTimeout(dlBadgeTimer)
+  dlBadgeTimer = setTimeout(async () => {
+    try {
+      const l = await api('dl:list')
+      dlActiveCount = Math.max(0, Number(l && l.activeCount) || 0)
+      paintDlBadge()
+    } catch { /* 忽略 */ }
+  }, 80)
+}
 
 // 侧栏：品牌 → 当前板块的页面 → 设置；板块切换方块固定在窗口右下角。
 // 侧栏默认是 64px 简化图标栏（所有页面一致），右键单击展开成完整 232px，鼠标移出立即收回；键盘 Tab 聚焦也会展开。
@@ -38,14 +58,19 @@ function buildSidebar() {
 
   const settingsLink = h('a', { class: 'side-item side-settings', 'data-page': 'settings', href: '#/settings' },
     icon('settings', 18), h('span', { class: 'side-item-label' }, '设置'))
+  const downloadsLink = h('a', { class: 'side-item side-downloads', 'data-page': 'downloads', href: '#/downloads', title: '下载' },
+    icon('download', 18), h('span', { class: 'side-item-label' }, '下载'),
+    h('span', { class: 'side-badge', 'data-role': 'dl-badge', hidden: true }, '0'))
 
-  // 「导航」小标题已按 2026-12-22 反馈删除（两态都不再显示）
+  // 「导航」小标题已按 2026-12-22 反馈删除（两态都不再显示）；「下载」固定在侧栏底部、设置上方
   mount(side,
     brand,
     h('nav', { class: 'side-nav', 'aria-label': '板块页面' }, navItems),
     h('div', { class: 'side-spacer' }),
     h('div', { class: 'side-sep' }),
+    downloadsLink,
     settingsLink)
+  paintDlBadge()
   if (!sideWired) {
     sideWired = true
     wireRailExpand(side)
@@ -275,8 +300,10 @@ function markActive(route) {
   const fab = document.querySelector('.sec-fab')
   if (fab) fab.dataset.section = section
   document.querySelectorAll('.side-nav .side-item').forEach((a) => {
-    a.classList.toggle('is-active', route.name !== 'settings' && a.dataset.page === route.name)
+    a.classList.toggle('is-active', !['settings', 'downloads'].includes(route.name) && a.dataset.page === route.name)
   })
+  const dl = document.querySelector('.side-downloads')
+  if (dl) dl.classList.toggle('is-active', route.name === 'downloads')
   const st = document.querySelector('.side-settings')
   if (st) st.classList.toggle('is-active', route.name === 'settings')
 }
@@ -322,7 +349,7 @@ function render() {
   }
   markActive(route)
   const routeKey = ['work', 'watch', 'read'].includes(route.name)
-    ? `${route.name}:${route.section}:${route.provider}:${route.id}`
+    ? `${route.name}:${route.section}:${route.provider}:${route.id}:${route.ep != null ? route.ep : ''}`
     : route.name === 'settings' && route.settings
       ? `settings:${route.settings.l1}`
       : `${route.name}:${route.section || ''}`
@@ -334,13 +361,15 @@ function render() {
   }
   const view = route.name === 'settings'
     ? settingsView(route)
-    : route.name === 'work'
-      ? detailView(route)
-      : route.name === 'watch'
-        ? watchView(route)
-        : route.name === 'read'
-          ? readView(route)
-          : (VIEWS[route.name] || homeView)(route.section || S.section)
+    : route.name === 'downloads'
+      ? downloadsView(route)
+      : route.name === 'work'
+        ? detailView(route)
+        : route.name === 'watch'
+          ? watchView(route)
+          : route.name === 'read'
+            ? readView(route)
+            : (VIEWS[route.name] || homeView)(route.section || S.section)
   const host = document.getElementById('view')
   const main = document.getElementById('main')
   // 同一页面内的重绘（改设置、改进度、详情加载完成等）保留滚动位置；换页面 / 换作品才回到顶部
@@ -371,6 +400,7 @@ async function boot() {
 
   // 本地库、书架（含本地导入 / 离线下载）、追踪状态：取不到也照常进入界面（各页面按空数据渲染）
   await Promise.allSettled([loadShelf(), loadTrackers()])
+  refreshDlBadge()
 
   buildSidebar()
   window.addEventListener('hashchange', render)
@@ -399,12 +429,23 @@ async function boot() {
     }).catch(() => {})
   })
   if (DS.onDownload) DS.onDownload((ev) => {
-    if (ev && ev.type === 'progress' && ev.state === 'done') {
+    const type = ev && ev.type
+    // 先广播给当前页（下载管理页 / 下载弹窗 / 播放阅读页状态徽标），再统一处理角标和库同步
+    window.dispatchEvent(new CustomEvent('om:dl', { detail: ev }))
+    refreshDlBadge()
+    if (type === 'batch-done') {
+      if (ev.failed) toast(`离线下载结束：${ev.done} 项完成，${ev.failed} 项失败`)
+      else toast(`离线下载完成：${ev.done} 项，可到「下载」页离线观看`)
+    }
+    if (type === 'cleared') {
+      toast('已清空全部离线下载')
+    }
+    const needShelf = (type === 'progress' && (ev.state === 'done' || ev.state === 'removed')) || type === 'removed' || type === 'cleared' || type === 'batch-done'
+    if (needShelf) {
       loadShelf().then(() => {
         if (S.route && S.route.name === 'home') render()
       }).catch(() => {})
     }
-    window.dispatchEvent(new CustomEvent('om:dl', { detail: ev }))
   })
   if (DS.onUpdates) DS.onUpdates(() => {
     loadShelf().then(() => { if (S.route && S.route.name === 'home') render() }).catch(() => {})

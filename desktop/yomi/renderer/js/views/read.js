@@ -5,11 +5,12 @@ import { icon } from '../icons.js'
 import { D, loadShelf, friendlyError } from '../data.js'
 import { C, modeLabel } from '../catalog.js'
 import {
-  resolveSource, ensureLibraryItem, chapterLabel, installedSources, pinSource, linkKeyOf, srcTypeOf, LS, runtimeLabel,
+  resolveSource, ensureLibraryItem, chapterLabel, installedSources, pinSource, linkKeyOf, srcTypeOf, LS, runtimeLabel, mediaOfDetail,
 } from '../sources.js'
+import { openDownloadDialog, offlineHref } from '../download-dialog.js'
 
 const READ = new Map()
-const routeKeyOf = (r) => `${r.section}|${r.provider}|${r.id}`
+const routeKeyOf = (r) => `${r.section}|${r.provider}|${r.id}|${r.ep != null ? r.ep : ''}`
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 
 const NOVEL_THEMES = {
@@ -78,7 +79,7 @@ function build(st) {
   st.btnPrevCh = h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'prev-chapter', onclick: () => stepChapter(st, -1) }, '上一' + (st.isNovel ? '章' : '话'))
   st.btnNextCh = h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'next-chapter', onclick: () => stepChapter(st, 1) }, '下一' + (st.isNovel ? '章' : '话'))
   st.btnSrc = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'switch-source', onclick: () => openSrcModal(st) }, icon('refresh', 15), h('span', null, '换源'))
-  st.btnDl = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'download', title: st.isNovel ? '缓存本章到离线库' : '缓存本话到离线库', onclick: () => downloadCurrent(st) }, icon('download', 15), h('span', null, st.isNovel ? '缓存本章' : '缓存本话'))
+  st.btnDl = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'download', title: '打开下载弹窗（选集 / 批量）', onclick: () => downloadCurrent(st) }, icon('download', 15), h('span', null, '下载'))
   st.topActions.append(st.btnToc, st.btnPrevCh, st.btnNextCh)
   if (st.btnDl) st.topActions.append(st.btnDl)
   if (st.btnSrc) st.topActions.append(st.btnSrc)
@@ -172,6 +173,7 @@ async function startRead(st, force = false) {
     st.elTitle.textContent = d.title || '未命名'
     st.item = await ensureLibraryItem(d)
     if (!st.item) throw new Error('无法建立本地库记录')
+    if (st.route.provider !== 'local' && st.route.provider !== 'offline') refreshDlWork(st)
     if (st.route.provider === 'local' || st.route.provider === 'offline') {
       const local = st.route.provider === 'local'
       const res = { sourceId: st.route.provider, sourceName: local ? '本地文件' : '离线缓存', sourceLang: '', detail: d, matched: st.route.provider }
@@ -210,7 +212,16 @@ function applyResolved(st, res, { initial = false } = {}) {
   const resume = st.item.resume || null
   let ch = 0
   let start = {}
-  if (initial && resume && resume.ch != null && resume.ch >= 0 && resume.ch < st.chapters.length) {
+  const routeCh = st.route.ep != null ? Number(st.route.ep) : NaN
+  let routePos = -1
+  if (Number.isFinite(routeCh)) {
+    if (st.route.provider === 'offline') {
+      routePos = st.chapters.findIndex((c) => Number(c && (c.sourceIndex != null ? c.sourceIndex : c.index)) === routeCh)
+    } else if (routeCh >= 0 && routeCh < st.chapters.length) routePos = routeCh
+  }
+  if (initial && routePos >= 0) {
+    ch = routePos
+  } else if (initial && resume && resume.ch != null && resume.ch >= 0 && resume.ch < st.chapters.length) {
     ch = resume.ch
     if (st.isNovel) start = { pct: Number(resume.pct) || 0, fromResume: true }
     else start = { page: Number(resume.page) || 0, fromResume: true }
@@ -241,6 +252,22 @@ function tocEntries(st) {
   return { idxs: Array.from({ length: to - from }, (_, k) => from + k), note: `共 ${all.length} 章，只显示当前章附近；输入关键词可跳到任意章节` }
 }
 
+function dlInfoOf(st, idx) {
+  const list = (st.dlWork && st.dlWork.chapters) || []
+  return list.find((c) => Number(c.index) === Number(idx)) || null
+}
+async function refreshDlWork(st) {
+  if (!st.item || !st.item.key) return
+  try {
+    const w = await api('dl:workGet', { workKey: st.item.key })
+    if (st.destroyed) return
+    const prevKey = JSON.stringify(st.dlWork ? st.dlWork.chapters : null)
+    st.dlWork = w
+    const nextKey = JSON.stringify(w ? w.chapters : null)
+    if (prevKey !== nextKey && st.chapters && st.chapters.length) renderToc(st)
+  } catch { /* 忽略 */ }
+}
+
 function renderToc(st) {
   if (!st.chapters) return
   const { idxs, note } = tocEntries(st)
@@ -250,11 +277,18 @@ function renderToc(st) {
   st.tocList.replaceChildren()
   if (note) st.tocList.append(h('div', { class: 'rd-toc-note' }, note))
   if (!idxs.length) st.tocList.append(h('div', { class: 'rd-toc-note' }, '没有匹配的章节'))
+  const online = st.route.provider !== 'local' && st.route.provider !== 'offline'
   for (const i of idxs) {
+    const dl = dlInfoOf(st, i)
+    const done = !!(dl && dl.state === 'done')
     const b = h('button', {
-      class: 'rd-toc-item' + (i === st.currentCh ? ' is-active' : ''), type: 'button', 'data-ch': String(i), title: chapterLabel(st.chapters[i]),
-      onclick: () => { openChapter(st, i, { fromUser: true }); if (!st.isNovel && st.tocOpen) toggleToc(st) },
-    }, h('span', { class: 'rd-toc-no' }, String(i + 1)), h('span', { class: 'rd-toc-name' }, chapterLabel(st.chapters[i])))
+      class: 'rd-toc-item' + (i === st.currentCh ? ' is-active' : '') + (done ? ' is-downloaded' : ''), type: 'button', 'data-ch': String(i), title: chapterLabel(st.chapters[i]),
+      onclick: () => {
+        if (done && online && st.dlWork && st.dlWork.id) { go(offlineHref(st.route.section, st.dlWork.id, i)); return }
+        openChapter(st, i, { fromUser: true }); if (!st.isNovel && st.tocOpen) toggleToc(st)
+      },
+    }, h('span', { class: 'rd-toc-no' }, String(i + 1)), h('span', { class: 'rd-toc-name' }, chapterLabel(st.chapters[i])),
+    done ? h('span', { class: 'rd-toc-dl', 'data-role': 'chapter-downloaded', title: '已下载，点击离线阅读' }, '已下载') : null)
     st.tocList.append(b)
   }
   const curEl = st.tocList.querySelector('.rd-toc-item.is-active')
@@ -694,31 +728,17 @@ function resetDlForChapter(st) {
   st.dlState = ''
   setDlButton(st, 'idle')
 }
-async function downloadCurrent(st) {
-  if (st.localish || !st.item || st.currentCh < 0) return
+function downloadCurrent(st) {
+  if (st.localish || !st.item || st.currentCh < 0 || !st.chapters || !st.chapters.length) return
   const idx = st.currentCh
-  const c = st.chapters[idx]
-  if (!c) return
-  if (st.dlId && st.dlIndex === idx && st.dlState === 'done') { toast(st.isNovel ? '这一章已经缓存好了，可在「设置 → 本地管理」离线阅读' : '这一话已经缓存好了，可在「设置 → 本地管理」离线阅读'); return }
-  try {
-    const w = await api('dl:start', {
-      mode: st.route.section, workKey: st.item.key, title: st.detail.title || st.item.title,
-      cover: st.item.cover || st.detail.cover || '',
-      sourceId: st.resolved.sourceId, sourceName: st.resolved.sourceName,
-      chapters: [{ index: idx, name: chapterLabel(c), chapter: c }],
-    })
-    if (!w) return
-    const ch = (w.chapters || []).find((x) => x.index === idx)
-    st.dlId = w.id
-    st.dlIndex = idx
-    st.dlState = ch ? ch.state : 'pending'
-    if (st.dlState === 'done') { setDlButton(st, 'done'); toast(st.isNovel ? '这一章已经缓存好了，可在「设置 → 本地管理」离线阅读' : '这一话已经缓存好了，可在「设置 → 本地管理」离线阅读'); return }
-    setDlButton(st, 'busy', Math.round(((ch && ch.progress) || 0) * 100))
-    bindDlEvents(st)
-    toast(st.isNovel ? '已开始缓存本章到离线库' : '已开始缓存本话到离线库')
-  } catch (e) {
-    toast(`缓存失败：${friendlyError(e)}`)
-  }
+  openDownloadDialog({
+    mode: st.route.section, workKey: st.item.key,
+    title: st.detail.title || st.item.title, cover: st.item.cover || st.detail.cover || '',
+    sourceId: st.resolved.sourceId, sourceName: st.resolved.sourceName, sourceMediaId: st.resolved.mediaId || '',
+    chapters: st.chapters, prefillIndices: [idx], currentIndex: idx,
+    media: mediaOfDetail(st.detail || { title: st.detail.title || st.item.title, id: st.route.id, provider: st.route.provider }),
+    progress: Number(st.item.progress) || 0,
+  })
 }
 function bindDlEvents(st) {
   if (st.onDl) window.removeEventListener('om:dl', st.onDl)
@@ -787,6 +807,12 @@ export function readView(route) {
     st.isNovel = route.section === 'novel'
     READ.set(key, st)
     build(st)
+    st.onDlWork = (e) => {
+      const ev = e.detail || {}
+      if (ev.type === 'progress' && ev.state === 'downloading') return
+      refreshDlWork(st)
+    }
+    window.addEventListener('om:dl', st.onDlWork)
     startRead(st)
   }
   return st.root
@@ -797,6 +823,7 @@ export function disposeRead() {
     st.destroyed = true
     window.removeEventListener('keydown', st.onKey)
     window.removeEventListener('om:dl', st.onDl)
+    if (st.onDlWork) window.removeEventListener('om:dl', st.onDlWork)
     try { saveResume(st, true) } catch { /* 忽略 */ }
   }
   READ.clear()

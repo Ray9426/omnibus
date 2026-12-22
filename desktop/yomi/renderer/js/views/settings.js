@@ -41,7 +41,7 @@ export const SETTINGS_NAV = [
   ] },
   { id: 'local', label: '本地管理', icon: 'local', subs: [
     { id: 'folders', label: '本地文件夹', sub: '管理动画 / 漫画 / 轻小说的文件夹与单个文件，可重新扫描并查看上次扫描结果。' },
-    { id: 'downloads', label: '离线下载', sub: '查看已缓存的离线内容与占用空间，可离线观看 / 阅读、删除、打开下载目录或清空全部下载。' },
+    { id: 'downloads', label: '离线下载', sub: '下载管理页入口与占用空间；设置同时下载数、下载目录（迁移旧缓存）以及下载完成时的 Windows 系统通知。' },
   ] },
   { id: 'updates', label: '更新', icon: 'refresh', subs: [
     { id: 'check', label: '后台检查更新', sub: '定时检查在追作品有没有新集 / 新话，也可以手动立即检查一次。' },
@@ -147,7 +147,8 @@ function hookLocalEvents() {
   window.addEventListener('om:dl', (ev) => {
     const e = ev.detail || {}
     if (!lg.loaded) return
-    if (e.type === 'progress' && e.state === 'done') loadStorage({ quiet: true })
+    const type = e.type
+    if ((type === 'progress' && (e.state === 'done' || e.state === 'removed')) || type === 'removed' || type === 'cleared' || type === 'moved') loadStorage({ quiet: true })
   })
   window.addEventListener('om:local', () => {
     if (!lg.scanLoaded) return
@@ -709,31 +710,26 @@ function localFoldersPage() {
   ]
 }
 
-function downloadCard(w) {
-  const section = w.mode
-  const unit = section === 'anime' ? '集' : section === 'manga' ? '话' : '章'
-  const route = `#/${section}/${section === 'anime' ? 'watch' : 'read'}/offline/${encodeURIComponent(w.id)}`
-  const chapters = Array.isArray(w.chapters) ? w.chapters : []
-  const doneCurrent = chapters.filter((c) => c.state === 'done')
-  const active = chapters.find((c) => c.state === 'downloading' || c.state === 'pending')
-  const err = chapters.find((c) => c.state === 'error')
-  const pct = w.total ? Math.round((w.done / w.total) * 100) : 0
-  return h('article', { class: 'card lc-card lc-dl-card', 'data-dl-id': w.id },
-    h('div', { class: 'lc-cover is-dl', 'aria-hidden': 'true' }, icon(section === 'anime' ? 'anime' : section === 'manga' ? 'manga' : 'novel', 26)),
-    h('div', { class: 'lc-info' },
-      h('div', { class: 'lc-title-line' },
-        h('div', { class: 'lc-title', title: w.title }, w.title),
-        h('span', { class: 'tk-badge' }, TYPE_LABEL[section] || section),
-        h('span', { class: 'tk-badge is-on' }, w.done >= w.total ? '已缓存' : w.active ? '下载中' : '部分缓存')),
-      h('div', { class: 'lc-sub' }, `${w.sourceName ? `${w.sourceName} · ` : ''}已缓存 ${w.done} / ${w.total} ${unit} · ${fmtBytes(w.size)}`),
-      h('div', { class: 'lc-prog' },
-        h('div', { class: 'tr-bar' }, h('div', { class: 'tr-bar-fill', style: { width: `${pct}%` } })),
-        h('span', { class: 'lc-prog-txt' }, active ? (active.state === 'downloading' ? `正在下载第 ${active.index + 1} 项 ${Math.round((active.progress || 0) * 100)}%` : `排队中（${w.done}/${w.total}）`) : err ? `失败：${err.error || '未知错误'}` : `${pct}%`)),
-      h('div', { class: 'lc-files' }, ...doneCurrent.slice(0, 4).map((c) => h('span', { class: 'lc-file', title: c.name }, c.name)), doneCurrent.length > 4 ? h('span', { class: 'lc-file is-more' }, `+${doneCurrent.length - 4}`) : null),
-      h('div', { class: 'lc-actions' },
-        w.done > 0 ? h('a', { class: 'btn btn-accent btn-sm', href: route, 'data-act': 'open-offline' }, icon(section === 'anime' ? 'play' : 'list', 15), h('span', null, section === 'anime' ? '离线观看' : '离线阅读')) : null,
-        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'dl-remove', onclick: () => removeDownload(w.id, w.title) }, icon('trash', 14), h('span', null, '删除')))),
-    )
+async function changeDownloadDir() {
+  if (lg.busy) return
+  try {
+    const p = await api('dialog:folder')
+    if (!p) return
+    lg.busy = 'dl-dir'
+    toast('正在暂停活动任务并迁移下载目录…')
+    requestRender()
+    const dl = await api('dl:changeDir', { baseDir: p })
+    lg.dl = dl
+    lg.dlError = ''
+    S.settings = await api('settings:get')
+    await loadShelf().catch(() => {})
+    toast(`下载目录已切换并迁移：${dl.root}`)
+  } catch (e) {
+    toast(`切换目录失败（已回滚原目录与任务）：${friendlyError(e)}`)
+  } finally {
+    lg.busy = ''
+    requestRender()
+  }
 }
 
 function localDownloadsPage() {
@@ -741,27 +737,56 @@ function localDownloadsPage() {
   if (lg.loading && !lg.loaded) {
     return [h('div', { class: 'card set-card lc-dl-panel' }, h('div', { class: 'lc-loading' }, '正在读取离线下载…'))]
   }
-  const dl = lg.dl || { works: [], usageBytes: 0 }
-  const works = Array.isArray(dl.works) ? dl.works.slice() : []
-  return [h('div', { class: 'card set-card lc-dl-panel' },
-    h('div', { class: 'set-row' },
-      h('div', null,
-        h('div', { class: 'set-label' }, '离线下载'),
-        h('div', { class: 'set-hint', 'data-role': 'dl-summary' }, lg.dlError && !lg.dl
-          ? `读取离线下载失败：${lg.dlError}`
-          : `已缓存 ${works.length} 部 · ${fmtBytes(dl.usageBytes)}。在播放 / 阅读页右上角点「下载本集 / 缓存本话 / 缓存本章」，缓存完成后在下方离线观看或阅读，断网也能用。`)),
-      h('div', { class: 'ext-inline-fields' },
-        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'open-downloads', onclick: () => api('app:openDownloads').catch(() => {}) }, '打开下载目录'),
-        works.length ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'clear-downloads', onclick: clearDl }, '清空全部下载') : null)),
-    works.length
-      ? h('div', { class: 'lc-dl-list' }, ...works.map((w) => downloadCard(w)))
-      : (lg.dlError && !lg.dl
-        ? h('div', { class: 'lc-dl-empty' }, icon('info', 22), h('div', null,
-          h('div', { class: 'lc-dl-empty-title' }, '读取失败'),
-          h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'retry-dl', onclick: () => { lg.loaded = false; loadStorage() } }, '重试')))
-        : h('div', { class: 'lc-dl-empty' }, icon('download', 22), h('div', null,
-          h('div', { class: 'lc-dl-empty-title' }, '还没有离线下载'),
-          h('div', { class: 'lc-sub' }, '在播放页点右上角「下载本集」，或在阅读页点右上角「缓存本话 / 缓存本章」，缓存完成后会出现在这里，断网也能观看或阅读。')))))]
+  const dl = lg.dl || { works: [], usageBytes: 0, root: '' }
+  const works = Array.isArray(dl.works) ? dl.works : []
+  const active = works.reduce((n, w) => n + (w.active || 0), 0)
+  const paused = works.reduce((n, w) => n + (w.paused || 0), 0)
+  const errors = works.reduce((n, w) => n + (w.error || 0), 0)
+  const st = S.settings || {}
+  const cfg = { concurrency: 2, notify: false, ...(st.downloads || {}) }
+  const dirText = dl.root || cfg.dir || '默认（应用数据目录下的 downloads）'
+  const conc = Math.max(1, Math.min(4, Number(cfg.concurrency) || 2))
+  const segPair = (on, onPick) => h('div', { class: 'seg', role: 'group' },
+    h('button', { class: 'seg-btn' + (on ? ' is-active' : ''), type: 'button', 'data-dl-notify': 'on', onclick: () => onPick(true) }, '开'),
+    h('button', { class: 'seg-btn' + (!on ? ' is-active' : ''), type: 'button', 'data-dl-notify': 'off', onclick: () => onPick(false) }, '关'))
+  return [
+    h('div', { class: 'card set-card lc-dl-panel' },
+      h('div', { class: 'set-row' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '下载管理页'),
+          h('div', { class: 'set-hint', 'data-role': 'dl-summary' }, lg.dlError && !lg.dl
+            ? `读取离线下载失败：${lg.dlError}`
+            : `已下载 ${works.length} 部 · ${fmtBytes(dl.usageBytes)}${active || paused || errors ? ` · 进行中 ${active} · 暂停 ${paused} · 失败 ${errors}` : ''}。`)),
+        h('div', { class: 'ext-inline-fields' },
+          h('a', { class: 'btn btn-accent btn-sm', href: '#/downloads', 'data-act': 'go-downloads' }, icon('download', 14), h('span', null, '打开下载管理页')),
+          h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'open-downloads', onclick: () => api('app:openDownloads').catch(() => {}) }, icon('folder', 14), h('span', null, '打开下载目录')))),
+      h('div', { class: 'set-hint' }, '在作品详情页操作区、播放 / 阅读页右上角、库卡片右键 / 长按菜单里点「下载」都会弹出统一下载弹窗；下载管理页集中查看队列、暂停继续、删除与离线入口。')),
+    h('div', { class: 'card set-card lc-dl-settings' },
+      h('div', { class: 'set-row' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '同时下载数'),
+          h('div', { class: 'set-hint' }, '全局下载队列同时运行的任务数，默认 2，可选 1–4；不限制单任务速度。')),
+        h('div', { class: 'seg', role: 'group', 'data-role': 'dl-concurrency' },
+          ...[1, 2, 3, 4].map((n) => h('button', {
+            class: 'seg-btn' + (conc === n ? ' is-active' : ''), type: 'button', 'data-concurrency': String(n),
+            disabled: lg.busy === 'dl-dir',
+            onclick: () => { if (conc !== n) save({ downloads: { concurrency: n } }).then(() => toast(`同时下载数已设为 ${n}`)).catch(() => {}) },
+          }, String(n))))),
+      h('div', { class: 'set-row' },
+        h('div', { class: 'set-dir-info' },
+          h('div', { class: 'set-label' }, '下载目录'),
+          h('div', { class: 'set-hint', 'data-role': 'dl-dir-path', title: dirText }, `当前：${dirText}`),
+          h('div', { class: 'set-hint' }, '更改时会先暂停活动任务，再迁移旧缓存到所选目录下的「Omnibus-Downloads」文件夹；迁移失败会回滚原目录并恢复任务。')),
+        h('div', { class: 'ext-inline-fields' },
+          h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'change-dl-dir', disabled: lg.busy === 'dl-dir', onclick: changeDownloadDir },
+            icon('folder', 14), h('span', null, lg.busy === 'dl-dir' ? '正在迁移…' : '更改目录…')))),
+      h('div', { class: 'set-row' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '下载完成系统通知'),
+          h('div', { class: 'set-hint' }, '整批下载完成时弹 Windows 系统通知（默认关；应用内 Toast 始终提示，点击通知打开下载管理页）。')),
+        segPair(cfg.notify === true, (on) => save({ downloads: { notify: on } }).then(() => toast(on ? '已开启下载完成系统通知' : '已关闭下载完成系统通知')).catch(() => {})))),
+    h('div', { class: 'set-hint', style: { marginTop: '4px' } }, '旧版离线缓存和索引会在首次启动新版本时自动按新结构兼容读取；按作品开启「自动下载新集」后，发现新集 / 新话 / 新章会并入后台更新检查并自动入队，只下载开启之后出现的新内容。'),
+  ]
 }
 
 function updatesPages() {

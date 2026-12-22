@@ -75,6 +75,7 @@ export function sectionOf(mode) {
 // '#/anime/home' / '#/settings' / '#/settings/trackers/bangumi' / '#/anime/work/bangumi/400602' → { name, section, provider?, id?, settings? }
 export function parseHash() {
   const parts = (location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean)
+  if (parts[0] === 'downloads') return { name: 'downloads', section: null }
   if (parts[0] === 'settings') {
     // 设置页扁平化：settings = { l1, l2? }；l2 仅作旧深链 / 搜索命中的定位提示，缺省或非法由 settings.js 归一后再 replace 成规范地址
     if (!parts[1]) return { name: 'settings', section: null, settings: null }
@@ -88,7 +89,8 @@ export function parseHash() {
       return { name: 'work', section: parts[0], provider: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) }
     }
     if ((parts[1] === 'watch' || parts[1] === 'read') && parts[2] && parts[3] != null) {
-      return { name: parts[1], section: parts[0], provider: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) }
+      const ep = parts[4] != null && /^\d+$/.test(parts[4]) ? Number(parts[4]) : null
+      return { name: parts[1], section: parts[0], provider: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]), ep }
     }
     // 旧追踪页地址统一落回书架
     if (parts[1] === 'track') return { name: 'home', section: parts[0] }

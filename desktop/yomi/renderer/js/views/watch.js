@@ -6,15 +6,16 @@ import { D, loadShelf, friendlyError } from '../data.js'
 import { C, modeLabel } from '../catalog.js'
 import {
   resolveSource, ensureLibraryItem, chapterLabel, installedSources, pinSource, linkKeyOf,
-  preferredOf, srcTypeOf, danmakuSettings, LS, runtimeLabel,
+  preferredOf, srcTypeOf, danmakuSettings, LS, runtimeLabel, mediaOfDetail,
 } from '../sources.js'
 import { DanmakuLayer } from '../danmaku.js'
 import { attachStream, fmtTime, parseSubtitle, activeCue } from '../player.js'
+import { openDownloadDialog, offlineHref, videoLabelOf } from '../download-dialog.js'
 
 const WATCH = new Map()
 const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
 
-const routeKeyOf = (r) => `${r.section}|${r.provider}|${r.id}`
+const routeKeyOf = (r) => `${r.section}|${r.provider}|${r.id}|${r.ep != null ? r.ep : ''}`
 const epUnit = (section) => (section === 'anime' ? '集' : '话')
 
 async function loadWorkDetail(route) {
@@ -45,7 +46,7 @@ function build(st) {
   st.elProgressBadge = h('span', { class: 'tk-badge' }, '')
   const backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => returnToRoute(detailHref) }, h('span', null, localish ? '← 返回库' : '← 返回详情'))
   const srcBtn = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'switch-source', onclick: () => openSrcPanel(st) }, icon('refresh', 15), h('span', null, '换源'))
-  st.btnDl = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'download', title: '下载本集到离线库', onclick: () => downloadCurrent(st) }, icon('download', 15), h('span', null, '下载本集'))
+  st.btnDl = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'download', title: '打开下载弹窗（选集 / 清晰度）', onclick: () => downloadCurrent(st) }, icon('download', 15), h('span', null, '下载'))
   st.elTopSource = h('span', { class: 'pl-top-src', 'data-role': 'source-name' }, '')
   const top = h('div', { class: 'pl-top' },
     backBtn,
@@ -483,6 +484,7 @@ async function startWatch(st, force = false) {
     st.item = await ensureLibraryItem(d)
     if (!st.item) throw new Error('无法建立本地库记录')
     updateLibraryBadges(st)
+    if (st.route.provider !== 'local' && st.route.provider !== 'offline') refreshDlWork(st)
     st.resolveText = ''
     if (st.route.provider === 'local' || st.route.provider === 'offline') {
       const local = st.route.provider === 'local'
@@ -526,7 +528,13 @@ function applyResolved(st, res, { initial = false } = {}) {
   let ep = 0
   let pos = 0
   if (initial) {
-    if (resume && resume.ep != null && resume.ep >= 0 && resume.ep < st.chapters.length) {
+    const routeEp = st.route.ep != null ? Number(st.route.ep) : NaN
+    const epPos = Number.isFinite(routeEp)
+      ? st.chapters.findIndex((c) => Number(c && (c.sourceIndex != null ? c.sourceIndex : c.index)) === routeEp)
+      : -1
+    if (epPos >= 0) {
+      ep = epPos
+    } else if (resume && resume.ep != null && resume.ep >= 0 && resume.ep < st.chapters.length) {
       ep = resume.ep
       pos = Number(resume.pos) || 0
     } else if (curProgress > 0 && curProgress < st.chapters.length) {
@@ -540,6 +548,25 @@ function applyResolved(st, res, { initial = false } = {}) {
   playEpisode(st, ep, { startPos: pos })
 }
 
+function dlInfoOf(st, idx) {
+  const list = (st.dlWork && st.dlWork.chapters) || []
+  return list.find((c) => Number(c.index) === Number(idx)) || null
+}
+async function refreshDlWork(st) {
+  if (!st.item || !st.item.key) return
+  try {
+    const w = await api('dl:workGet', { workKey: st.item.key })
+    if (st.destroyed) return
+    const prevKey = JSON.stringify(st.dlWork ? st.dlWork.chapters : null)
+    st.dlWork = w
+    const nextKey = JSON.stringify(w ? w.chapters : null)
+    if (prevKey !== nextKey && st.chapters && st.chapters.length) {
+      renderEpList(st)
+      highlightEp(st)
+    }
+  } catch { /* 忽略 */ }
+}
+
 function renderEpList(st) {
   const list = st.epList
   list.replaceChildren()
@@ -547,12 +574,18 @@ function renderEpList(st) {
   st.chapters.forEach((c, i) => {
     const label = chapterLabel(c)
     const isResume = resume && resume.ep === i && resume.pos > 3
+    const dl = dlInfoOf(st, i)
+    const done = !!(dl && dl.state === 'done')
     list.append(h('button', {
-      class: 'pl-ep' + (i === st.currentEp ? ' is-active' : ''), type: 'button', 'data-ep': String(i), title: label,
-      onclick: () => playEpisode(st, i, { startPos: 0 }),
+      class: 'pl-ep' + (i === st.currentEp ? ' is-active' : '') + (done ? ' is-downloaded' : ''), type: 'button', 'data-ep': String(i), title: label,
+      onclick: () => {
+        if (done && st.dlWork && st.dlWork.id) { go(offlineHref('anime', st.dlWork.id, i)); return }
+        playEpisode(st, i, { startPos: 0 })
+      },
     },
     h('span', { class: 'pl-ep-no' }, String(i + 1).padStart(2, '0')),
     h('span', { class: 'pl-ep-name' }, label),
+    done ? h('span', { class: 'pl-ep-dl', 'data-role': 'ep-downloaded', title: '已下载，点击离线播放' }, '已下载') : null,
     isResume ? h('span', { class: 'pl-ep-resume', title: '上次看到这里' }, fmtTime(resume.pos)) : null))
   })
   highlightEp(st)
@@ -619,32 +652,21 @@ async function playEpisode(st, idx, { startPos = 0 } = {}) {
   }
 }
 
-// ---- 离线下载当前集（阶段 5） ---------------------------------------------------------------------------------------------
-async function downloadCurrent(st) {
-  if (!st.item || st.currentEp < 0) return
+// ---- 打开统一下载弹窗（第九轮） -------------------------------------------------------------------------------------------
+function downloadCurrent(st) {
+  if (!st.item || st.currentEp < 0 || !st.chapters || !st.chapters.length) return
+  if (st.route.provider === 'local' || st.route.provider === 'offline') return
   const idx = st.currentEp
-  const c = st.chapters[idx]
-  if (!c) return
-  if (st.dlId && st.dlIndex === idx && st.dlState === 'done') { toast('这一集已经下载好了，可在「设置 → 本地管理」离线观看'); return }
-  try {
-    const w = await api('dl:start', {
-      mode: 'anime', workKey: st.item.key, title: st.detail.title || st.item.title,
-      cover: st.item.cover || st.detail.cover || '',
-      sourceId: st.resolved.sourceId, sourceName: st.resolved.sourceName,
-      chapters: [{ index: idx, name: chapterLabel(c), chapter: c }],
-    })
-    if (!w) return
-    const ch = (w.chapters || []).find((x) => x.index === idx)
-    st.dlId = w.id
-    st.dlIndex = idx
-    st.dlState = ch ? ch.state : 'pending'
-    if (st.dlState === 'done') { setDlButton(st, 'done'); toast('这一集已经下载好了，可在「设置 → 本地管理」离线观看'); return }
-    setDlButton(st, 'busy', Math.round(((ch && ch.progress) || 0) * 100))
-    bindDlEvents(st)
-    toast('已开始下载本集到离线库')
-  } catch (e) {
-    toast(`下载失败：${friendlyError(e)}`)
-  }
+  const curVideo = st.videos[st.videoIdx] || st.videos[0]
+  openDownloadDialog({
+    mode: 'anime', workKey: st.item.key,
+    title: st.detail.title || st.item.title, cover: st.item.cover || st.detail.cover || '',
+    sourceId: st.resolved.sourceId, sourceName: st.resolved.sourceName, sourceMediaId: st.resolved.mediaId || '',
+    chapters: st.chapters, prefillIndices: [idx], currentIndex: idx,
+    currentQuality: curVideo ? videoLabelOf(curVideo) : '',
+    media: mediaOfDetail(st.detail || { title: st.detail.title || st.item.title, id: st.route.id, provider: st.route.provider }),
+    progress: Number(st.item.progress) || 0,
+  })
 }
 function setDlButton(st, mode, pct = 0) {
   const b = st.btnDl
@@ -1076,6 +1098,13 @@ export function watchView(route) {
     }
     WATCH.set(key, st)
     build(st)
+    // 下载状态变化时刷新剧集列表的「已下载」徽标
+    st.onDlWork = (e) => {
+      const ev = e.detail || {}
+      if (ev.type === 'progress' && ev.state === 'downloading') return
+      refreshDlWork(st)
+    }
+    window.addEventListener('om:dl', st.onDlWork)
     // 音量记住上次
     const vol = Number(LS.get('om.player.vol', '1'))
     if (Number.isFinite(vol)) { st.video.volume = Math.max(0, Math.min(1, vol)) }
@@ -1093,6 +1122,7 @@ export function disposeWatch() {
     if (st.nextTimer) clearTimeout(st.nextTimer)
     window.removeEventListener('keydown', st.onKey)
     window.removeEventListener('om:dl', st.onDl)
+    if (st.onDlWork) window.removeEventListener('om:dl', st.onDlWork)
     document.removeEventListener('fullscreenchange', st.onFsChange)
     try { saveResume(st, true) } catch { /* 忽略 */ }
     if (st.hlsObj) { try { st.hlsObj.destroy() } catch { /* 忽略 */ } }

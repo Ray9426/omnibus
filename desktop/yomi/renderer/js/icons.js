@@ -50,6 +50,9 @@ const PATHS = {
   danmaku: '<rect x="3" y="5" width="18" height="13" rx="2.5"/><path d="M7 10h6"/><path d="M7 14h9"/><path d="M17 9.5h1"/><path d="M17 14h1"/>',
   subtitle: '<rect x="3" y="5" width="18" height="13" rx="2.5"/><path d="M7 14h4"/><path d="M13 14h4"/><path d="M7 10.5h3"/>',
   download: '<path d="M12 4v10.5"/><path d="m7.8 10.8 4.2 4.2 4.2-4.2"/><path d="M5 19.5h14"/>',
+  folder: '<path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4.2l2 2.2H19a1.5 1.5 0 0 1 1.5 1.5v9.3A1.5 1.5 0 0 1 19 19.5H5a1.5 1.5 0 0 1-1.5-1.5z"/>',
+  retry: '<path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3L19.5 8.8"/><path d="M19.5 4.6v4.2h-4.2"/><path d="M19.5 12a7.5 7.5 0 0 1-12.8 5.3L4.5 15.2"/><path d="M4.5 19.4v-4.2h4.2"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
   bell: '<path d="M6.2 16.5h11.6l-1.4-2.4V10a4.4 4.4 0 0 0-8.8 0v4.1z"/><path d="M10 19.2a2 2 0 0 0 4 0"/><path d="M12 5.4V4"/>',
 }
 

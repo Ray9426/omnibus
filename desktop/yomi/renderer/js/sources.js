@@ -89,6 +89,12 @@ export function findLibraryItem(d) {
 export async function ensureLibraryItem(d) {
   const found = findLibraryItem(d)
   if (found) return found
+  // 离线播放 / 阅读：若这份下载属于库里已有的在线作品（workKey 对应），直接复用在线条目，
+  // 不再额外创建一张「离线作品」卡片，也避免进度 / 断点被分到两份记录上。
+  if (d.provider === 'offline' && d.workKey) {
+    const owner = (D.items || []).find((i) => i.key === d.workKey)
+    if (owner) return owner
+  }
   const origin = d.provider === 'offline' ? 'offline' : d.provider === 'local' ? 'local' : 'tracker'
   await api('lib:save', {
     mode: d.mode, src: d.provider, mediaId: String(d.id), origin,

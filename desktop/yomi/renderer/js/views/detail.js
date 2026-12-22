@@ -1,10 +1,12 @@
 // 作品详情页：简介 / 评分 / 信息 / 角色 / 制作 / 关联条目 / 章节 / 短评
 // + 书架管理区（状态、进度、评分、书签、分类、连载状态、R18、更新频率、语言、移出书架）。
 // 支持三种来源：目录源（Bangumi / AniList / MAL）、本地导入（provider=local）、离线下载（provider=offline）。
-import { h, api, toast, requestRender, go, backInChain } from '../core.js'
+import { h, S, api, toast, requestRender, go, backInChain } from '../core.js'
 import { icon } from '../icons.js'
 import { D, loadShelf, friendlyError, statusLabel, unitLabel, STATUS_ORDER } from '../data.js'
 import { C, metaName, fmtScore, fmtCount, modeLabel, unitOf, workOf, workCard, workGridNode, shelfEntryFor, addedBadge, bindWorkLongPress } from '../catalog.js'
+import { mediaOfDetail } from '../sources.js'
+import { openDownloadDialog, offlineHref } from '../download-dialog.js'
 import { registerAutoLoad, resetAutoLoadBlock } from '../autoload.js'
 import { toggleAvatarPreview } from '../avatar-preview.js'
 import {
@@ -115,6 +117,55 @@ async function openPlay(d) {
   }
 }
 
+// 详情页入口 → 统一下载弹窗（在线作品；库里没有就先悄悄加入库，和「开始观看」一致）
+async function downloadFromDetail(d) {
+  try {
+    let libItem = libraryMatch(d)
+    if (!libItem) {
+      await api('lib:save', { ...saveFields(d), status: 'current' })
+      await loadShelf()
+      libItem = libraryMatch(d)
+    }
+    if (!libItem) throw new Error('无法建立本地库记录')
+    openDownloadDialog({
+      mode: d.mode, workKey: libItem.key, title: d.title || libItem.title || '未命名', cover: d.cover || libItem.cover || '',
+      media: mediaOfDetail(d), progress: Number(libItem.progress) || 0, prefillIndices: [],
+    })
+  } catch (e) {
+    toast(`打开下载失败：${friendlyError(e)}`)
+  }
+}
+
+let detailDlHooked = false
+let detailDlTimer = 0
+function refreshDetailDl(st, route, force = false) {
+  if (!st || !st.data || route.provider === 'local' || route.provider === 'offline') return
+  const libItem = findLib(route)
+  if (!libItem) { if (st.dlWork) { st.dlWork = null; if (force) requestRender() } return }
+  if (!force && st.dlWorkKey === libItem.key && st.dlWork !== undefined) return
+  st.dlWorkKey = libItem.key
+  api('dl:workGet', { workKey: libItem.key }).then((w) => {
+    const before = JSON.stringify(st.dlWork || null)
+    const after = JSON.stringify(w || null)
+    st.dlWork = w || null
+    if (before !== after && S.route && S.route.name === 'work' && keyOf(S.route) === keyOf(route)) requestRender()
+  }).catch(() => {})
+}
+function hookDetailDl() {
+  if (detailDlHooked || typeof window === 'undefined') return
+  detailDlHooked = true
+  window.addEventListener('om:dl', (e) => {
+    const ev = e.detail || {}
+    if (ev.type === 'progress' && ev.state === 'downloading') return
+    clearTimeout(detailDlTimer)
+    detailDlTimer = setTimeout(() => {
+      if (!S.route || S.route.name !== 'work') return
+      const st = C.detail[keyOf(S.route)]
+      if (st && st.data) refreshDetailDl(st, S.route, true)
+    }, 140)
+  })
+}
+
 function playLabel(d, libItem) {
   const unit = unitLabel(d.mode)
   const resume = libItem && libItem.resume
@@ -205,6 +256,8 @@ function heroBlock(d, route) {
 
   const actions = h('div', { class: 'dt-actions' },
     playBtn,
+    localish ? null : h('button', { class: 'btn btn-soft', type: 'button', 'data-act': 'download', onclick: () => downloadFromDetail(d) },
+      icon('download', 16), h('span', null, '下载')),
     added
       ? [
         h('span', { class: 'dt-added', 'data-added': '1' }, icon('check', 16), h('span', null, `已在库 · ${statusLabel(libItem.status, d.mode)}`)),
@@ -527,13 +580,16 @@ function relationsBlock(d, route) {
     grid)
 }
 
-function episodesBlock(d, ui) {
+function episodesBlock(d, ui, dlWork) {
   const all = d.episodes || []
   if (!all.length) return null
   const limit = 8
   const open = !!ui.eps
   const list = open ? all : all.slice(0, limit)
   const total = d.episodeTotal || all.length
+  const doneMap = new Map()
+  for (const c of (dlWork && dlWork.chapters) || []) if (c.state === 'done') doneMap.set(Number(c.index), c)
+  const onlineDlId = dlWork && dlWork.id
   return h('section', { class: 'dt-sec' },
     h('div', { class: 'dt-h2-row' },
       h('h2', { class: 'dt-h2' }, '章节'),
@@ -541,13 +597,20 @@ function episodesBlock(d, ui) {
     h('div', { class: 'dt-eps' }, ...list.map((e) => {
       const hasDesc = !!e.desc
       const showDesc = hasDesc && ui.openEps.has(e.id)
-      return h('div', { class: 'dt-ep' + (showDesc ? ' is-open' : ''), 'data-ep': String(e.sort) },
+      const dlIdx = Number(e.sort) - 1
+      const dl = doneMap.get(dlIdx)
+      const offline = dl && onlineDlId && Number.isFinite(dlIdx) ? offlineHref(d.mode, onlineDlId, dlIdx) : ''
+      return h('div', { class: 'dt-ep' + (showDesc ? ' is-open' : '') + (dl ? ' is-downloaded' : ''), 'data-ep': String(e.sort), 'data-downloaded': dl ? '1' : '0' },
         h('button', {
-          class: 'dt-ep-row', type: 'button', disabled: !hasDesc,
-          onclick: () => { if (!hasDesc) return; if (showDesc) ui.openEps.delete(e.id); else ui.openEps.add(e.id); requestRender() },
+          class: 'dt-ep-row', type: 'button', disabled: !hasDesc && !offline,
+          onclick: () => {
+            if (hasDesc) { if (showDesc) ui.openEps.delete(e.id); else ui.openEps.add(e.id); requestRender(); return }
+            if (offline) go(offline)
+          },
         },
         h('span', { class: 'dt-ep-no' }, String(e.sort).padStart(2, '0')),
         h('span', { class: 'dt-ep-title' }, e.title, e.titleAlt ? h('span', { class: 'dt-ep-alt' }, `　${e.titleAlt}`) : null),
+        dl ? h('a', { class: 'dt-ep-dl', href: offline, 'data-role': 'episode-downloaded', title: '已下载，点击离线观看', onclick: (ev) => ev.stopPropagation() }, '已下载') : null,
         h('span', { class: 'dt-ep-date' }, e.airDate || ''),
         hasDesc ? h('span', { class: 'dt-ep-caret' }, showDesc ? '▾' : '▸') : null),
         showDesc ? h('div', { class: 'dt-ep-desc' }, e.desc) : null)
@@ -571,11 +634,22 @@ function sourceChaptersBlock(d, route, ui) {
       h('h2', { class: 'dt-h2' }, '章节'),
       h('span', { class: 'dt-h2-note' }, `${modeWord} · 共 ${Number(d.total) || all.length} ${unitLabel(d.mode)}`)),
     all.length
-      ? h('div', { class: 'dt-eps' }, ...list.map((c, i) => h('div', { class: 'dt-ep', 'data-ep': String(i + 1) },
-        h('div', { class: 'dt-ep-row is-static' },
-          h('span', { class: 'dt-ep-no' }, String(c.number ?? i + 1).padStart(2, '0')),
+      ? h('div', { class: 'dt-eps' }, ...list.map((c, i) => {
+        const offIdx = c.index != null ? c.index : c.sourceIndex
+        const href = d.provider === 'offline' ? offlineHref(route.section, d.id, offIdx != null ? offIdx : i) : ''
+        const no = c.number != null ? c.number : (Number(offIdx) + 1 || i + 1)
+        const inner = [
+          h('span', { class: 'dt-ep-no' }, String(no).padStart(2, '0')),
           h('span', { class: 'dt-ep-title' }, c.name || c.title || `第 ${i + 1} ${unitLabel(route.section)}`),
-          h('span', { class: 'dt-ep-date' }, c.file ? String(c.file).split(/[\\/]/).pop() : '')))))
+          c.quality ? h('span', { class: 'dt-ep-quality' }, `清晰度 ${c.quality}`) : null,
+          d.provider === 'offline' ? h('span', { class: 'dt-ep-dl is-static', 'data-role': 'offline-chapter-badge' }, '离线可用') : null,
+          h('span', { class: 'dt-ep-date' }, c.file ? String(c.file).split(/[\\/]/).pop() : ''),
+        ]
+        return h('div', { class: 'dt-ep' + (d.provider === 'offline' ? ' is-downloaded' : ''), 'data-ep': String(no) },
+          href
+            ? h('a', { class: 'dt-ep-row dt-ep-link', href, 'data-act': 'open-offline-chapter' }, ...inner)
+            : h('div', { class: 'dt-ep-row is-static' }, ...inner))
+      }))
       : h('p', { class: 'dt-muted' }, d.provider === 'local' ? '没有扫描到可用的章节文件。' : '还没有已缓存完成的章节。'),
     all.length > limit
       ? h('button', { class: 'dt-more-btn', type: 'button', 'data-act': 'toggle-eps', onclick: () => { ui.eps = !open; requestRender() } }, open ? '收起' : `展开全部 ${all.length} 个文件`)
@@ -635,6 +709,8 @@ export function detailView(route) {
     loadDetail(route)
     return loadingView(route)
   }
+  hookDetailDl()
+  refreshDetailDl(st, route)
   const ui = uiOf(key)
   const c = d.comments
   registerAutoLoad(`work:${route.section}:${route.provider}:${route.id}`, {
@@ -654,6 +730,6 @@ export function detailView(route) {
     staffBlock(d, ui),
     relationsBlock(d, route),
     sourceChaptersBlock(d, route, ui),
-    episodesBlock(d, ui),
+    episodesBlock(d, ui, st.dlWork),
     commentsBlock(d, route))
 }

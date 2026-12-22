@@ -3,6 +3,8 @@
 import { h, S, SECTIONS, api, toast, requestRender, go, mount, shelfFocus } from '../core.js'
 import { icon } from '../icons.js'
 import { attachLongPress } from '../catalog.js'
+import { mediaOfDetail } from '../sources.js'
+import { openDownloadDialog } from '../download-dialog.js'
 import {
   D, itemsOf, trackerInfo, runSync, syncSummary, friendlyError,
   STATUS_ORDER, statusLabel, unitLabel, loadShelf,
@@ -955,6 +957,16 @@ function contextMenuNode(section, view, ui) {
     h('div', { class: 'sh-ctx-head', title: d.title }, d.title),
     addItem('info', '查看详情', () => { ui.ctx = null; go(detailHref(d)) }),
     pRoute ? addItem(section === 'anime' ? 'play' : 'book', section === 'anime' ? '继续观看' : '继续阅读', () => { ui.ctx = null; go(pRoute) }) : null,
+    (d.origin !== 'local' && d.origin !== 'offline' && item.src !== 'local' && item.src !== 'offline')
+      ? addItem('download', '下载', () => {
+        ui.ctx = null
+        openDownloadDialog({
+          mode: section, workKey: item.key, title: item.title || d.title || '未命名', cover: item.cover || d.cover || '',
+          media: mediaOfDetail({ id: item.mediaId || '', title: item.title || '', titleAlt: [item.titleNative].filter(Boolean), titleNative: item.titleNative || '' }),
+          progress: Number(item.progress) || 0, prefillIndices: [],
+        })
+      })
+      : null,
     addItem('plus', `进度 +1（${unitLabel(section)}）`, () => { ui.ctx = null; bumpItem(section, ui, d) }),
     h('div', { class: 'sh-ctx-sep' }),
     h('div', { class: 'sh-ctx-label' }, '改状态'),

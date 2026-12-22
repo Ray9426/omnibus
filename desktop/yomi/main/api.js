@@ -31,9 +31,9 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
   const ext = extensionsManager.create({ dir: store.dir, store, fetchImpl, proxyUrl })
   const danmaku = createDanmaku({ fetchImpl, getConfig: () => ({ appId: store.settings.danmaku?.dandanAppId, appSecret: store.settings.danmaku?.dandanAppSecret }) })
   const toMediaUrl = mediaUrl || ((p) => 'deepsync://media/?p=' + Buffer.from(String(p)).toString('base64url'))
-  const downloads = createDownloads({ store, ext, fetchImpl, mediaUrl: toMediaUrl, push })
+  const downloads = createDownloads({ store, ext, fetchImpl, mediaUrl: toMediaUrl, push, notify })
   const localHub = createLocal({ store, scan: scanner.scan, zipUrl, mediaUrl: toMediaUrl, isAllowed: (p) => isAllowed(p), onChange: (info) => push('ds:local', info) })
-  const updates = createUpdates({ store, library, ext, push, notify, autoStart: autoUpdates })
+  const updates = createUpdates({ store, library, ext, push, notify, autoStart: autoUpdates, downloads })
   const cloud = cloudSync.create({ store, fetchImpl: syncFetch, openExternal, safeStorage, autoStart: autoSync })
   const opened = new Set() // files the user explicitly picked; media protocol may serve them
   let lastScan = null
@@ -74,7 +74,8 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
       // Tokens arrive here only from the Trackers screen.
       store.patchSettings(patch)
       if (patch && patch.updates) updates.reschedule()
-      if (patch && (patch.libraryPaths || patch.localFiles)) localHub.refreshWatchers()
+      if (patch && patch.libraryPaths || patch && patch.localFiles) localHub.refreshWatchers()
+      if (patch && patch.downloads && patch.downloads.concurrency != null) downloads.setConcurrency(patch.downloads.concurrency)
       return store.publicSettings()
     },
 
@@ -339,18 +340,35 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
     'local:stream': (a) => localHub.streamOf(a),
     'local:pages': (a) => localHub.pagesOf(a),
     'local:txtChapter': (a) => localHub.txtChapterOf(a),
-    // ---- 离线下载（阶段 5） ----
+    // ---- 离线下载（第九轮完善：队列 / 续传 / 目录迁移 / 自动下载 / 单章删除） ----
     'dl:list': async () => downloads.list(),
     'dl:start': (a) => downloads.start(a),
     'dl:get': ({ id }) => downloads.get(id),
+    'dl:workGet': ({ workKey }) => downloads.workByKey(workKey),
     'dl:detail': ({ id }) => downloads.detail(id),
     'dl:stream': (a) => downloads.stream(a),
     'dl:pages': (a) => downloads.pages(a),
     'dl:chapterText': (a) => downloads.chapterText(a),
+    'dl:pause': ({ id, index }) => downloads.pause(id, Number(index)),
+    'dl:resume': ({ id, index }) => downloads.resume(id, Number(index)),
+    'dl:retry': ({ id, index }) => downloads.retry(id, Number(index)),
+    'dl:pauseAll': async () => ({ count: downloads.pauseAll(), list: downloads.list() }),
+    'dl:resumeAll': async () => ({ count: downloads.resumeAll(), list: downloads.list() }),
+    'dl:retryAllFailed': async () => ({ count: downloads.retryAllFailed(), list: downloads.list() }),
+    'dl:cancel': async (a = {}) => {
+      const before = downloads.get(a.id)
+      const done = downloads.cancel(a.id, a.index)
+      const after = downloads.get(a.id)
+      if (before && (!after || after.total === 0)) pruneOfflineShelfItem(before)
+      return done
+    },
     'dl:remove': async (a = {}) => {
       const before = downloads.get(a.id)
       const done = await downloads.remove(a)
-      pruneOfflineShelfItem(before)
+      if (a.index !== undefined && a.index !== null) {
+        const after = downloads.get(a.id)
+        if (!after || after.total === 0) pruneOfflineShelfItem(before)
+      } else pruneOfflineShelfItem(before)
       return done
     },
     'dl:clear': async () => {
@@ -359,6 +377,9 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
       for (const w of before) pruneOfflineShelfItem(w)
       return done
     },
+    'dl:autoSet': (a) => downloads.autoSet(a),
+    'dl:setConcurrency': async ({ value } = {}) => ({ concurrency: downloads.setConcurrency(value), list: downloads.list() }),
+    'dl:changeDir': async ({ baseDir } = {}) => downloads.changeDir(baseDir),
     // ---- 更新提醒（阶段 5） ----
     'updates:list': async () => updates.list(),
     'updates:works': async () => ({ works: updates.works() }),
@@ -582,7 +603,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
     const roots = [
       ...Object.values(S().libraryPaths || {}).flat(),
       ...Object.values(S().localFiles || {}).flat(),
-      path.join(store.dir, 'downloads'),
+      downloads.root,
     ]
     return roots
       .some((root) => {

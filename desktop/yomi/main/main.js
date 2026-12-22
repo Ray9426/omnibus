@@ -114,7 +114,7 @@ if (gotLock) app.whenReady().then(() => {
         return (await dialog.showOpenDialog(win, { properties: ['openFile'], filters: filters && [{ name: kind, extensions: filters }] })).filePaths[0]
       },
       openDataDir: () => shell.openPath(app.getPath('userData')),
-      openDownloads: () => shell.openPath(path.join(app.getPath('userData'), 'downloads')),
+      openDownloads: () => shell.openPath(api.downloads.root),
     },
   })
   if (isWin) {

@@ -30,7 +30,7 @@ const routeOf = (item) => {
   return `#/${item.mode}/${sec}/${encodeURIComponent(item.src)}/${encodeURIComponent(item.mediaId)}`
 }
 
-function createUpdates({ store, library, ext, push = () => {}, notify = () => false, autoStart = true, now = () => Date.now() }) {
+function createUpdates({ store, library, ext, push = () => {}, notify = () => false, autoStart = true, now = () => Date.now(), downloads = null }) {
   const file = path.join(store.dir, 'updates.json')
   let data = { version: 1, lastCheckAt: 0, works: {} }
   try {
@@ -78,15 +78,36 @@ function createUpdates({ store, library, ext, push = () => {}, notify = () => fa
 
   async function doCheck({ manual = false } = {}) {
     const t = now()
-    const items = (library.list ? library.list() : []).filter((i) => i && i.status === 'current' && !['local', 'offline'].includes(i.src))
+    const autoMap = new Map()
+    if (downloads && typeof downloads.autoWorks === 'function') {
+      for (const a of downloads.autoWorks()) autoMap.set(a.workKey, a)
+    }
+    const libAll = library.list ? library.list() : []
+    const byKey = new Map()
+    for (const i of libAll) {
+      if (!i || !i.key) continue
+      if (i.status === 'current' && !['local', 'offline'].includes(i.src)) byKey.set(i.key, i)
+    }
+    // 开启「自动下载新集」的作品也必须进入后台更新检查：不受是否「在看」/筛选状态限制
+    for (const [key, a] of autoMap) {
+      if (byKey.has(key)) continue
+      const libItem = libAll.find((i) => i && i.key === key)
+      if (libItem && !['local', 'offline'].includes(libItem.src)) {
+        byKey.set(key, { ...libItem, status: 'current', _autoOnly: false })
+      } else if (['anime', 'manga', 'novel'].includes(a.mode) && a.sourceId && a.sourceMediaId) {
+        byKey.set(key, { key, mode: a.mode, title: a.title, cover: a.cover, src: '', mediaId: '', status: 'current', _autoOnly: true, _auto: a })
+      }
+    }
+    const items = [...byKey.values()]
     const events = []
     const errors = []
     let checked = 0
     for (const item of items) {
-      const link = parseExtLink(store.links?.['src:' + item.key])
+      const autoConf = autoMap.get(item.key) || null
+      const link = parseExtLink(store.links?.['src:' + item.key]) || (autoConf && autoConf.sourceId ? { sourceId: autoConf.sourceId, mediaId: autoConf.sourceMediaId } : null)
       if (!link) continue
       const prev0 = data.works[item.key]
-      if (!manual && item.updateFreq && item.updateFreq !== 'default') {
+      if (!manual && !autoConf && item.updateFreq && item.updateFreq !== 'default') {
         if (item.updateFreq === 'manual') continue
         const ms = FREQ_MS[item.updateFreq]
         if (ms && prev0 && prev0.lastCheckedAt && t - prev0.lastCheckedAt < ms) continue
@@ -103,31 +124,50 @@ function createUpdates({ store, library, ext, push = () => {}, notify = () => fa
       if (count <= 0) continue
       checked++
       const prev = data.works[item.key]
+      const autoKnown = autoConf ? Math.max(0, Number(autoConf.autoKnown) || 0) : null
+      const oldKnown = autoConf
+        ? (prev ? Math.max(Number(prev.known) || 0, autoKnown) : autoKnown)
+        : (prev ? Number(prev.known) || 0 : count)
       const base = {
         key: item.key, mode: item.mode, title: (detail && detail.title) || item.title || '',
-        cover: (detail && detail.cover) || item.cover || '', src: item.src, mediaId: item.mediaId,
+        cover: (detail && detail.cover) || item.cover || '', src: item.src || '', mediaId: item.mediaId || '',
         sourceId: link.sourceId, sourceMediaId: link.mediaId,
-        route: routeOf(item), unit: unitOf(item.mode), lastCheckedAt: t,
+        route: item._autoOnly ? '#/downloads' : routeOf(item), unit: unitOf(item.mode), lastCheckedAt: t,
       }
       if (!prev) {
-        data.works[item.key] = { ...base, chapterCount: count, known: count, newChapters: [], updatedAt: 0, notifiedAt: 0 }
-        continue
+        data.works[item.key] = { ...base, chapterCount: count, known: oldKnown, newChapters: [], updatedAt: 0, notifiedAt: 0 }
       }
-      const old = { ...prev }
-      Object.assign(prev, base)
-      prev.chapterCount = count
-      if (count > (Number(old.known) || 0)) {
-        const fresh = chapters.slice(Number(old.known) || 0).map((c, i) => chapterName(c, (Number(old.known) || 0) + i))
-        prev.known = count
-        prev.newChapters = fresh
-        prev.updatedAt = t
-        prev.notifiedAt = 0
-        events.push({ key: item.key, mode: prev.mode, title: prev.title, count: fresh.length, total: count, newChapters: fresh, unit: prev.unit, route: prev.route, sourceName: prev.sourceName || '' })
-      } else if (count < (Number(old.known) || 0)) {
+      const rec = data.works[item.key]
+      const old = { ...rec }
+      Object.assign(rec, base)
+      rec.chapterCount = count
+      if (count > oldKnown) {
+        const freshChaps = chapters.slice(oldKnown).map((c, i) => ({ index: oldKnown + i, name: chapterName(c, oldKnown + i), chapter: c }))
+        const fresh = freshChaps.map((c) => c.name)
+        rec.known = count
+        rec.newChapters = fresh
+        rec.updatedAt = t
+        rec.notifiedAt = 0
+        const ev = { key: item.key, mode: rec.mode, title: rec.title, count: fresh.length, total: count, newChapters: fresh, unit: rec.unit, route: rec.route, sourceName: rec.sourceName || (autoConf && autoConf.sourceName) || '' }
+        if (autoConf && downloads && typeof downloads.autoEnqueue === 'function') {
+          try {
+            ev.autoDownloaded = downloads.autoEnqueue({
+              workKey: item.key, chapters: freshChaps, knownCount: count,
+              detail: { title: rec.title, cover: rec.cover, sourceId: link.sourceId },
+            })
+          } catch { ev.autoDownloaded = 0 }
+        }
+        events.push(ev)
+      } else if (count < oldKnown) {
         // 源站章节变少（下架 / 换源），只把基线调低，不当作更新
-        prev.known = count
-        prev.newChapters = []
+        rec.known = count
+        rec.newChapters = []
+        if (autoConf && downloads && typeof downloads.setAutoKnown === 'function') downloads.setAutoKnown(item.key, count)
+      } else {
+        rec.known = count
+        if (autoConf && downloads && typeof downloads.setAutoKnown === 'function' && autoKnown !== count) downloads.setAutoKnown(item.key, count)
       }
+      void old
     }
     data.lastCheckAt = t
     persist()
