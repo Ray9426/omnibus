@@ -217,7 +217,7 @@ function scheduleBlock(section, st) {
     // 长按封面加书架（2026-12-22 第三轮）：新番表的小封面同样支持；已在书架显示 ✓ 角标
     const work = workOf({ ...c, mode: 'anime' }, 'anime')
     const inShelf = !!shelfEntryFor(work)
-    const cover = h('div', { class: 'sched-cover', title: inShelf ? '已在书架' : null },
+    const cover = h('div', { class: 'sched-cover', title: inShelf ? '已在库' : null },
       h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(c.title || '?').slice(0, 1)),
       c.cover ? h('img', { src: c.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null,
       inShelf ? addedBadge() : null)

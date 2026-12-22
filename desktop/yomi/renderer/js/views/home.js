@@ -335,18 +335,6 @@ function cardNode(section, d, view, idx, ui) {
   if (sb) right.append(h('span', { class: `sh-badge sh-badge-src sh-src-${it.src || 'tracker'}`, title: sb.title }, sb.text))
   if (d.r18) right.append(h('span', { class: 'sh-badge sh-badge-r18', title: 'R18 / 色情标记' }, 'R18'))
 
-  const menuBtn = h('button', {
-    class: 'sh-card-menu', type: 'button', title: '作品快捷菜单', 'aria-label': `打开「${d.title}」快捷菜单`,
-    'data-act': 'card-menu',
-    onclick: (e) => {
-      e.stopPropagation()
-      const r = e.currentTarget.getBoundingClientRect()
-      ui.ctx = { key: d.key, x: Math.max(8, Math.min(window.innerWidth - 224, r.right - 204)), y: Math.min(window.innerHeight - 330, r.bottom + 6), sub: '', confirm: false }
-      requestRender()
-    },
-  }, icon('more', 16))
-
-  right.append(menuBtn)
   cover.append(left, right)
 
   // 分类标签
@@ -458,7 +446,7 @@ function buildResults(section, view, ui, animate = false) {
       const { active, provider } = trackerInfo()
       const empty = h('div', { class: 'shelf-empty', 'data-state': 'empty-shelf' },
         h('div', { class: 'shelf-empty-ico' }, icon('shelf', 34)),
-        h('div', { class: 'shelf-empty-title' }, `这个板块的书架还是空的`),
+        h('div', { class: 'shelf-empty-title' }, `这个板块的库还是空的`),
         h('div', { class: 'shelf-empty-sub' }, `把在追的${SECTIONS[section].label}加进来，或者导入本地文件、同步追踪站收藏，都会出现在这里。`),
         h('div', { class: 'shelf-empty-actions' },
           h('button', { class: 'btn btn-accent', type: 'button', onclick: () => go(`#/${section}/discover`) }, icon('discover', 16), h('span', null, '去发现')),
@@ -473,7 +461,7 @@ function buildResults(section, view, ui, animate = false) {
     const empty = h('div', { class: 'empty shelf-filter-empty', 'data-state': 'empty-filter' },
       icon('search', 28),
       h('h3', { class: 'empty-title' }, '当前条件下没有作品'),
-      h('p', { class: 'empty-sub' }, hasConds ? '作品还在书架里，只是被筛选、分组或搜索藏起来了。' : '这个分组标签下暂时没有作品。'),
+      h('p', { class: 'empty-sub' }, hasConds ? '作品还在库里，只是被筛选、分组或搜索藏起来了。' : '这个分组标签下暂时没有作品。'),
       h('div', { class: 'shelf-empty-actions' },
         h('button', {
           class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'reset-all',
@@ -533,12 +521,12 @@ function headerNode(section, view, ui, updateResults) {
       moreWrap)
 
     const backBtn = h('button', {
-      class: 'sh-icon-btn sh-search-back', type: 'button', title: '返回书架', 'aria-label': '退出搜索',
+      class: 'sh-icon-btn sh-search-back', type: 'button', title: '返回库', 'aria-label': '退出搜索',
       onclick: () => { ui.searchOpen = false; ui.query = ''; ui.moreOpen = false; updateResults(); requestRender() },
     }, icon('left', 19))
     inputEl = h('input', {
       class: 'sh-search-input', type: 'search', placeholder: '搜索…', autocomplete: 'off', spellcheck: 'false',
-      value: ui.query, 'aria-label': '在当前书架中搜索',
+      value: ui.query, 'aria-label': '在当前库中搜索',
       oninput: (e) => { ui.query = e.target.value; updateResults() },
     })
     if (ui.focusSearch) {
@@ -559,7 +547,7 @@ function headerNode(section, view, ui, updateResults) {
   }
 
   const left = h('div', { class: 'sh-head-left' },
-    h('h1', { class: 'sh-title' }, '书架'),
+    h('h1', { class: 'sh-title' }, '库'),
     h('span', { class: 'sh-total' + (view.display.workCount ? '' : ' is-hidden'), 'data-work-count': '1' }, ''),
     view.display.workCount ? h('span', { class: 'sh-mode-note' }, DISPLAY_MODES.find((m) => m.id === view.mode)?.label || '') : null)
 
@@ -572,7 +560,7 @@ function headerNode(section, view, ui, updateResults) {
     : null
 
   const searchBtn = h('button', {
-    class: 'sh-icon-btn', type: 'button', title: '搜索书架', 'aria-label': '搜索当前书架', 'data-act': 'open-search',
+    class: 'sh-icon-btn', type: 'button', title: '搜索库', 'aria-label': '搜索当前库', 'data-act': 'open-search',
     onclick: () => { ui.searchOpen = true; ui.query = ''; ui.focusSearch = true; ui.panel = false; ui.moreOpen = false; requestRender() },
   }, icon('search', 18))
 
@@ -736,7 +724,7 @@ function filterTab(section, view, ui, all) {
         },
       }, c.label))))
   } else {
-    catsBlock.append(h('div', { class: 'sh-tip' }, '还没有分类或题材标签；点「编辑」新建手动分类，自动标签会在加入书架时带入。'))
+    catsBlock.append(h('div', { class: 'sh-tip' }, '还没有分类或题材标签；点「编辑」新建手动分类，自动标签会在加入库时带入。'))
   }
 
   return h('div', { class: 'sh-tab-body', 'data-tab': 'filter' },
@@ -817,7 +805,7 @@ function displayTab(section, view) {
     ['workCount', '显示作品数'],
   ]
   return h('div', { class: 'sh-tab-body', 'data-tab': 'display' },
-    h('div', { class: 'sh-tip', 'data-display-scope-tip': '1' }, '显示模式与每行数目全局同步到发现页、搜索与详情关联作品；其余项目仅影响书架。'),
+    h('div', { class: 'sh-tip', 'data-display-scope-tip': '1' }, '显示模式与每行数目全局同步到发现页、搜索与详情关联作品；其余项目仅影响库。'),
     h('div', { class: 'sh-subhead' }, h('span', null, '显示模式'), h('span', { class: 'sh-sub' }, mName(view.mode))),
     modeGrid,
     h('div', { class: 'sh-range-block' },
@@ -900,7 +888,7 @@ function sheetNode(section, view, ui, animate = false) {
 
   return [
     h('div', { class: 'sh-sheet-backdrop', onclick: () => { ui.panel = false; ui.catEdit = false; ui.catDel = ''; requestRender() } }),
-    h('aside', { class: 'sh-sheet' + (animate ? ' is-enter' : ''), role: 'dialog', 'aria-label': '书架菜单', 'data-tab': ui.tab, onclick: (e) => e.stopPropagation() },
+    h('aside', { class: 'sh-sheet' + (animate ? ' is-enter' : ''), role: 'dialog', 'aria-label': '库菜单', 'data-tab': ui.tab, onclick: (e) => e.stopPropagation() },
       tabsEl, body),
   ]
 }
@@ -991,10 +979,10 @@ function contextMenuNode(section, view, ui) {
         icon('tag', 14), h('span', null, '归类…'))),
     h('div', { class: 'sh-ctx-sep' }),
     canRemove
-      ? addItem('trash', ctx.confirm ? '再点一次确认移出书架' : '移出书架', async () => {
+      ? addItem('trash', ctx.confirm ? '再点一次确认移出库' : '移出库', async () => {
         if (!ctx.confirm) { ctx.confirm = true; requestRender(); return }
         ui.ctx = null
-        await mutateItem(section, ui, () => api('lib:remove', { key: item.key }), `已移出书架：${item.title}`)
+        await mutateItem(section, ui, () => api('lib:remove', { key: item.key }), `已移出库：${item.title}`)
       }, ctx.confirm ? 'is-danger is-confirm' : 'is-danger')
       : h('div', { class: 'sh-ctx-note' }, d.origin === 'local' ? '本地导入的作品请到「设置 → 本地管理」管理文件' : '离线下载的作品请到「设置 → 本地管理」管理缓存'))
   return card

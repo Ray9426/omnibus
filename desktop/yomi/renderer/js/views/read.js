@@ -60,7 +60,7 @@ function build(st) {
   st.elSub = h('div', { class: 'rd-top-sub' }, '')
 
   st.topActions = h('div', { class: 'rd-top-actions' })
-  st.backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => returnToRoute(st.detailHref) }, h('span', null, localish ? '← 返回书架' : '← 返回详情'))
+  st.backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => returnToRoute(st.detailHref) }, h('span', null, localish ? '← 返回库' : '← 返回详情'))
 
   // 漫画工具条
   if (!st.isNovel) {

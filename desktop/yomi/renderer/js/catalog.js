@@ -122,7 +122,7 @@ export function workCard(c, opts = {}) {
   const work = workOf(c, mode)
   const inShelf = !!shelfEntryFor(work)
   const related = !!opts.related
-  const poster = h('div', { class: 'wk-poster' + (related ? ' dt-rel-cover' : ''), title: inShelf ? '已在书架' : null },
+  const poster = h('div', { class: 'wk-poster' + (related ? ' dt-rel-cover' : ''), title: inShelf ? '已在库' : null },
     h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(c.title || '?').slice(0, 1)),
     c.cover ? h('img', { src: c.cover, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null,
     opts.rank != null ? h('span', { class: 'wk-rank' }, `#${opts.rank}`) : null,
@@ -180,7 +180,7 @@ export function shelfEntryFor(work) {
 
 // 封面右上角 ✓ 角标（已在书架）；由调用方放进封面的相对定位容器
 export function addedBadge() {
-  return h('span', { class: 'wk-added', 'data-added': '1', 'aria-label': '已在书架', title: '已在书架' }, icon('check', 12))
+  return h('span', { class: 'wk-added', 'data-added': '1', 'aria-label': '已在库', title: '已在库' }, icon('check', 12))
 }
 
 // 通用长按手势：见上方说明。opt.onTrigger({ x, y, el }) 在 500ms 到点时调用
@@ -261,7 +261,7 @@ export async function addWorkToShelf(work) {
       status: 'current',
     })
     await loadShelf()
-    toast(`已加入${modeLabel(mode)}书架（在看）`)
+    toast(`已加入${modeLabel(mode)}库（在看）`)
     requestRender()
     if (saved && saved.key) backfillWorkMeta(work, mode, saved.key)
   } catch (e) {
@@ -319,7 +319,7 @@ export function openInShelfMenu(work, entry, x, y) {
       shelfFocus.key = entry.key
       go(`#/${mode}/home`)
     },
-  }, icon('shelf', 16), h('span', null, '去书架页'))
+  }, icon('shelf', 16), h('span', null, '去库页'))
   const btnRemove = h('button', {
     class: 'sh-ctx-item is-danger', type: 'button', role: 'menuitem', 'data-act': 'remove',
     onclick: async (e) => {
@@ -328,20 +328,20 @@ export function openInShelfMenu(work, entry, x, y) {
         confirm = true
         btnRemove.classList.add('is-confirm')
         const label = btnRemove.querySelector('[data-label]')
-        if (label) label.textContent = '再点一次确认移出书架'
+        if (label) label.textContent = '再点一次确认移出库'
         return
       }
       try {
         await api('lib:remove', { key: entry.key })
         await loadShelf()
-        toast(`已移出书架：${title}`)
+        toast(`已移出库：${title}`)
         closeWorkMenu()
         requestRender()
       } catch (err) {
         toast(`移出失败：${friendlyError(err)}`)
       }
     },
-  }, icon('trash', 16), h('span', { 'data-label': '1' }, '移出书架'))
+  }, icon('trash', 16), h('span', { 'data-label': '1' }, '移出库'))
   const menu = h('div', {
     class: 'sh-ctx wk-shelf-menu', role: 'menu', 'data-menu': 'in-shelf',
     style: { left: `${Math.max(8, Math.min(window.innerWidth - 236, Math.round(x)))}px`, top: `${Math.max(8, Math.min(window.innerHeight - 132, Math.round(y)))}px` },

@@ -88,7 +88,7 @@ async function addToLibrary(d) {
   try {
     await api('lib:save', { ...saveFields(d), status: 'current' })
     await loadShelf()
-    toast(`已加入${modeLabel(d.mode)}书架（在看）`)
+    toast(`已加入${modeLabel(d.mode)}库（在看）`)
     requestRender()
   } catch (e) {
     toast(`加入失败：${friendlyError(e)}`)
@@ -185,7 +185,7 @@ function errorView(route, message) {
       h('div', { class: 'empty-sub' }, message || '网络异常，稍后再试'),
       h('div', { class: 'shelf-empty-actions' },
         h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'retry', onclick: () => retryDetail(route) }, '重试'),
-        h('a', { class: 'btn btn-ghost btn-sm', href: `#/${route.section}/home` }, '回书架'))))
+        h('a', { class: 'btn btn-ghost btn-sm', href: `#/${route.section}/home` }, '回库'))))
 }
 
 function heroBlock(d, route) {
@@ -206,13 +206,13 @@ function heroBlock(d, route) {
     playBtn,
     added
       ? [
-        h('span', { class: 'dt-added', 'data-added': '1' }, icon('check', 16), h('span', null, `已在书架 · ${statusLabel(libItem.status, d.mode)}`)),
-        h('a', { class: 'btn btn-soft btn-sm', href: `#/${d.mode}/home`, 'data-act': 'go-shelf' }, h('span', null, '去书架 →')),
+        h('span', { class: 'dt-added', 'data-added': '1' }, icon('check', 16), h('span', null, `已在库 · ${statusLabel(libItem.status, d.mode)}`)),
+        h('a', { class: 'btn btn-soft btn-sm', href: `#/${d.mode}/home`, 'data-act': 'go-shelf' }, h('span', null, '去库 →')),
       ]
       : (localish
         ? null
         : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'add-lib', onclick: () => addToLibrary(d) },
-          icon('plus', 16), h('span', null, '加入书架'))),
+          icon('plus', 16), h('span', null, '加入库'))),
     localish ? null : (d.sourceUrl
       ? h('button', {
         class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'open-source',
@@ -224,7 +224,7 @@ function heroBlock(d, route) {
   // 长按封面加书架（2026-12-22 第三轮）：主封面与关联作品小封面同样支持（local / offline 来源不绑定，仍走原有管理区）
   const heroWork = workOf({ ...d, titleAlt: (d.titleAlt && d.titleAlt[0]) || '' }, d.mode)
   const heroInShelf = !!shelfEntryFor(heroWork)
-  const heroCover = h('div', { class: 'dt-cover', title: heroInShelf ? '已在书架' : null },
+  const heroCover = h('div', { class: 'dt-cover', title: heroInShelf ? '已在库' : null },
     h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(d.title || '?').slice(0, 1)),
     d.cover ? h('img', { src: d.cover, alt: '', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null,
     heroInShelf ? addedBadge() : null)
@@ -390,7 +390,7 @@ function manageBlock(d, ui) {
           try {
             await api('lib:remove', { key })
             await loadShelf()
-            toast(`已移出书架：${libItem.title}`)
+            toast(`已移出库：${libItem.title}`)
             // 清掉该详情缓存，返回书架时不再显示旧数据
             delete C.detail[keyOf({ section, provider: d.provider, id: d.id })]
             go(`#/${section}/home`)
@@ -399,17 +399,17 @@ function manageBlock(d, ui) {
             requestRender()
           }
         },
-      }, icon('trash', 15), h('span', null, ui.delConfirm ? '再点一次确认移出书架' : '移出书架')),
+      }, icon('trash', 15), h('span', null, ui.delConfirm ? '再点一次确认移出库' : '移出库')),
       origin === 'tracker' && libItem.ids && Object.keys(libItem.ids || {}).length
         ? h('span', { class: 'sh-tip' }, '若当前已连接对应追踪站，移出时会同时尝试从远端收藏里移除。')
         : null)
     : h('div', { class: 'sh-tip mg-remove-note' }, origin === 'local'
-      ? '本地导入的作品由「设置 → 本地管理」管理：移除文件夹或取消导入后会从书架消失。'
-      : '离线下载的作品由「设置 → 本地管理」管理：清理离线缓存后会从书架消失。')
+      ? '本地导入的作品由「设置 → 本地管理」管理：移除文件夹或取消导入后会从库消失。'
+      : '离线下载的作品由「设置 → 本地管理」管理：清理离线缓存后会从库消失。')
 
   return h('section', { class: 'dt-sec mg-block', 'data-block': 'manage' },
     h('div', { class: 'dt-h2-row' },
-      h('h2', { class: 'dt-h2' }, '书架管理'),
+      h('h2', { class: 'dt-h2' }, '库管理'),
       h('span', { class: 'dt-h2-note' }, `来源：${ORIGIN_LABEL[origin] || '在线收藏'} · 点选即保存`)),
     h('div', { class: 'mg-row' },
       h('div', { class: 'mg-label' }, '状态'), statusSeg),
@@ -422,7 +422,7 @@ function manageBlock(d, ui) {
     h('div', { class: 'mg-row mg-row-col' },
       h('div', { class: 'mg-label' }, '分类与题材标签'),
       h('div', { class: 'mg-cats' },
-        catChips.length ? catChips : h('span', { class: 'sh-tip' }, '还没有手动分类，可在下面新建；也可到书架漏斗菜单 → 筛选 → 分类里管理。'),
+        catChips.length ? catChips : h('span', { class: 'sh-tip' }, '还没有手动分类，可在下面新建；也可到库漏斗菜单 → 筛选 → 分类里管理。'),
         autoTags.length ? h('div', { class: 'mg-autotags' },
           h('span', { class: 'sh-sub' }, '自动标签'),
           ...autoTags.slice(0, 20).map((t) => h('span', { class: 'mg-autotag' }, String(t)))) : null),

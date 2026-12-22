@@ -704,7 +704,7 @@ function localFoldersPage() {
         h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'rescan-local', disabled: lg.scanLoading, onclick: rescanLocal },
           icon('refresh', 14), h('span', null, lg.scanLoading ? '扫描中…' : '重新扫描')))),
     h('div', { class: 'card set-card' },
-      h('div', { class: 'set-hint' }, '把视频 / CBZ / EPUB / TXT 放进这些文件夹或添加单个文件，会作为本地导入出现在书架；文件夹里新增文件会自动刷新。也可以把文件或整个文件夹拖进窗口（原地引用，不复制文件）。'),
+      h('div', { class: 'set-hint' }, '把视频 / CBZ / EPUB / TXT 放进这些文件夹或添加单个文件，会作为本地导入出现在库；文件夹里新增文件会自动刷新。也可以把文件或整个文件夹拖进窗口（原地引用，不复制文件）。'),
       h('div', { class: 'stg-local-rows' }, ...localRows)),
   ]
 }

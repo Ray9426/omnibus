@@ -9,7 +9,7 @@ export const SECTIONS = {
 
 // 每个板块下的页面（原「我的追番 / 我的追漫 / 我的追书」已并入书架；独立「本地」页已下线，本地管理在设置里）
 export const PAGES = [
-  { id: 'home', label: '书架', icon: 'shelf' },
+  { id: 'home', label: '库', icon: 'shelf' },
   { id: 'discover', label: '发现', icon: 'discover' },
   { id: 'search', label: '搜索', icon: 'search' },
 ]

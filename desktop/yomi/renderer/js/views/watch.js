@@ -43,7 +43,7 @@ function build(st) {
   st.elTitle = h('div', { class: 'pl-top-title' }, '正在加载…')
   st.elBadge = h('span', { class: 'tk-badge' }, '未匹配')
   st.elProgressBadge = h('span', { class: 'tk-badge' }, '')
-  const backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => returnToRoute(detailHref) }, h('span', null, localish ? '← 返回书架' : '← 返回详情'))
+  const backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => returnToRoute(detailHref) }, h('span', null, localish ? '← 返回库' : '← 返回详情'))
   const srcBtn = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'switch-source', onclick: () => openSrcPanel(st) }, icon('refresh', 15), h('span', null, '换源'))
   st.btnDl = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'download', title: '下载本集到离线库', onclick: () => downloadCurrent(st) }, icon('download', 15), h('span', null, '下载本集'))
   st.elTopSource = h('span', { class: 'pl-top-src', 'data-role': 'source-name' }, '')
