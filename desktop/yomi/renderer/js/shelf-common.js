@@ -97,7 +97,7 @@ export const LANG_OPTIONS = [
 export const LANG_LABEL = { zh: '中文', ja: '日文', en: '英文', ko: '韩文', other: '其他' }
 export const LANG_SHORT = { zh: '中', ja: '日', en: 'EN', ko: '韩', other: '文' }
 
-export const ORIGIN_LABEL = { tracker: '在线收藏', manual: '在线收藏', local: '本地导入', offline: '离线下载' }
+export const ORIGIN_LABEL = { tracker: '在线收藏', local: '本地导入', offline: '离线下载' }
 export const SOURCE_BADGE = { bangumi: 'B', anilist: 'A', mal: 'M', local: '本', offline: '离' }
 
 export const newCategoryId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)

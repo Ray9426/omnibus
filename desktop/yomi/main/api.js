@@ -152,7 +152,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
             })
           }
         }
-        // 文件 / 文件夹已经删掉的本地导入条目从书架摘掉；手动添加（origin=manual）不受影响。
+        // 文件 / 文件夹已经删掉的本地导入条目从书架摘掉（历史 manual 手动添加记录已在 Library 加载时清理）。
         for (const item of library.list()) {
           if (item.origin !== 'local' || item.src !== 'local') continue
           if (!/^l[0-9a-f]{12}$/i.test(String(item.mediaId))) continue

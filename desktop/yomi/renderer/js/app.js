@@ -6,19 +6,18 @@ import { loadShelf, loadTrackers } from './data.js'
 import { homeView } from './views/home.js'
 import { discoverView } from './views/discover.js'
 import { searchView } from './views/search.js'
-import { localView, invalidateLocal } from './views/local.js'
 import { detailView } from './views/detail.js'
 import { settingsView, resolveSettingsRoute, rememberSettingsNav, resetSettingsRail } from './views/settings.js'
 import { watchView, disposeWatch } from './views/watch.js'
 import { readView, disposeRead } from './views/read.js'
 import { beginAutoLoadRender, checkAutoLoadAfterRender } from './autoload.js'
 
-const VIEWS = { home: homeView, discover: discoverView, search: searchView, local: localView }
+const VIEWS = { home: homeView, discover: discoverView, search: searchView }
 const DS = window.deepsync
 const WIN = !!(DS && DS.platform === 'win32')
 
 // 侧栏：品牌 → 当前板块的页面 → 设置；板块切换方块固定在窗口右下角。
-// 侧栏默认是 64px 简化图标栏（所有页面一致），鼠标移入 120ms 或键盘聚焦时展开成完整 232px，移开立即收回。
+// 侧栏默认是 64px 简化图标栏（所有页面一致），右键单击展开成完整 232px，鼠标移出立即收回；键盘 Tab 聚焦也会展开。
 let sideWired = false
 function buildSidebar() {
   const side = document.getElementById('sidebar')
@@ -49,7 +48,7 @@ function buildSidebar() {
     settingsLink)
   if (!sideWired) {
     sideWired = true
-    wireRailExpand(side, { delay: 120 })
+    wireRailExpand(side)
   }
   buildSecDock()
 }
@@ -239,20 +238,29 @@ window.addEventListener('pointercancel', cancelSecHold)
 window.addEventListener('blur', cancelSecHold)
 window.addEventListener('resize', cancelSecHold)
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && secHold) { e.preventDefault(); cancelSecHold() }
+  if (e.key !== 'Escape') return
+  if (secHold) { e.preventDefault(); cancelSecHold(); return }
+  // 详情页：返回按钮绑定 Esc；输入框聚焦或存在弹窗时先让浮层处理，不触发返回
+  if (!S.route || S.route.name !== 'work' || e.defaultPrevented) return
+  const t = e.target
+  const tag = (t && t.tagName) || ''
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (t && t.isContentEditable)) return
+  if (document.querySelector('.om-modal.is-open')) return
+  const back = document.querySelector('.detail-page [data-act="back"]')
+  if (back) { e.preventDefault(); back.click() }
 })
 
 function switchSection(id) {
   if (!SECTIONS[id] || id === S.section) return
-  // 切板块时保持当前页面类型：发现→发现、搜索→搜索、本地→本地、设置→设置；
+  // 切板块时保持当前页面类型：发现→发现、搜索→搜索、设置→设置；
   // 详情 / 播放 / 阅读这类绑定具体作品的页面没有对应板块的同名入口，回落到目标板块书架。
   const current = parseHash()
   S.section = id
   buildSidebar()
   let nextHash = `#/${id}/home`
-  // 设置页：保留当前设置子页（#/settings/<一级>/<二级>），不把 hash 退回 #/settings
+  // 设置页：保持当前设置一级页（#/settings/<一级>），不把 hash 退回 #/settings
   if (current.name === 'settings') nextHash = /^#\/settings\//.test(location.hash) ? location.hash : '#/settings'
-  else if (['home', 'discover', 'search', 'local'].includes(current.name) && current.section) {
+  else if (['home', 'discover', 'search'].includes(current.name) && current.section) {
     nextHash = `#/${id}/${current.name}`
   }
   go(nextHash)
@@ -275,7 +283,7 @@ function markActive(route) {
 
 function normalizeTrackHash() {
   const raw = location.hash || ''
-  const m = raw.match(/^#\/(anime|manga|novel)\/track(?:\/.*)?$/)
+  const m = raw.match(/^#\/(anime|manga|novel)\/(?:track(?:\/.*)?|local(?:\/.*)?)$/)
   if (!m) return
   try { history.replaceState(null, '', `#/${m[1]}/home`) } catch { /* 忽略 */ }
 }
@@ -283,15 +291,15 @@ function normalizeTrackHash() {
 function render() {
   normalizeTrackHash()
   let route = parseHash()
-  // 设置页两级侧栏：把 #/settings、只给一级、非法子路径统一归一到 #/settings/<一级>/<二级>（replace，不新增历史记录）
+  // 设置页扁平化：一级分类即一页（#/settings/<一级>）；旧二级深链 #/settings/<一级>/<二级> 保留用于定位滚动到对应块
   if (route.name === 'settings') {
     const nav = resolveSettingsRoute(route.settings)
-    const canonical = `#/settings/${nav.l1}/${nav.l2}`
+    const canonical = nav.l2 ? `#/settings/${nav.l1}/${nav.l2}` : `#/settings/${nav.l1}`
     if ((location.hash || '') !== canonical) {
       try { history.replaceState(history.state, '', canonical) } catch { /* 忽略 */ }
     }
     route = { name: 'settings', section: null, settings: nav }
-    rememberSettingsNav(nav.l1, nav.l2)
+    rememberSettingsNav(nav.l1)
   } else {
     // 离开设置页：清掉一级栏的「展开」记忆，下次进设置页回到默认简化态
     resetSettingsRail()
@@ -316,7 +324,7 @@ function render() {
   const routeKey = ['work', 'watch', 'read'].includes(route.name)
     ? `${route.name}:${route.section}:${route.provider}:${route.id}`
     : route.name === 'settings' && route.settings
-      ? `settings:${route.settings.l1}:${route.settings.l2}`
+      ? `settings:${route.settings.l1}`
       : `${route.name}:${route.section || ''}`
   beginAutoLoadRender(routeKey)
   // 离开播放 / 阅读页时停掉视频、HLS、计时器并保存断点
@@ -341,6 +349,7 @@ function render() {
   if (host && !(host.firstChild === view && host.childNodes.length === 1)) host.replaceChildren(view)
   if (main) main.scrollTop = keepScroll
   S.renderedKey = routeKey
+  lastRenderedHash = location.hash || rawHash
   checkAutoLoadAfterRender()
 }
 
@@ -383,13 +392,17 @@ async function boot() {
 
   // ---- 阶段 5 / 书架：主进程推送（本地文件夹变化 / 下载进度 / 后台更新检查）与全局拖拽导入 ----
   if (DS.onLocal) DS.onLocal(() => {
-    invalidateLocal()
-    loadShelf().then(() => { if (S.route && (S.route.name === 'home' || S.route.name === 'local')) render() }).catch(() => {})
+    window.dispatchEvent(new CustomEvent('om:local'))
+    loadShelf().then(() => {
+      const onLocalSettings = S.route && S.route.name === 'settings' && S.route.settings && S.route.settings.l1 === 'local'
+      if (S.route && S.route.name === 'home' && !onLocalSettings) render()
+    }).catch(() => {})
   })
   if (DS.onDownload) DS.onDownload((ev) => {
     if (ev && ev.type === 'progress' && ev.state === 'done') {
-      invalidateLocal()
-      loadShelf().then(() => { if (S.route && S.route.name === 'home') render() }).catch(() => {})
+      loadShelf().then(() => {
+        if (S.route && S.route.name === 'home') render()
+      }).catch(() => {})
     }
     window.dispatchEvent(new CustomEvent('om:dl', { detail: ev }))
   })
@@ -445,11 +458,11 @@ function setupDropImport() {
       const r = await api('local:import', { paths, section: S.section })
       const n = (r.imported || []).length
       const sk = (r.skipped || []).length
-      invalidateLocal()
-      if (n) toast(`已导入 ${n} 项到「本地」库${sk ? `（跳过 ${sk} 项）` : ''}`)
+      if (n) toast(`已导入 ${n} 项到本地库${sk ? `（跳过 ${sk} 项）` : ''}`)
       else toast((r.skipped && r.skipped[0] && r.skipped[0].reason) || '没有可导入的文件（支持视频 / CBZ / EPUB / TXT）')
       await loadShelf().catch(() => {})
-      if (n && S.route && (S.route.name === 'local' || S.route.name === 'home')) render()
+      const onLocalSettings = S.route && S.route.name === 'settings' && S.route.settings && S.route.settings.l1 === 'local'
+      if (n && S.route && (S.route.name === 'home' || onLocalSettings)) render()
     } catch (err) {
       toast(`导入失败：${(err && err.message) || '未知错误'}`)
     }

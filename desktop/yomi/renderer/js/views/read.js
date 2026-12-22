@@ -54,13 +54,13 @@ function build(st) {
   st.isNovel = route.section === 'novel'
   const localish = route.provider === 'local' || route.provider === 'offline'
   st.localish = localish
-  st.detailHref = localish ? `#/${route.section}/local` : `#/${route.section}/work/${route.provider}/${encodeURIComponent(route.id)}`
+  st.detailHref = localish ? `#/${route.section}/home` : `#/${route.section}/work/${route.provider}/${encodeURIComponent(route.id)}`
 
   st.elTitle = h('div', { class: 'rd-top-title' }, '正在加载…')
   st.elSub = h('div', { class: 'rd-top-sub' }, '')
 
   st.topActions = h('div', { class: 'rd-top-actions' })
-  st.backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => returnToRoute(st.detailHref) }, h('span', null, localish ? '← 返回本地' : '← 返回详情'))
+  st.backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => returnToRoute(st.detailHref) }, h('span', null, localish ? '← 返回书架' : '← 返回详情'))
 
   // 漫画工具条
   if (!st.isNovel) {
@@ -155,6 +155,10 @@ function toggleToc(st) {
   if (st.tocOpen) {
     renderToc(st)
     try { st.tocFilter.focus() } catch { /* 忽略 */ }
+  } else {
+    // 关闭目录时若焦点还在目录里的筛选输入框，主动失焦，避免后续 Esc 被输入框聚焦规则拦下
+    const ae = document.activeElement
+    if (ae && st.tocEl.contains(ae) && typeof ae.blur === 'function') { try { ae.blur() } catch { /* 忽略 */ } }
   }
 }
 
@@ -695,7 +699,7 @@ async function downloadCurrent(st) {
   const idx = st.currentCh
   const c = st.chapters[idx]
   if (!c) return
-  if (st.dlId && st.dlIndex === idx && st.dlState === 'done') { toast(st.isNovel ? '这一章已经缓存好了，可在「本地」页离线阅读' : '这一话已经缓存好了，可在「本地」页离线阅读'); return }
+  if (st.dlId && st.dlIndex === idx && st.dlState === 'done') { toast(st.isNovel ? '这一章已经缓存好了，可在「设置 → 本地管理」离线阅读' : '这一话已经缓存好了，可在「设置 → 本地管理」离线阅读'); return }
   try {
     const w = await api('dl:start', {
       mode: st.route.section, workKey: st.item.key, title: st.detail.title || st.item.title,
@@ -708,7 +712,7 @@ async function downloadCurrent(st) {
     st.dlId = w.id
     st.dlIndex = idx
     st.dlState = ch ? ch.state : 'pending'
-    if (st.dlState === 'done') { setDlButton(st, 'done'); toast(st.isNovel ? '这一章已经缓存好了，可在「本地」页离线阅读' : '这一话已经缓存好了，可在「本地」页离线阅读'); return }
+    if (st.dlState === 'done') { setDlButton(st, 'done'); toast(st.isNovel ? '这一章已经缓存好了，可在「设置 → 本地管理」离线阅读' : '这一话已经缓存好了，可在「设置 → 本地管理」离线阅读'); return }
     setDlButton(st, 'busy', Math.round(((ch && ch.progress) || 0) * 100))
     bindDlEvents(st)
     toast(st.isNovel ? '已开始缓存本章到离线库' : '已开始缓存本话到离线库')
@@ -737,10 +741,25 @@ function bindDlEvents(st) {
 }
 
 // ---- 键盘 -----------------------------------------------------------------------------------------------------------------
+function blurInside(rootEl) {
+  const ae = document.activeElement
+  if (ae && rootEl && rootEl.contains(ae) && typeof ae.blur === 'function') { try { ae.blur() } catch { /* 忽略 */ } }
+}
 function bindKeys(st) {
   st.onKey = (e) => {
     if (st.destroyed) return
     const tag = (e.target && e.target.tagName) || ''
+    if (e.key === 'Escape') {
+      // 浮层优先：全屏先交浏览器退出；换源弹窗 / 目录 / 阅读设置依次关闭；输入框聚焦时不触发返回
+      if (document.fullscreenElement) return
+      if (st.srcModal && st.srcModal.classList.contains('is-open')) { e.preventDefault(); closeSrcModal(st); blurInside(st.srcModal); return }
+      if (st.tocOpen) { e.preventDefault(); toggleToc(st); return }
+      if (st.prefsOpen) { e.preventDefault(); st.prefsOpen = false; renderNovelPrefs(st); blurInside(st.novelPrefsEl); return }
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (e.target && e.target.isContentEditable)) return
+      const back = st.root && st.root.querySelector('[data-act="back"]')
+      if (back) { e.preventDefault(); back.click() }
+      return
+    }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return
     if (st.root.dataset.state !== 'ready') return
     if (!st.isNovel) {

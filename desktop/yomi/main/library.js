@@ -10,7 +10,7 @@
 //   score       0–10，0 表示未评分
 //   dirty       本地有改动还没推到当前绑定的追踪站
 // 书架扩展字段（不影响追踪站同步，书架专用）：
-//   origin      tracker | manual | local | offline（来源分类：在线收藏 / 本地导入 / 离线下载）
+//   origin      tracker | local | offline（来源分类：在线收藏 / 本地导入 / 离线下载；历史 manual 手动添加已移除并在加载时清理）
 //   bookmarked  整部作品书签
 //   categories  手动分类 id 列表（分类定义存 settings.shelf.categories）
 //   tags        自动带入的题材标签
@@ -89,9 +89,14 @@ class Library {
     this.file = path.join(dir, 'library.json')
     const saved = this._read()
     this.items = saved && saved.items && typeof saved.items === 'object' ? saved.items : {}
-    // 旧库迁移：补齐书架字段默认值（不清库，不丢旧进度）
-    for (const item of Object.values(this.items)) shelfDefaults(item)
     this.timer = null
+    // 旧库迁移：补齐书架字段默认值（不清库，不丢旧进度）；2026-12-22 第六轮起彻底移除手动添加，清理历史 manual 记录
+    let purged = 0
+    for (const [key, item] of Object.entries(this.items)) {
+      shelfDefaults(item)
+      if (item.origin === 'manual') { delete this.items[key]; purged++ }
+    }
+    if (purged) this.flush()
   }
 
   _read() {
@@ -133,9 +138,9 @@ class Library {
       const src = patch.src || 'local'
       const mediaId = patch.mediaId != null ? String(patch.mediaId) : crypto.randomBytes(4).toString('hex')
       const key = patch.key || makeKey(mode, src, mediaId)
-      const origin = ['tracker', 'manual', 'local', 'offline'].includes(patch.origin)
+      const origin = ['tracker', 'local', 'offline'].includes(patch.origin)
         ? patch.origin
-        : (src === 'bangumi' || src === 'anilist' || src === 'mal' ? 'tracker' : src === 'offline' ? 'offline' : 'manual')
+        : (src === 'bangumi' || src === 'anilist' || src === 'mal' ? 'tracker' : src === 'offline' ? 'offline' : 'local')
       item = {
         key, mode, src, mediaId,
         ids: src !== 'local' ? { [src]: patch.mediaId ?? mediaId } : {},
@@ -163,7 +168,7 @@ class Library {
     if (patch.progress != null) item.progress = cleanInt(patch.progress)
     if (patch.score != null) item.score = cleanScore(patch.score)
     if (patch.resume !== undefined) item.resume = cleanResume(patch.resume)
-    if (patch.origin != null && ['tracker', 'manual', 'local', 'offline'].includes(patch.origin)) item.origin = patch.origin
+    if (patch.origin != null && ['tracker', 'local', 'offline'].includes(patch.origin)) item.origin = patch.origin
     if (patch.bookmarked != null) item.bookmarked = !!patch.bookmarked
     if (patch.categories != null) item.categories = cleanList(patch.categories, 30)
     if (patch.tags != null) item.tags = cleanList(patch.tags, 24)
@@ -225,7 +230,7 @@ class Library {
       if (title && item.title !== String(title).trim().slice(0, 200)) { item.title = String(title).trim().slice(0, 200); changed = true }
       if (cover && !item.cover) { item.cover = String(cover).slice(0, 1000); changed = true }
       if (total != null && cleanInt(total) > 0 && item.total !== cleanInt(total)) { item.total = cleanInt(total); changed = true }
-      if (!item.origin || item.origin === 'manual') { item.origin = origin || (src === 'offline' ? 'offline' : 'local'); changed = true }
+      if (!item.origin) { item.origin = origin || (src === 'offline' ? 'offline' : 'local'); changed = true }
     }
     if (changed) this._later()
     return { ...item, ids: { ...(item.ids || {}) } }

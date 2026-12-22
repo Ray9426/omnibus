@@ -280,11 +280,8 @@ export function discoverView(section) {
 
   const ranked = st.tab === 'rank' && !st.loading && st.items.length > 0
   return h('div', { class: 'page discover-page', 'data-view': 'discover', 'data-section': section },
-    h('p', { class: 'eyebrow' }, `${sec.label} · 发现`),
     h('div', { class: 'dc-head' },
-      h('div', null,
-        h('h1', { class: 'page-title' }, '发现新作品'),
-        h('p', { class: 'page-sub' }, `热门、排行、分类、标签${section === 'anime' ? '和新番时间表' : ''}都来自 ${metaName(st.provider)}；点海报进详情。`)),
+      h('h1', { class: 'page-title' }, '发现'),
       sourceBar()),
     h('div', { class: 'chips dc-tabs', role: 'tablist', 'aria-label': '发现页板块' },
       ...tabs.map((t) => h('button', {

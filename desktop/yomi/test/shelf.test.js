@@ -20,7 +20,7 @@ test('shelf: 常量与新建条目默认书架字段', () => {
     mode: 'manga', title: '测试漫画', total: 10,
     publicationStatus: 'ongoing', r18: true, updateFreq: '6h', language: 'ja',
   })
-  assert.equal(it.origin, 'manual') // src local 且无 origin → 手动添加归在线收藏
+  assert.equal(it.origin, 'local') // src local 且无 origin → 本地导入
   assert.equal(it.bookmarked, false)
   assert.deepEqual(it.categories, [])
   assert.deepEqual(it.tags, [])
@@ -131,4 +131,40 @@ test('shelf: 旧库加载时补齐默认字段，不清旧数据', () => {
   const once = { ...old }
   shelfDefaults(once)
   assert.deepEqual(once, old)
+})
+
+test('shelf: 第六轮彻底移除手动添加——加载时清理历史 manual，新建/修改不再产生 manual', () => {
+  const dir = tmpDir()
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({
+    version: 1, updatedAt: 1,
+    items: {
+      'anime:local-old1': {
+        key: 'anime:local-old1', mode: 'anime', src: 'local', mediaId: 'old1', ids: {},
+        title: '历史手动作品', status: 'planned', progress: 0, origin: 'manual', addedAt: 1, updatedAt: 2,
+      },
+      'manga:bangumi-9': {
+        key: 'manga:bangumi-9', mode: 'manga', src: 'bangumi', mediaId: '9', ids: { bangumi: 9 },
+        title: '保留的在线收藏', status: 'current', progress: 2, addedAt: 1, updatedAt: 2,
+      },
+    },
+  }))
+  const lib = new Library({ dir })
+  assert.equal(lib.get('anime:local-old1'), null)
+  const keep = lib.get('manga:bangumi-9')
+  assert.ok(keep)
+  assert.equal(keep.origin, 'tracker')
+  // 清理后立刻落盘（重开不会复活）
+  const persisted = JSON.parse(fs.readFileSync(path.join(dir, 'library.json'), 'utf8'))
+  assert.equal(Object.prototype.hasOwnProperty.call(persisted.items, 'anime:local-old1'), false)
+  assert.ok(persisted.items['manga:bangumi-9'])
+  const lib2 = new Library({ dir })
+  assert.equal(lib2.get('anime:local-old1'), null)
+
+  // 新建：origin=manual 不被接受，按 src 归到 local / tracker；修改：origin=manual 被忽略
+  const a = lib.save({ mode: 'anime', title: '新本地', src: 'local', origin: 'manual' })
+  assert.equal(a.origin, 'local')
+  const b = lib.save({ mode: 'manga', title: '新在线', src: 'bangumi', mediaId: '10', origin: 'manual' })
+  assert.equal(b.origin, 'tracker')
+  const c = lib.save({ key: a.key, origin: 'manual' })
+  assert.equal(c.origin, 'local')
 })

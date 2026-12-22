@@ -37,13 +37,13 @@ function settingDanmakuDefaults() {
 function build(st) {
   const { route } = st
   const localish = route.provider === 'local' || route.provider === 'offline'
-  const detailHref = localish ? `#/${route.section}/local` : `#/${route.section}/work/${route.provider}/${encodeURIComponent(route.id)}`
+  const detailHref = localish ? `#/${route.section}/home` : `#/${route.section}/work/${route.provider}/${encodeURIComponent(route.id)}`
 
   // 顶栏
   st.elTitle = h('div', { class: 'pl-top-title' }, '正在加载…')
   st.elBadge = h('span', { class: 'tk-badge' }, '未匹配')
   st.elProgressBadge = h('span', { class: 'tk-badge' }, '')
-  const backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => returnToRoute(detailHref) }, h('span', null, localish ? '← 返回本地' : '← 返回详情'))
+  const backBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'back', onclick: () => returnToRoute(detailHref) }, h('span', null, localish ? '← 返回书架' : '← 返回详情'))
   const srcBtn = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'switch-source', onclick: () => openSrcPanel(st) }, icon('refresh', 15), h('span', null, '换源'))
   st.btnDl = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'download', title: '下载本集到离线库', onclick: () => downloadCurrent(st) }, icon('download', 15), h('span', null, '下载本集'))
   st.elTopSource = h('span', { class: 'pl-top-src', 'data-role': 'source-name' }, '')
@@ -261,10 +261,26 @@ function bindVideoEvents(st) {
   st.raf = requestAnimationFrame(tick)
 }
 
+function blurInside(rootEl) {
+  const ae = document.activeElement
+  if (ae && rootEl && rootEl.contains(ae) && typeof ae.blur === 'function') { try { ae.blur() } catch { /* 忽略 */ } }
+}
+
 function bindKeys(st) {
   st.onKey = (e) => {
     if (st.destroyed) return
     const tag = (e.target && e.target.tagName) || ''
+    if (e.key === 'Escape') {
+      // 浮层优先：全屏先交浏览器退出；换源弹窗 / 弹幕面板 / 播放菜单依次关闭；输入框聚焦时不触发返回
+      if (document.fullscreenElement) return
+      if (st.srcModal && st.srcModal.classList.contains('is-open')) { e.preventDefault(); closeSrcPanel(st); blurInside(st.srcModal); return }
+      if (st.dmPanel && st.dmPanel.classList.contains('is-open')) { e.preventDefault(); toggleDmPanel(st, false); blurInside(st.dmPanel); return }
+      if (st.menuEl && st.menuEl.classList.contains('is-open')) { e.preventDefault(); closeMenu(st); blurInside(st.menuEl); return }
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (e.target && e.target.isContentEditable)) return
+      const back = st.root && st.root.querySelector('[data-act="back"]')
+      if (back) { e.preventDefault(); back.click() }
+      return
+    }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return
     if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); togglePlay(st) }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); seekBy(st, -5) }
@@ -609,7 +625,7 @@ async function downloadCurrent(st) {
   const idx = st.currentEp
   const c = st.chapters[idx]
   if (!c) return
-  if (st.dlId && st.dlIndex === idx && st.dlState === 'done') { toast('这一集已经下载好了，可在「本地」页离线观看'); return }
+  if (st.dlId && st.dlIndex === idx && st.dlState === 'done') { toast('这一集已经下载好了，可在「设置 → 本地管理」离线观看'); return }
   try {
     const w = await api('dl:start', {
       mode: 'anime', workKey: st.item.key, title: st.detail.title || st.item.title,
@@ -622,7 +638,7 @@ async function downloadCurrent(st) {
     st.dlId = w.id
     st.dlIndex = idx
     st.dlState = ch ? ch.state : 'pending'
-    if (st.dlState === 'done') { setDlButton(st, 'done'); toast('这一集已经下载好了，可在「本地」页离线观看'); return }
+    if (st.dlState === 'done') { setDlButton(st, 'done'); toast('这一集已经下载好了，可在「设置 → 本地管理」离线观看'); return }
     setDlButton(st, 'busy', Math.round(((ch && ch.progress) || 0) * 100))
     bindDlEvents(st)
     toast('已开始下载本集到离线库')

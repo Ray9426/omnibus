@@ -1,18 +1,19 @@
-// 设置页：两级侧栏（一级 9 类 / 二级 19 页）+ 搜索（宽窗一级栏顶部 / 窄窗浮层）+ 位置记忆 + hash 深链。
+// 设置页：一级分类 + 内容区（2026-12-22 第六轮去掉二级列表整列：一级即一页，二级项按顺序分块平铺）+ 搜索 + 位置记忆 + hash 深链。
 import { h, S, api, toast, requestRender, go, wireRailExpand } from '../core.js'
 import { icon } from '../icons.js'
 import { themesOfKind } from '../themes.js'
 import { MODES, applyTheme, normalizeTheme, resolvedMode } from '../theme.js'
-import { D, loadTrackers, friendlyError } from '../data.js'
+import { D, loadTrackers, friendlyError, loadShelf } from '../data.js'
 import { META_SOURCES, currentMeta, setMetaSource } from '../catalog.js'
 import { RECOMMENDED_REPOS } from '../sources.js'
 
 const TYPE_LABEL = { anime: '动画', manga: '漫画', novel: '小说' }
 const PROJECT_URL = 'https://github.com/Ray9426/omnibus'
 const NAV_MEM_KEY = 'om.settingsNav'
-const DEFAULT_NAV = { l1: 'appearance', l2: 'color-mode' }
+const DEFAULT_NAV = { l1: 'appearance' }
 
-// 一级 9 类 / 二级 19 页（顺序即侧栏顺序）；hash：#/settings/<l1>/<l2>
+// 一级 8 类 / 二级 19 块（顺序即侧栏与页内分块顺序）；一级页 hash：#/settings/<l1>，旧深链 #/settings/<l1>/<l2> 定位到对应块
+// 2026-12-22 第六轮：原独立「离线下载」一级并入「本地管理」，本地文件夹与离线下载都在这一页
 export const SETTINGS_NAV = [
   { id: 'appearance', label: '外观与主题', icon: 'sun', subs: [
     { id: 'color-mode', label: '颜色模式', sub: '浅色、深色都做了，默认浅色，也可以跟随系统；点一下立刻生效并记住。' },
@@ -38,11 +39,9 @@ export const SETTINGS_NAV = [
     { id: 'danmaku', label: '弹幕默认', sub: '弹幕默认显示与否和字号；播放器里也能随时单独调整。' },
     { id: 'dandanplay', label: '弹弹play 在线弹幕', sub: '弹弹play 开放 API 需要 AppId + AppSecret 才能搜索在线弹幕。' },
   ] },
-  { id: 'local', label: '本地文件夹', icon: 'local', subs: [
-    { id: 'folders', label: '本地文件夹与自动扫描', sub: '把视频 / CBZ / EPUB / TXT 放进这些文件夹会自动出现在「本地」页，新增文件自动刷新。' },
-  ] },
-  { id: 'offline', label: '离线下载', icon: 'download', subs: [
-    { id: 'downloads', label: '离线下载', sub: '查看已缓存的离线内容与占用空间，打开下载目录或清空全部下载。' },
+  { id: 'local', label: '本地管理', icon: 'local', subs: [
+    { id: 'folders', label: '本地文件夹', sub: '管理动画 / 漫画 / 轻小说的文件夹与单个文件，可重新扫描并查看上次扫描结果。' },
+    { id: 'downloads', label: '离线下载', sub: '查看已缓存的离线内容与占用空间，可离线观看 / 阅读、删除、打开下载目录或清空全部下载。' },
   ] },
   { id: 'updates', label: '更新', icon: 'refresh', subs: [
     { id: 'check', label: '后台检查更新', sub: '定时检查在追作品有没有新集 / 新话，也可以手动立即检查一次。' },
@@ -60,55 +59,48 @@ function subDef(l1, l2) {
   return g ? (g.subs.find((s) => s.id === l2) || null) : null
 }
 
-// ---- 位置记忆（localStorage：上次一级+二级 + 每个一级各自上次的二级）----
+// ---- 位置记忆（localStorage：只记上次的一级分类；二级列表已取消）----
 function readNavMem() {
   try {
     const raw = JSON.parse(localStorage.getItem(NAV_MEM_KEY) || 'null')
-    if (raw && typeof raw === 'object') {
-      const byL1 = {}
-      if (raw.byL1 && typeof raw.byL1 === 'object') {
-        for (const [k, v] of Object.entries(raw.byL1)) if (typeof v === 'string' && subDef(k, v)) byL1[k] = v
-      }
-      const last = raw.last && subDef(raw.last.l1, raw.last.l2) ? { l1: raw.last.l1, l2: raw.last.l2 } : null
-      return { last, byL1 }
+    if (raw && typeof raw === 'object' && raw.last && NAV_L1.has(raw.last.l1)) {
+      return { last: { l1: raw.last.l1 } }
     }
   } catch { /* 忽略损坏的本地记忆 */ }
-  return { last: null, byL1: {} }
+  return { last: null }
 }
 
 function writeNavMem(mem) {
   try { localStorage.setItem(NAV_MEM_KEY, JSON.stringify(mem)) } catch { /* 写不进去就只在本次会话生效 */ }
 }
 
-// 把 hash 里的设置子路径解析成合法的一级 / 二级：
-// 显式且合法 → 用它；只给了一级（或二级不存在）→ 该一级上次的二级 / 第一项；否则 → 上次位置；首次 → 默认。
+// 把 hash 里的设置子路径解析成合法的一级 + 可选定位二级：
+// 显式且合法 → 用它（旧 /settings/<一级>/<二级> 保留，用于进入后滚动高亮到对应块）；只给一级 → 一级页顶部；
+// 旧 /settings/offline(/downloads) 兼容映射到「本地管理」的离线下载块；否则 → 上次一级；首次 → 默认。
 export function resolveSettingsRoute(sel) {
   if (sel && sel.l1) {
-    if (sel.l2 && subDef(sel.l1, sel.l2)) return { l1: sel.l1, l2: sel.l2 }
-    const g = NAV_L1.get(sel.l1)
+    let l1 = sel.l1
+    let l2 = sel.l2 || null
+    if (l1 === 'offline') { l1 = 'local'; l2 = l2 && subDef('local', l2) ? l2 : 'downloads' }
+    const g = NAV_L1.get(l1)
     if (g) {
-      const mem = readNavMem()
-      const prev = mem.byL1[g.id]
-      return { l1: g.id, l2: g.subs.some((s) => s.id === prev) ? prev : g.subs[0].id }
+      if (l2 && subDef(l1, l2)) return { l1, l2 }
+      return { l1, l2: null }
     }
   }
   const mem = readNavMem()
-  if (mem.last) return { ...mem.last }
-  return { ...DEFAULT_NAV }
+  return { l1: mem.last ? mem.last.l1 : DEFAULT_NAV.l1, l2: null }
 }
 
-export function rememberSettingsNav(l1, l2) {
-  if (!subDef(l1, l2)) return
-  const mem = readNavMem()
-  mem.last = { l1, l2 }
-  mem.byL1[l1] = l2
-  writeNavMem(mem)
+export function rememberSettingsNav(l1) {
+  if (!NAV_L1.has(l1)) return
+  writeNavMem({ last: { l1 } })
 }
 
 // 当前渲染的位置 + 搜索词（模块级，重渲染后保留）
-let curNav = { l1: '', l2: '' }
+let curNav = { l1: '' }
 const navState = { q: '' }
-// 一级栏展开态（模块级：一级栏每次渲染都重建，重建后按上次展开态 + 最近指针位置还原，避免点一级项时闪回简化态）
+// 一级栏展开态（模块级：一级栏每次渲染都重建，重建后按上次展开态还原；右键展开 / 移出即收）
 let l1RailOpen = false
 let l1Rail = null
 export function resetSettingsRail() {
@@ -118,14 +110,49 @@ export function resetSettingsRail() {
 let lastStg = { key: '', top: 0 }
 
 // 本地 / 离线 / 更新区块的异步状态
-const lg = { dl: null, loading: false, loaded: false, checking: false }
-async function loadStorage() {
+const lg = {
+  dl: null, dlError: '', loading: false, loaded: false,
+  scan: null, scanError: '', scanLoading: false, scanLoaded: false,
+  busy: '', checking: false,
+}
+async function loadStorage({ quiet = false } = {}) {
   if (lg.loading) return
   lg.loading = true
-  try { lg.dl = await api('dl:list') } catch { lg.dl = null }
+  if (!quiet) requestRender()
+  try { lg.dl = await api('dl:list'); lg.dlError = '' } catch (e) { lg.dl = null; lg.dlError = friendlyError(e) }
   lg.loading = false
   lg.loaded = true
-  requestRender()
+  if (S.route && S.route.name === 'settings' && S.route.settings && S.route.settings.l1 === 'local') requestRender()
+}
+async function loadLocalScan(force = false) {
+  if (lg.scanLoading) return
+  if (!force && lg.scanLoaded) return
+  lg.scanLoading = true
+  lg.scanError = ''
+  try {
+    lg.scan = await api(force ? 'local:scan' : 'library:get')
+  } catch (e) {
+    lg.scanError = friendlyError(e)
+  } finally {
+    lg.scanLoading = false
+    lg.scanLoaded = true
+    if (S.route && S.route.name === 'settings' && S.route.settings && S.route.settings.l1 === 'local') requestRender()
+  }
+}
+
+let localHooked = false
+function hookLocalEvents() {
+  if (localHooked || typeof window === 'undefined') return
+  localHooked = true
+  window.addEventListener('om:dl', (ev) => {
+    const e = ev.detail || {}
+    if (!lg.loaded) return
+    if (e.type === 'progress' && e.state === 'done') loadStorage({ quiet: true })
+  })
+  window.addEventListener('om:local', () => {
+    if (!lg.scanLoaded) return
+    api('settings:get').then((s) => { if (s) S.settings = s }).catch(() => {}).finally(() => loadLocalScan(true))
+  })
 }
 
 // 扩展与源区域的临时界面状态（仓库 / 已安装 / 可用源）
@@ -370,9 +397,9 @@ function extNotice(accepted) {
   return out
 }
 
-function extReposPage(accepted) {
+function extReposPage(accepted, withNotice = true) {
   return [h('div', { class: 'card set-card ext-card' },
-    ...extNotice(accepted),
+    ...(withNotice ? extNotice(accepted) : []),
     h('div', { class: 'set-hint' }, '源是第三方站点的抓取扩展（Mangayomi 动画/漫画、LNReader 小说，均为 JS 扩展，不需要装 Java）。装好源以后，详情页的「开始观看 / 开始阅读」会自动匹配源：中文源优先、你手动选过的源会记住。'),
     h('div', { class: 'ext-repos' }, ...RECOMMENDED_REPOS.map(extRepoRow)),
     (ex.repos || []).filter((u) => !RECOMMENDED_REPOS.some((r) => r.url === u)).map((u) => h('div', { class: 'ext-repo', 'data-repo': u },
@@ -389,7 +416,7 @@ function extReposPage(accepted) {
       h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'repo-add-custom', disabled: !!ex.busy, onclick: () => addRepo(ex.repoInput) }, '添加仓库')))]
 }
 
-function extInstalledPage(accepted) {
+function extInstalledPage(accepted, withNotice = true) {
   const installed = ex.installed || []
   const installedNodes = installed.length
     ? installed.map((s) => {
@@ -407,18 +434,18 @@ function extInstalledPage(accepted) {
     })
     : [h('div', { class: 'set-hint', 'data-role': 'ext-installed-empty' }, ex.installedError && !ex.loading ? `读取已安装源失败：${ex.installedError}` : '还没有安装任何源。添加仓库后，到「可用源」里挑中文源安装（推荐：360资源 / 漫画柜 / 全本）。')]
   return [h('div', { class: 'card set-card ext-card' },
-    ...extNotice(accepted),
+    ...(withNotice ? extNotice(accepted) : []),
     installed.length
       ? h('div', { class: 'set-hint', 'data-role': 'ext-installed-count' }, `已安装 ${installed.length} 个源；不需要的可以随时卸载。`)
       : null,
     h('div', { class: 'ext-list', 'data-role': 'ext-installed' }, ...installedNodes))]
 }
 
-function extAvailablePage(accepted) {
+function extAvailablePage(accepted, withNotice = true) {
   const { zhCount } = filteredAvailable()
   const avail = availListContent()
   return [h('div', { class: 'card set-card ext-card' },
-    ...extNotice(accepted),
+    ...(withNotice ? extNotice(accepted) : []),
     h('div', { class: 'ext-avail-bar' },
       h('div', { class: 'seg', role: 'group', 'aria-label': '按类型筛选' },
         ...[['all', '全部'], ['anime', '动画'], ['manga', '漫画'], ['novel', '小说']].map(([id, label]) => h('button', {
@@ -521,26 +548,84 @@ const fmtBytes = (n) => {
   return `${v} B`
 }
 
+const scanCounts = (r) => ({
+  anime: ((r && r.anime) || []).length,
+  manga: ((r && r.manga) || []).length,
+  novel: ((r && r.novel) || []).length,
+})
+
 async function addFolder(section) {
+  if (lg.busy) return
   try {
     const p = await api('dialog:folder')
     if (!p) return
-    await api('local:addFolder', { section, path: p })
+    lg.busy = 'add:' + section
+    const r = await api('local:addFolder', { section, path: p })
+    if (r && Array.isArray(r.anime)) { lg.scan = r; lg.scanLoaded = true; lg.scanError = '' }
     S.settings = await api('settings:get')
-    toast('已添加本地文件夹，文件会自动扫描')
+    toast('已添加本地文件夹')
+    await loadShelf().catch(() => {})
     requestRender()
   } catch (e) {
     toast(`添加失败：${friendlyError(e)}`)
+  } finally {
+    lg.busy = ''
+  }
+}
+async function addLocalFile(section) {
+  if (lg.busy) return
+  try {
+    const kind = { anime: 'video', manga: 'comic', novel: 'epub' }[section]
+    const p = await api('dialog:file', { kind })
+    if (!p) return
+    lg.busy = 'file:' + section
+    const r = await api('local:import', { paths: [p], section })
+    if (r && r.scan && Array.isArray(r.scan.anime)) { lg.scan = r.scan; lg.scanLoaded = true; lg.scanError = '' }
+    S.settings = await api('settings:get')
+    const n = ((r && r.imported) || []).length
+    if (n) toast('已加入本地库')
+    else toast((r && r.skipped && r.skipped[0] && r.skipped[0].reason) || '这个文件不支持或已经添加过')
+    await loadShelf().catch(() => {})
+    requestRender()
+  } catch (e) {
+    toast(`添加失败：${friendlyError(e)}`)
+  } finally {
+    lg.busy = ''
   }
 }
 async function removeFolder(section, p) {
   try {
-    await api('local:removeFolder', { section, path: p })
+    lg.busy = 'remove:' + section
+    const r = await api('local:removeFolder', { section, path: p })
+    if (r && Array.isArray(r.anime)) { lg.scan = r; lg.scanLoaded = true; lg.scanError = '' }
     S.settings = await api('settings:get')
     toast('已从本地库移除这个位置')
+    await loadShelf().catch(() => {})
     requestRender()
   } catch (e) {
     toast(`移除失败：${friendlyError(e)}`)
+  } finally {
+    lg.busy = ''
+  }
+}
+async function rescanLocal() {
+  if (lg.scanLoading) return
+  lg.scanLoading = true
+  lg.scanError = ''
+  requestRender()
+  try {
+    const r = await api('local:scan')
+    lg.scan = r
+    const c = scanCounts(r)
+    toast(`扫描完成：动画 ${c.anime} 部 · 漫画 ${c.manga} 部 · 小说 ${c.novel} 部`)
+    await loadShelf().catch(() => {})
+  } catch (e) {
+    lg.scanError = friendlyError(e)
+    toast(`扫描失败：${lg.scanError}`)
+  } finally {
+    lg.scanLoading = false
+    lg.scanLoaded = true
+    requestRender()
   }
 }
 async function clearDl() {
@@ -548,11 +633,24 @@ async function clearDl() {
   try {
     await api('dl:clear')
     lg.dl = await api('dl:list')
+    lg.dlError = ''
+    await loadShelf().catch(() => {})
     toast('已清空离线下载')
     requestRender()
   } catch (e) {
     toast(`清空失败：${friendlyError(e)}`)
   }
+}
+async function removeDownload(id, title) {
+  try {
+    await api('dl:remove', { id })
+    lg.dl = await api('dl:list')
+    await loadShelf().catch(() => {})
+    toast(`已删除离线缓存「${title}」`)
+  } catch (e) {
+    toast(`删除失败：${friendlyError(e)}`)
+  }
+  requestRender()
 }
 async function checkNow() {
   if (lg.checking) return
@@ -569,7 +667,16 @@ async function checkNow() {
   }
 }
 
-function localPage() {
+function localScanSummary() {
+  const c = scanCounts(lg.scan)
+  if (lg.scanError) return `扫描失败：${lg.scanError}`
+  if (lg.scanLoading && !lg.scan) return '正在扫描本地文件夹…'
+  if (!lg.scan) return '上次扫描：暂无结果'
+  return `上次扫描：动画 ${c.anime} 部 · 漫画 ${c.manga} 部 · 小说 ${c.novel} 部`
+}
+
+function localFoldersPage() {
+  if (!lg.scanLoaded && !lg.scanLoading) loadLocalScan()
   const st = S.settings || {}
   const paths = st.libraryPaths || {}
   const files = st.localFiles || {}
@@ -582,23 +689,79 @@ function localPage() {
           ? list.map(({ p, kind }) => h('span', { class: 'stg-path-chip', title: p },
             icon(kind === 'dir' ? 'local' : 'play', 13),
             h('span', { class: 'stg-path-txt' }, p),
-            h('button', { class: 'lc-chip-x', type: 'button', 'aria-label': '移除', title: '从本地库移除', onclick: () => removeFolder(sec, p) }, icon('x', 12))))
-          : h('span', { class: 'stg-local-empty' }, '还没有设置文件夹（也可以把文件直接拖进窗口）')),
-      h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': `add-local-${sec}`, onclick: () => addFolder(sec) }, icon('plus', 14), h('span', null, '添加文件夹')))
+            h('button', { class: 'lc-chip-x', type: 'button', 'aria-label': `移除${kind === 'dir' ? '文件夹' : '文件'}`, title: '从本地库移除', onclick: () => removeFolder(sec, p) }, icon('x', 12))))
+          : h('span', { class: 'stg-local-empty' }, '还没有添加位置（也可以把文件直接拖进窗口）')),
+      h('div', { class: 'stg-local-actions' },
+        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': `add-local-${sec}`, disabled: !!lg.busy, onclick: () => addFolder(sec) }, icon('plus', 14), h('span', null, '添加文件夹')),
+        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': `add-file-local-${sec}`, disabled: !!lg.busy, onclick: () => addLocalFile(sec) }, icon('plus', 14), h('span', null, '添加单个文件'))))
   })
-  return [h('div', { class: 'card set-card' },
-    h('div', { class: 'set-hint' }, '把视频 / CBZ / EPUB / TXT 放进这些文件夹会自动出现在「本地」页；文件夹里新增文件会自动刷新。也可以把文件或整个文件夹拖进窗口导入（原地引用，不复制文件）。'),
-    h('div', { class: 'stg-local-rows' }, ...localRows))]
+  return [
+    h('div', { class: 'card set-card stg-local-scan' },
+      h('div', { class: 'set-row stg-local-scan-row' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '扫描本地库'),
+          h('div', { class: 'set-hint', 'data-role': 'local-scan-summary' }, localScanSummary())),
+        h('button', { class: 'btn btn-accent btn-sm', type: 'button', 'data-act': 'rescan-local', disabled: lg.scanLoading, onclick: rescanLocal },
+          icon('refresh', 14), h('span', null, lg.scanLoading ? '扫描中…' : '重新扫描')))),
+    h('div', { class: 'card set-card' },
+      h('div', { class: 'set-hint' }, '把视频 / CBZ / EPUB / TXT 放进这些文件夹或添加单个文件，会作为本地导入出现在书架；文件夹里新增文件会自动刷新。也可以把文件或整个文件夹拖进窗口（原地引用，不复制文件）。'),
+      h('div', { class: 'stg-local-rows' }, ...localRows)),
+  ]
 }
 
-function offlinePage() {
+function downloadCard(w) {
+  const section = w.mode
+  const unit = section === 'anime' ? '集' : section === 'manga' ? '话' : '章'
+  const route = `#/${section}/${section === 'anime' ? 'watch' : 'read'}/offline/${encodeURIComponent(w.id)}`
+  const chapters = Array.isArray(w.chapters) ? w.chapters : []
+  const doneCurrent = chapters.filter((c) => c.state === 'done')
+  const active = chapters.find((c) => c.state === 'downloading' || c.state === 'pending')
+  const err = chapters.find((c) => c.state === 'error')
+  const pct = w.total ? Math.round((w.done / w.total) * 100) : 0
+  return h('article', { class: 'card lc-card lc-dl-card', 'data-dl-id': w.id },
+    h('div', { class: 'lc-cover is-dl', 'aria-hidden': 'true' }, icon(section === 'anime' ? 'anime' : section === 'manga' ? 'manga' : 'novel', 26)),
+    h('div', { class: 'lc-info' },
+      h('div', { class: 'lc-title-line' },
+        h('div', { class: 'lc-title', title: w.title }, w.title),
+        h('span', { class: 'tk-badge' }, TYPE_LABEL[section] || section),
+        h('span', { class: 'tk-badge is-on' }, w.done >= w.total ? '已缓存' : w.active ? '下载中' : '部分缓存')),
+      h('div', { class: 'lc-sub' }, `${w.sourceName ? `${w.sourceName} · ` : ''}已缓存 ${w.done} / ${w.total} ${unit} · ${fmtBytes(w.size)}`),
+      h('div', { class: 'lc-prog' },
+        h('div', { class: 'tr-bar' }, h('div', { class: 'tr-bar-fill', style: { width: `${pct}%` } })),
+        h('span', { class: 'lc-prog-txt' }, active ? (active.state === 'downloading' ? `正在下载第 ${active.index + 1} 项 ${Math.round((active.progress || 0) * 100)}%` : `排队中（${w.done}/${w.total}）`) : err ? `失败：${err.error || '未知错误'}` : `${pct}%`)),
+      h('div', { class: 'lc-files' }, ...doneCurrent.slice(0, 4).map((c) => h('span', { class: 'lc-file', title: c.name }, c.name)), doneCurrent.length > 4 ? h('span', { class: 'lc-file is-more' }, `+${doneCurrent.length - 4}`) : null),
+      h('div', { class: 'lc-actions' },
+        w.done > 0 ? h('a', { class: 'btn btn-accent btn-sm', href: route, 'data-act': 'open-offline' }, icon(section === 'anime' ? 'play' : 'list', 15), h('span', null, section === 'anime' ? '离线观看' : '离线阅读')) : null,
+        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'dl-remove', onclick: () => removeDownload(w.id, w.title) }, icon('trash', 14), h('span', null, '删除')))),
+    )
+}
+
+function localDownloadsPage() {
   if (!lg.loaded && !lg.loading) loadStorage()
+  if (lg.loading && !lg.loaded) {
+    return [h('div', { class: 'card set-card lc-dl-panel' }, h('div', { class: 'lc-loading' }, '正在读取离线下载…'))]
+  }
   const dl = lg.dl || { works: [], usageBytes: 0 }
-  return [h('div', { class: 'card set-card' },
-    h('div', { class: 'set-hint' }, `已缓存 ${dl.works.length} 部 · ${fmtBytes(dl.usageBytes)}。在播放 / 阅读页右上角点「下载本集 / 缓存本话 / 缓存本章」，下载完成后在「本地」页离线观看或阅读，断网也能用。`),
-    h('div', { class: 'ext-inline-fields' },
-      h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'open-downloads', onclick: () => api('app:openDownloads').catch(() => {}) }, '打开下载目录'),
-      dl.works.length ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'clear-downloads', onclick: clearDl }, '清空全部下载') : null))]
+  const works = Array.isArray(dl.works) ? dl.works.slice() : []
+  return [h('div', { class: 'card set-card lc-dl-panel' },
+    h('div', { class: 'set-row' },
+      h('div', null,
+        h('div', { class: 'set-label' }, '离线下载'),
+        h('div', { class: 'set-hint', 'data-role': 'dl-summary' }, lg.dlError && !lg.dl
+          ? `读取离线下载失败：${lg.dlError}`
+          : `已缓存 ${works.length} 部 · ${fmtBytes(dl.usageBytes)}。在播放 / 阅读页右上角点「下载本集 / 缓存本话 / 缓存本章」，缓存完成后在下方离线观看或阅读，断网也能用。`)),
+      h('div', { class: 'ext-inline-fields' },
+        h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'open-downloads', onclick: () => api('app:openDownloads').catch(() => {}) }, '打开下载目录'),
+        works.length ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'clear-downloads', onclick: clearDl }, '清空全部下载') : null)),
+    works.length
+      ? h('div', { class: 'lc-dl-list' }, ...works.map((w) => downloadCard(w)))
+      : (lg.dlError && !lg.dl
+        ? h('div', { class: 'lc-dl-empty' }, icon('info', 22), h('div', null,
+          h('div', { class: 'lc-dl-empty-title' }, '读取失败'),
+          h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'retry-dl', onclick: () => { lg.loaded = false; loadStorage() } }, '重试')))
+        : h('div', { class: 'lc-dl-empty' }, icon('download', 22), h('div', null,
+          h('div', { class: 'lc-dl-empty-title' }, '还没有离线下载'),
+          h('div', { class: 'lc-sub' }, '在播放页点右上角「下载本集」，或在阅读页点右上角「缓存本话 / 缓存本章」，缓存完成后会出现在这里，断网也能观看或阅读。')))))]
 }
 
 function updatesPages() {
@@ -900,16 +1063,15 @@ function pageNodes(l1, l2, accepted) {
   if (l1 === 'metadata') return metadataPage()
   if (l1 === 'trackers') return l2 === 'source' ? trackerSourcePage() : trackerProviderPage(l2)
   if (l1 === 'extensions') {
-    if (l2 === 'repos') return extReposPage(accepted)
-    if (l2 === 'installed') return extInstalledPage(accepted)
-    return extAvailablePage(accepted)
+    if (l2 === 'repos') return extReposPage(accepted, false)
+    if (l2 === 'installed') return extInstalledPage(accepted, false)
+    return extAvailablePage(accepted, false)
   }
   if (l1 === 'playback') {
     const pages = playbackPages()
     return pages[l2] || []
   }
-  if (l1 === 'local') return localPage()
-  if (l1 === 'offline') return offlinePage()
+  if (l1 === 'local') return l2 === 'folders' ? localFoldersPage() : localDownloadsPage()
   if (l1 === 'updates') {
     const pages = updatesPages()
     return pages[l2] || []
@@ -960,45 +1122,42 @@ function paintSearch() {
     resEl.hidden = false
     resEl.replaceChildren(...searchResultNodes(navState.q))
   }
-  // 搜索词变化后刷新一级栏的展开判定（有词保持展开，清空后按焦点 / 悬停决定是否收回）
+  // 搜索词变化后刷新一级栏的展开判定（有词保持展开，清空后按右键展开 / 键盘焦点决定是否收回）
   if (l1Rail && l1Rail.refresh) l1Rail.refresh()
 }
 
 function gotoSettingsSub(l1, l2) {
   navState.q = ''
-  const target = `#/settings/${l1}/${l2}`
+  const target = l2 ? `#/settings/${l1}/${l2}` : `#/settings/${l1}`
   if (location.hash === target) requestRender()
   else go(target)
 }
 
 function pickL1(id) {
   if (id === curNav.l1) return
-  const g = NAV_L1.get(id)
-  if (!g) return
-  const mem = readNavMem()
-  const prev = mem.byL1[id]
-  const l2 = g.subs.some((s) => s.id === prev) ? prev : g.subs[0].id
-  gotoSettingsSub(id, l2)
-}
-
-function pickL2(l1, id) {
-  if (l1 === curNav.l1 && id === curNav.l2) return
-  gotoSettingsSub(l1, id)
+  if (!NAV_L1.get(id)) return
+  navState.q = ''
+  go(`#/settings/${id}`)
 }
 
 export function settingsView(route) {
   const nav = resolveSettingsRoute(route && route.settings ? route.settings : null)
   const g = NAV_L1.get(nav.l1) || SETTINGS_NAV[0]
-  const sub = g.subs.find((s) => s.id === nav.l2) || g.subs[0]
+  const targetL2 = nav.l2 && subDef(g.id, nav.l2) ? nav.l2 : ''
 
   // 换了页面就清空搜索词；同页重渲染（改设置 / 异步加载完成）保留输入
-  if (curNav.l1 !== g.id || curNav.l2 !== sub.id) navState.q = ''
-  curNav = { l1: g.id, l2: sub.id }
+  if (curNav.l1 !== g.id) navState.q = ''
+  curNav = { l1: g.id }
 
   if (!D.trackers) loadTrackers().then(() => requestRender()).catch(() => {})
   loadAbout()
+  hookLocalEvents()
   const accepted = !!(S.settings && S.settings.extensions && S.settings.extensions.acceptedRisk)
   if (g.id === 'extensions' && !ex.loaded && !ex.loading) loadExtensions()
+  if (g.id === 'local') {
+    if (!lg.scanLoaded && !lg.scanLoading) loadLocalScan()
+    if (!lg.loaded && !lg.loading) loadStorage({ quiet: true })
+  }
 
   const hasQuery = !!navState.q.trim()
 
@@ -1008,12 +1167,6 @@ export function settingsView(route) {
     'aria-current': it.id === g.id ? 'page' : null,
     onclick: () => pickL1(it.id),
   }, icon(it.icon, 18), h('span', { class: 'stg-l1-label' }, it.label)))
-
-  const l2Buttons = g.subs.map((s) => h('button', {
-    class: 'stg-l2-item' + (s.id === sub.id ? ' is-active' : ''),
-    type: 'button', 'data-l2': s.id, 'aria-current': s.id === sub.id ? 'page' : null,
-    onclick: () => pickL2(g.id, s.id),
-  }, s.label))
 
   const searchInput = h('input', {
     class: 'stg-search-input', type: 'search', placeholder: '搜索设置…', autocomplete: 'off', 'aria-label': '搜索设置项', 'data-role': 'stg-search', value: navState.q,
@@ -1045,36 +1198,61 @@ export function settingsView(route) {
         clearBtn)),
     h('nav', { class: 'stg-l1-nav', 'data-role': 'stg-l1-nav', 'aria-label': '设置分类', hidden: hasQuery }, l1Buttons),
     h('div', { class: 'stg-search-results', 'data-role': 'stg-search-results', hidden: !hasQuery }, hasQuery ? searchResultNodes(navState.q) : []))
-  // 一级栏默认 60px 简化图标栏：悬停 120ms / 键盘聚焦展开 208px；搜索词非空时保持展开（窄窗放大镜浮层已取消）
+  // 一级栏默认 60px 简化图标栏：右键单击展开 208px、鼠标移出立即收回；键盘聚焦仍自动展开；搜索词非空时保持展开
   l1Rail = wireRailExpand(l1Col, {
-    delay: 120,
     open: l1RailOpen,
     keepOpen: () => !!navState.q.trim(),
     onChange: (v) => { l1RailOpen = v },
   })
 
-  const l2Col = h('aside', { class: 'stg-col stg-l2', 'aria-label': `${g.label} 子项` },
-    h('nav', { class: 'stg-l2-nav', 'data-role': 'stg-l2-nav', 'aria-label': `${g.label} 子项` }, l2Buttons))
+  // 平铺内容：一级页标题 + 原二级项按顺序分块（小标题 + 说明 + 内容）；扩展风险提示只出现一次
+  const blocks = []
+  if (g.id === 'extensions') {
+    const notices = extNotice(accepted)
+    if (notices.length) blocks.push(h('div', { class: 'stg-ext-notice', 'data-role': 'ext-notice-block' }, ...notices))
+  }
+  for (const sub of g.subs) {
+    blocks.push(h('section', {
+      class: 'stg-block', 'data-stg-sub': sub.id, 'data-stg': `${g.id}/${sub.id}`, id: `stg-${g.id}-${sub.id}`,
+    },
+    h('div', { class: 'stg-block-head' },
+      h('h2', { class: 'stg-block-title' }, sub.label),
+      sub.sub ? h('p', { class: 'stg-block-sub' }, sub.sub) : null),
+    h('div', { class: 'stg-block-body' }, ...pageNodes(g.id, sub.id, accepted))))
+  }
 
   const mainEl = h('section', { class: 'stg-main', 'data-role': 'stg-main', 'aria-label': '设置内容' },
     h('div', { class: 'stg-inner' },
       h('header', { class: 'stg-head' },
-        h('p', { class: 'eyebrow stg-crumb' },
-          h('span', null, '设置'),
-          h('span', { class: 'stg-crumb-sep', 'aria-hidden': 'true' }, '/'),
-          h('span', { 'data-role': 'stg-crumb-l1' }, g.label)),
-        h('h1', { class: 'page-title', 'data-role': 'stg-title' }, sub.label),
-        h('p', { class: 'page-sub', 'data-role': 'stg-sub' }, sub.sub || '')),
-      h('div', { class: 'stg-body', 'data-stg': `${g.id}/${sub.id}` }, pageNodes(g.id, sub.id, accepted))))
+        h('p', { class: 'eyebrow stg-crumb' }, h('span', null, '设置')),
+        h('h1', { class: 'page-title', 'data-role': 'stg-title' }, g.label)),
+      h('div', { class: 'stg-body', 'data-stg': g.id }, ...blocks)))
 
-  const key = `${g.id}/${sub.id}`
+  const key = g.id
   mainEl.addEventListener('scroll', () => { if (lastStg.key === key) lastStg.top = mainEl.scrollTop }, { passive: true })
-  if (lastStg.key === key) {
+  if (targetL2) {
+    // 旧深链 / 设置搜索命中：滚到对应二级块并短暂高亮；随后把 hash 收回一级页，避免后续改设置反复跳回该块
+    requestAnimationFrame(() => {
+      if (!mainEl.isConnected) return
+      const block = Array.from(mainEl.querySelectorAll('[data-stg-sub]')).find((el) => el.dataset.stgSub === targetL2)
+      if (!block) return
+      const top = block.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop - 12
+      mainEl.scrollTop = Math.max(0, top)
+      lastStg = { key, top: mainEl.scrollTop }
+      block.classList.add('is-flash')
+      setTimeout(() => block.classList.remove('is-flash'), 1600)
+    })
+    try {
+      if (typeof location !== 'undefined' && location.hash === `#/settings/${g.id}/${targetL2}` && typeof history !== 'undefined' && history.replaceState) {
+        history.replaceState(history.state, '', `#/settings/${g.id}`)
+      }
+    } catch { /* 忽略 */ }
+  } else if (lastStg.key === key) {
     const top = lastStg.top
     if (top > 0) requestAnimationFrame(() => { if (mainEl.isConnected) mainEl.scrollTop = top })
   } else {
     lastStg = { key, top: 0 }
   }
 
-  return h('div', { class: 'stg-shell', 'data-role': 'stg-shell', 'data-l1': g.id, 'data-l2': sub.id }, l1Col, l2Col, mainEl)
+  return h('div', { class: 'stg-shell', 'data-role': 'stg-shell', 'data-l1': g.id, 'data-l2': targetL2 }, l1Col, mainEl)
 }

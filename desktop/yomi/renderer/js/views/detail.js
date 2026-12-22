@@ -1,6 +1,6 @@
 // 作品详情页：简介 / 评分 / 信息 / 角色 / 制作 / 关联条目 / 章节 / 短评
 // + 书架管理区（状态、进度、评分、书签、分类、连载状态、R18、更新频率、语言、移出书架）。
-// 支持三种来源：目录源（Bangumi / AniList / MAL）、本地导入/手动作品（provider=local）、离线下载（provider=offline）。
+// 支持三种来源：目录源（Bangumi / AniList / MAL）、本地导入（provider=local）、离线下载（provider=offline）。
 import { h, api, toast, requestRender, go, backInChain } from '../core.js'
 import { icon } from '../icons.js'
 import { D, loadShelf, friendlyError, statusLabel, unitLabel, STATUS_ORDER } from '../data.js'
@@ -33,19 +33,9 @@ function mergeDItem(saved) {
   if (idx >= 0) D.items[idx] = { ...D.items[idx], ...saved }
 }
 
-function manualDetail(item, route) {
-  return {
-    provider: 'local', mode: route.section, id: route.id, local: true, manual: true,
-    title: item.title || '未命名', cover: item.cover || '', total: Number(item.total) || 0,
-    author: '', summary: '', info: [], chapters: [],
-  }
-}
-
 async function fetchDetail(route) {
   if (route.provider === 'offline') return await api('dl:detail', { id: route.id })
   if (route.provider === 'local') {
-    const item = findLib(route)
-    if (item && item.origin === 'manual') return manualDetail(item, route)
     const r = await api('local:detail', { section: route.section, id: route.id })
     return { ...r, provider: 'local', mode: route.section }
   }
@@ -165,8 +155,8 @@ function backLink(route) {
     h('span', { class: 'dt-top-crumb' }, `${modeLabel(route.section)} · 作品详情`))
 }
 
-function providerLabel(provider, manual) {
-  if (provider === 'local') return manual ? '手动添加' : '本地导入'
+function providerLabel(provider) {
+  if (provider === 'local') return '本地导入'
   if (provider === 'offline') return '离线下载'
   return metaName(provider)
 }
@@ -201,7 +191,6 @@ function errorView(route, message) {
 function heroBlock(d, route) {
   const libItem = libraryMatch(d)
   const added = !!libItem
-  const isManual = !!d.manual
   const localish = d.provider === 'local' || d.provider === 'offline'
   const scoreBits = []
   if (d.scoreCount) scoreBits.push(h('span', { class: 'dt-score-meta' }, `${fmtCount(d.scoreCount)} 人评分`))
@@ -210,10 +199,8 @@ function heroBlock(d, route) {
   if (d.total) scoreBits.push(h('span', { class: 'dt-score-meta' }, `共 ${d.total} ${unitOf(d.mode)}`))
   if (d.author) scoreBits.push(h('span', { class: 'dt-score-meta' }, d.author))
 
-  const playBtn = isManual
-    ? null
-    : h('button', { class: 'btn btn-accent', type: 'button', 'data-act': 'watch', onclick: () => openPlay(d) },
-      icon('play', 16), h('span', null, playLabel(d, libItem)))
+  const playBtn = h('button', { class: 'btn btn-accent', type: 'button', 'data-act': 'watch', onclick: () => openPlay(d) },
+    icon('play', 16), h('span', null, playLabel(d, libItem)))
 
   const actions = h('div', { class: 'dt-actions' },
     playBtn,
@@ -223,10 +210,9 @@ function heroBlock(d, route) {
         h('a', { class: 'btn btn-soft btn-sm', href: `#/${d.mode}/home`, 'data-act': 'go-shelf' }, h('span', null, '去书架 →')),
       ]
       : (localish
-        ? (isManual ? null : null)
+        ? null
         : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'add-lib', onclick: () => addToLibrary(d) },
           icon('plus', 16), h('span', null, '加入书架'))),
-    isManual ? h('span', { class: 'dt-manual-note' }, '手动添加的作品没有可播放文件，只用于书架管理') : null,
     localish ? null : (d.sourceUrl
       ? h('button', {
         class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'open-source',
@@ -234,7 +220,7 @@ function heroBlock(d, route) {
       }, h('span', null, `在 ${metaName(d.provider)} 打开 ↗`))
       : null))
 
-  const kicker = `${providerLabel(d.provider, isManual)} · ${modeLabel(d.mode)}${d.platform && d.platform !== modeLabel(d.mode) ? ` · ${d.platform}` : ''}`
+  const kicker = `${providerLabel(d.provider)} · ${modeLabel(d.mode)}${d.platform && d.platform !== modeLabel(d.mode) ? ` · ${d.platform}` : ''}`
   // 长按封面加书架（2026-12-22 第三轮）：主封面与关联作品小封面同样支持（local / offline 来源不绑定，仍走原有管理区）
   const heroWork = workOf({ ...d, titleAlt: (d.titleAlt && d.titleAlt[0]) || '' }, d.mode)
   const heroInShelf = !!shelfEntryFor(heroWork)
@@ -268,17 +254,14 @@ function heroBlock(d, route) {
 
 function manageBlock(d, ui) {
   const libItem = libraryMatch(d)
-  if (!libItem) {
-    if (d.manual) return null
-    return null
-  }
+  if (!libItem) return null
   const section = d.mode
   const key = libItem.key
   const origin = libItem.origin || 'tracker'
   const allCats = shelfCategories(section)
   const selectedCats = Array.isArray(libItem.categories) ? libItem.categories : []
   const autoTags = Array.isArray(libItem.tags) ? libItem.tags : []
-  const canRemove = origin === 'tracker' || origin === 'manual'
+  const canRemove = origin === 'tracker'
 
   const applyMeta = async (patch, okMsg) => {
     try {
@@ -421,8 +404,8 @@ function manageBlock(d, ui) {
         ? h('span', { class: 'sh-tip' }, '若当前已连接对应追踪站，移出时会同时尝试从远端收藏里移除。')
         : null)
     : h('div', { class: 'sh-tip mg-remove-note' }, origin === 'local'
-      ? '本地导入的作品由「本地」页管理：移除文件夹或取消导入后会从书架消失。'
-      : '离线下载的作品由「本地」页管理：清理离线缓存后会从书架消失。')
+      ? '本地导入的作品由「设置 → 本地管理」管理：移除文件夹或取消导入后会从书架消失。'
+      : '离线下载的作品由「设置 → 本地管理」管理：清理离线缓存后会从书架消失。')
 
   return h('section', { class: 'dt-sec mg-block', 'data-block': 'manage' },
     h('div', { class: 'dt-h2-row' },
@@ -564,7 +547,6 @@ function episodesBlock(d, ui) {
 // 本地导入 / 离线下载的章节文件列表
 function sourceChaptersBlock(d, route, ui) {
   if (d.provider !== 'local' && d.provider !== 'offline') return null
-  if (d.manual) return null
   const all = Array.isArray(d.chapters) ? d.chapters : []
   const limit = 12
   const open = !!ui.eps
@@ -628,19 +610,6 @@ function commentsBlock(d, route) {
 
 export function detailView(route) {
   const key = keyOf(route)
-  const manualLib = route.provider === 'local' ? findLib(route) : null
-  const isManual = !!(manualLib && manualLib.origin === 'manual')
-
-  // 手动添加的作品直接用本地库数据构造详情，不走网络 / 扫描缓存
-  if (isManual) {
-    const d = manualDetail(manualLib, route)
-    const ui = uiOf(key)
-    return h('div', { class: 'page detail-page', 'data-view': 'detail', 'data-state': 'ready', 'data-provider': 'local', 'data-mode': d.mode, 'data-id': String(d.id) },
-      backLink(route),
-      heroBlock(d, route),
-      manageBlock(d, ui))
-  }
-
   let st = C.detail[key]
   if (!st) {
     loadDetail(route)

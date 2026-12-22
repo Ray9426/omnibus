@@ -1,5 +1,5 @@
 // 书架首页：封面优先的个人书架。在线收藏、本地导入、离线下载统一上架；
-// 顶栏 添加 / 同步 / 就地搜索 / 四页签菜单（筛选 / 排序 / 显示 / 分组），每个板块独立记忆设置。
+// 顶栏 同步 / 就地搜索 / 四页签菜单（筛选 / 排序 / 显示 / 分组），每个板块独立记忆设置。
 import { h, S, SECTIONS, api, toast, requestRender, go, mount, shelfFocus } from '../core.js'
 import { icon } from '../icons.js'
 import { attachLongPress } from '../catalog.js'
@@ -23,8 +23,8 @@ function uiOf(section) {
   if (!UI[section]) {
     UI[section] = {
       panel: false, tab: 'filter', searchOpen: false, query: '', moreOpen: false,
-      addOpen: false, catEdit: false, catDel: '', catInput: '', syncing: false, checking: false,
-      ctx: null, randOrder: null, focusSearch: false, addError: '',
+      catEdit: false, catDel: '', catInput: '', syncing: false, checking: false,
+      ctx: null, randOrder: null, focusSearch: false,
     }
   }
   return UI[section]
@@ -40,7 +40,6 @@ function bindEsc() {
     for (const u of Object.values(UI)) {
       if (u.ctx) { u.ctx = null; changed = true }
       else if (u.moreOpen) { u.moreOpen = false; changed = true }
-      else if (u.addOpen) { u.addOpen = false; changed = true }
       else if (u.panel) {
         if (u.catEdit) { u.catEdit = false; u.catDel = '' } else u.panel = false
         changed = true
@@ -100,7 +99,7 @@ function decorateItem(section, item, view, allCats) {
   const unread = knownTotal > 0 ? Math.max(0, knownTotal - progress) : 0
   const hasUnread = unread > 0 || (knownTotal === 0 && progress === 0 && item.status !== 'completed')
   const readBefore = progress > 0 || !!item.resume || !!item.lastReadAt || item.status === 'completed'
-  const origin = item.origin || (item.src === 'local' ? 'manual' : item.src === 'offline' ? 'offline' : 'tracker')
+  const origin = item.origin || (item.src === 'local' ? 'local' : item.src === 'offline' ? 'offline' : 'tracker')
   const isLocal = origin === 'local'
   const isOfflineOnly = origin === 'offline' || item.src === 'offline'
   const sources = new Set()
@@ -297,7 +296,7 @@ function sourceBadgeOf(d, view) {
   if (it.src === 'bangumi') return { text: 'B', title: 'Bangumi' }
   if (it.src === 'anilist') return { text: 'A', title: 'AniList' }
   if (it.src === 'mal') return { text: 'M', title: 'MyAnimeList' }
-  return { text: '手', title: '手动添加' }
+  return null
 }
 
 function cardNode(section, d, view, idx, ui) {
@@ -333,7 +332,7 @@ function cardNode(section, d, view, idx, ui) {
     right.append(h('span', { class: 'sh-badge sh-badge-local', title: '本地导入' }, '本地'))
   }
   const sb = sourceBadgeOf(d, view)
-  if (sb) right.append(h('span', { class: `sh-badge sh-badge-src sh-src-${it.src || 'manual'}`, title: sb.title }, sb.text))
+  if (sb) right.append(h('span', { class: `sh-badge sh-badge-src sh-src-${it.src || 'tracker'}`, title: sb.title }, sb.text))
   if (d.r18) right.append(h('span', { class: 'sh-badge sh-badge-r18', title: 'R18 / 色情标记' }, 'R18'))
 
   const menuBtn = h('button', {
@@ -463,8 +462,7 @@ function buildResults(section, view, ui, animate = false) {
         h('div', { class: 'shelf-empty-sub' }, `把在追的${SECTIONS[section].label}加进来，或者导入本地文件、同步追踪站收藏，都会出现在这里。`),
         h('div', { class: 'shelf-empty-actions' },
           h('button', { class: 'btn btn-accent', type: 'button', onclick: () => go(`#/${section}/discover`) }, icon('discover', 16), h('span', null, '去发现')),
-          h('button', { class: 'btn btn-soft', type: 'button', 'data-act': 'empty-add', onclick: () => { ui.addOpen = true; requestRender() } }, icon('plus', 16), h('span', null, '添加作品')),
-          h('button', { class: 'btn btn-soft', type: 'button', onclick: () => go(`#/${section}/local`) }, icon('local', 16), h('span', null, '去本地导入'))),
+          h('button', { class: 'btn btn-soft', type: 'button', 'data-act': 'empty-local-settings', onclick: () => go('#/settings/local/folders') }, icon('local', 16), h('span', null, '去设置管理本地文件'))),
         h('div', { class: 'shelf-empty-hint' },
           active !== 'local' && provider && provider.connected
             ? '后台会自动同步你已连接追踪站的收藏。'
@@ -520,7 +518,6 @@ function headerNode(section, view, ui, updateResults) {
         ? h('button', { class: 'sh-menu-item', type: 'button', onclick: () => { ui.moreOpen = false; doSync(section, ui) } }, icon('refresh', 16), h('span', null, ui.syncing ? '同步中…' : '同步'))
         : null
       moreWrap.append(h('div', { class: 'sh-dropdown', role: 'menu' },
-        h('button', { class: 'sh-menu-item', type: 'button', onclick: () => { ui.moreOpen = false; ui.addOpen = true; requestRender() } }, icon('plus', 16), h('span', null, '添加作品')),
         syncItem,
         h('button', { class: 'sh-menu-item', type: 'button', onclick: () => { ui.moreOpen = false; doCheckUpdates(section, ui) } }, icon('bell', 16), h('span', null, ui.checking ? '检查更新中…' : '检查更新')),
         h('button', { class: 'sh-menu-item', type: 'button', onclick: () => { ui.moreOpen = false; resetAll() } }, icon('refresh', 16), h('span', null, '重置筛选与搜索'))))
@@ -588,10 +585,6 @@ function headerNode(section, view, ui, updateResults) {
   if (af > 0) filterBtn.append(h('span', { class: 'sh-fdot', title: `已启用 ${af} 项筛选` }))
 
   const actions = h('div', { class: 'sh-head-actions' },
-    h('button', {
-      class: 'btn btn-accent btn-sm sh-add-btn', type: 'button', 'data-act': 'add-work',
-      onclick: () => { ui.addOpen = true; ui.addError = ''; ui.panel = false; requestRender() },
-    }, icon('plus', 15), h('span', null, '添加作品')),
     syncBtn,
     searchBtn,
     filterBtn)
@@ -935,7 +928,7 @@ function contextMenuNode(section, view, ui) {
   const d = decorateItem(section, item, view, allCats)
   const close = () => { ui.ctx = null; requestRender() }
   const pRoute = playRoute(d)
-  const canRemove = d.origin === 'tracker' || d.origin === 'manual'
+  const canRemove = d.origin === 'tracker'
   const card = h('div', {
     class: 'sh-ctx', role: 'menu', style: { left: `${ctx.x}px`, top: `${ctx.y}px` },
     onclick: (e) => e.stopPropagation(),
@@ -1003,7 +996,7 @@ function contextMenuNode(section, view, ui) {
         ui.ctx = null
         await mutateItem(section, ui, () => api('lib:remove', { key: item.key }), `已移出书架：${item.title}`)
       }, ctx.confirm ? 'is-danger is-confirm' : 'is-danger')
-      : h('div', { class: 'sh-ctx-note' }, d.origin === 'local' ? '本地导入的作品请到「本地」页管理文件' : '离线下载的作品请到「本地」页管理缓存'))
+      : h('div', { class: 'sh-ctx-note' }, d.origin === 'local' ? '本地导入的作品请到「设置 → 本地管理」管理文件' : '离线下载的作品请到「设置 → 本地管理」管理缓存'))
   return card
 }
 
@@ -1033,55 +1026,6 @@ async function setItemStatus(section, ui, key, status) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// 添加作品弹窗
-// ---------------------------------------------------------------------------------------------------------------
-
-function addModalNode(section, ui) {
-  let titleEl, totalEl, statusEl
-  const close = () => { ui.addOpen = false; ui.addError = ''; requestRender() }
-  const submit = async (e) => {
-    e?.preventDefault?.()
-    const title = String(titleEl?.value || '').trim()
-    if (!title) { ui.addError = '标题不能为空'; requestRender(); return }
-    const total = totalEl?.value ? Math.max(0, Math.floor(Number(totalEl.value) || 0)) : 0
-    const status = statusEl?.value || 'planned'
-    try {
-      await api('lib:save', { mode: section, src: 'local', origin: 'manual', title, total, status })
-      await loadShelf()
-      ui.addOpen = false
-      ui.addError = ''
-      toast(`已添加到${SECTIONS[section].label}书架`)
-      requestRender()
-    } catch (err) {
-      ui.addError = friendlyError(err)
-      requestRender()
-    }
-  }
-  const card = h('form', { class: 'om-modal-card sh-add-card', onsubmit: submit, onclick: (e) => e.stopPropagation() },
-    h('div', { class: 'om-modal-head' },
-      h('span', null, `添加作品 · ${SECTIONS[section].label}`),
-      h('button', { class: 'pl-btn', type: 'button', 'aria-label': '关闭', onclick: close }, icon('x', 16))),
-    h('div', { class: 'om-modal-body' },
-      h('label', { class: 'sh-field' },
-        h('span', { class: 'field-label' }, '标题'),
-        titleEl = h('input', { class: 'input', type: 'text', placeholder: '作品标题（必填）', maxlength: '200', autofocus: true, value: '' })),
-      h('div', { class: 'sh-field-row' },
-        h('label', { class: 'sh-field' },
-          h('span', { class: 'field-label' }, `总${unitLabel(section)}数（可不填）`),
-          totalEl = h('input', { class: 'input', type: 'number', min: '0', step: '1', placeholder: '未知' })),
-        h('label', { class: 'sh-field' },
-          h('span', { class: 'field-label' }, '初始状态'),
-          statusEl = h('select', { class: 'select' },
-            ...STATUS_ORDER.map((st) => h('option', { value: st, selected: st === 'planned' ? true : null }, statusLabel(st, section)))))),
-      h('div', { class: 'sh-tip' }, '手动添加的作品会作为「在线收藏」出现在书架里；连载状态、分类、R18、书签、更新频率之后都能在详情页继续补。'),
-      ui.addError ? h('div', { class: 'form-error' }, ui.addError) : null,
-      h('div', { class: 'form-actions' },
-        h('button', { class: 'btn btn-soft btn-sm', type: 'button', onclick: close }, '取消'),
-        h('button', { class: 'btn btn-accent btn-sm', type: 'submit', 'data-act': 'submit-add' }, icon('plus', 14), h('span', null, '添加到书架')))))
-  return h('div', { class: 'om-modal is-open sh-add-modal', role: 'dialog', 'aria-label': '添加作品', onclick: close }, card)
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // 入口
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -1089,8 +1033,8 @@ export function homeView(section) {
   bindEsc()
   const ui = uiOf(section)
   const view = shelfView(section)
-  // 菜单 / 快捷菜单 / 添加弹窗打开时收起右下角板块方块，避免挡住浮层
-  if (typeof document !== 'undefined') document.body.classList.toggle('sec-dock-hidden', !!(ui.panel || ui.ctx || ui.addOpen))
+  // 菜单 / 快捷菜单打开时收起右下角板块方块，避免挡住浮层
+  if (typeof document !== 'undefined') document.body.classList.toggle('sec-dock-hidden', !!(ui.panel || ui.ctx))
   const all = decorateSection(section, view)
   // 失效的随机排序缓存 / 分组勾选及时清理
   if (view.sort === 'random' && !Array.isArray(ui.randOrder)) { /* 由 sortDecorated 需要时生成 */ }
@@ -1145,6 +1089,5 @@ export function homeView(section) {
   return h('div', { class: 'page shelf-page', 'data-view': 'shelf', 'data-section': section, 'data-display': view.mode, 'data-group': view.group },
     shell,
     ui.ctx ? contextMenuNode(section, view, ui) : null,
-    ui.ctx ? h('div', { class: 'sh-ctx-backdrop', onclick: () => { ui.ctx = null; requestRender() }, oncontextmenu: (e) => { e.preventDefault(); ui.ctx = null; requestRender() } }) : null,
-    ui.addOpen ? addModalNode(section, ui) : null)
+    ui.ctx ? h('div', { class: 'sh-ctx-backdrop', onclick: () => { ui.ctx = null; requestRender() }, oncontextmenu: (e) => { e.preventDefault(); ui.ctx = null; requestRender() } }) : null)
 }

@@ -199,11 +199,8 @@ export function searchView(section) {
   }
 
   return h('div', { class: 'page search-page', 'data-view': 'search', 'data-section': section },
-    h('p', { class: 'eyebrow' }, `${sec.label} · 搜索`),
     h('div', { class: 'dc-head' },
-      h('div', null,
-        h('h1', { class: 'page-title' }, '搜索'),
-        h('p', { class: 'page-sub' }, `按作品名搜索${sec.label}，结果来自 ${metaName(st.provider)}；点结果进详情，可以直接加入追${section === 'anime' ? '番' : section === 'manga' ? '漫' : '书'}。`)),
+      h('h1', { class: 'page-title' }, '搜索'),
       sourceBar()),
     form,
     body)
