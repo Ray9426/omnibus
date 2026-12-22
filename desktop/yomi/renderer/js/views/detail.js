@@ -7,6 +7,10 @@ import { D, loadShelf, friendlyError, statusLabel, unitLabel, STATUS_ORDER } fro
 import { C, metaName, fmtScore, fmtCount, modeLabel, unitOf, workOf, workCard, workGridNode, shelfEntryFor, addedBadge, bindWorkLongPress } from '../catalog.js'
 import { mediaOfDetail } from '../sources.js'
 import { openDownloadDialog, offlineHref } from '../download-dialog.js'
+import {
+  ensureDetailSource, isOnlineDetail, detailPlayLabel, sourceRowNode, sourceDirNode,
+  sourceStandaloneBlock, detailSourceContext,
+} from '../detail-source.js'
 import { registerAutoLoad, resetAutoLoadBlock } from '../autoload.js'
 import { toggleAvatarPreview } from '../avatar-preview.js'
 import {
@@ -118,7 +122,7 @@ async function openPlay(d) {
 }
 
 // 详情页入口 → 统一下载弹窗（在线作品；库里没有就先悄悄加入库，和「开始观看」一致）
-async function downloadFromDetail(d) {
+async function downloadFromDetail(d, srcState) {
   try {
     let libItem = libraryMatch(d)
     if (!libItem) {
@@ -130,6 +134,11 @@ async function downloadFromDetail(d) {
     openDownloadDialog({
       mode: d.mode, workKey: libItem.key, title: d.title || libItem.title || '未命名', cover: d.cover || libItem.cover || '',
       media: mediaOfDetail(d), progress: Number(libItem.progress) || 0, prefillIndices: [],
+      ...(srcState && detailSourceContext(srcState) ? {
+        sourceId: detailSourceContext(srcState).sourceId,
+        sourceName: detailSourceContext(srcState).sourceName,
+        sourceMediaId: detailSourceContext(srcState).mediaId,
+      } : {}),
     })
   } catch (e) {
     toast(`打开下载失败：${friendlyError(e)}`)
@@ -166,10 +175,11 @@ function hookDetailDl() {
   })
 }
 
-function playLabel(d, libItem) {
+function playLabel(d, libItem, srcState) {
   const unit = unitLabel(d.mode)
   const resume = libItem && libItem.resume
   const localish = d.provider === 'local' || d.provider === 'offline'
+  if (!localish && srcState) return detailPlayLabel(d, libItem, srcState)
   if (d.mode === 'anime') {
     if (resume && resume.ep != null && !localish) return `继续观看 · 第 ${resume.ep + 1} ${unit}`
     if (libItem && libItem.progress > 0 && (!libItem.total || libItem.progress < libItem.total)) return `继续观看 · 第 ${libItem.progress + 1} ${unit}`
@@ -240,7 +250,7 @@ function errorView(route, message) {
         h('a', { class: 'btn btn-ghost btn-sm', href: `#/${route.section}/home` }, '回库'))))
 }
 
-function heroBlock(d, route) {
+function heroBlock(d, route, srcState) {
   const libItem = libraryMatch(d)
   const added = !!libItem
   const localish = d.provider === 'local' || d.provider === 'offline'
@@ -252,11 +262,11 @@ function heroBlock(d, route) {
   if (d.author) scoreBits.push(h('span', { class: 'dt-score-meta' }, d.author))
 
   const playBtn = h('button', { class: 'btn btn-accent', type: 'button', 'data-act': 'watch', onclick: () => openPlay(d) },
-    icon('play', 16), h('span', null, playLabel(d, libItem)))
+    icon('play', 16), h('span', { class: 'dt-play-label' }, playLabel(d, libItem, srcState)))
 
   const actions = h('div', { class: 'dt-actions' },
     playBtn,
-    localish ? null : h('button', { class: 'btn btn-soft', type: 'button', 'data-act': 'download', onclick: () => downloadFromDetail(d) },
+    localish ? null : h('button', { class: 'btn btn-soft', type: 'button', 'data-act': 'download', onclick: () => downloadFromDetail(d, srcState) },
       icon('download', 16), h('span', null, '下载')),
     added
       ? [
@@ -306,7 +316,7 @@ function heroBlock(d, route) {
 // 书架管理区
 // ---------------------------------------------------------------------------------------------------------------
 
-function manageBlock(d, ui) {
+function manageBlock(d, ui, detailSt, srcState) {
   const libItem = libraryMatch(d)
   if (!libItem) return null
   const section = d.mode
@@ -328,20 +338,6 @@ function manageBlock(d, ui) {
     requestRender()
   }
 
-  const applyProgress = async (next) => {
-    const total = Number(libItem.total) || 0
-    const val = Math.max(0, Math.floor(Number(next) || 0))
-    try {
-      const saved = await api('lib:progress', { key, progress: val })
-      if (saved) mergeDItem(saved)
-      await loadShelf()
-      if (saved && total > 0 && val >= total) toast(`已完成「${saved.title || libItem.title}」`)
-    } catch (e) {
-      toast(`保存失败：${friendlyError(e)}`)
-    }
-    requestRender()
-  }
-
   const applySave = async (patch, okMsg) => {
     try {
       const saved = await api('lib:save', { key, ...patch })
@@ -356,23 +352,35 @@ function manageBlock(d, ui) {
 
   const total = Number(libItem.total) || 0
   const progress = Number(libItem.progress) || 0
+  const applyProgress = async (next) => {
+    const val = Math.max(0, Math.floor(Number(next) || 0))
+    try {
+      const saved = await api('lib:progress', { key, progress: val })
+      if (saved) mergeDItem(saved)
+      await loadShelf()
+      if (saved && total > 0 && val >= total) toast(`已完成「${saved.title || libItem.title}」`)
+    } catch (e) {
+      toast(`保存失败：${friendlyError(e)}`)
+    }
+    requestRender()
+  }
+  const legacyProgRow = srcState ? null : h('div', { class: 'mg-row' },
+    h('div', { class: 'mg-label' }, '进度'),
+    h('div', { class: 'mg-prog-row' },
+      h('button', { class: 'mg-step', type: 'button', title: '减 1', 'aria-label': '进度减一', onclick: () => applyProgress(Math.max(0, progress - 1)) }, '−'),
+      h('input', {
+        class: 'input mg-num', type: 'number', min: '0', max: total > 0 ? String(total) : undefined, step: '1',
+        value: String(progress), 'aria-label': `当前${unitLabel(section)}进度`,
+        onchange: (e) => applyProgress(e.target.value),
+      }),
+      h('span', { class: 'mg-prog-total' }, `/ ${total > 0 ? total : '未知'} ${unitLabel(section)}`),
+      h('button', { class: 'mg-step', type: 'button', title: '加 1', 'aria-label': '进度加一', onclick: () => applyProgress(Math.min(total > 0 ? total : 99999, progress + 1)) }, '+')))
 
   const statusSeg = h('div', { class: 'mg-seg', role: 'group', 'aria-label': '阅读 / 观看状态' },
     ...STATUS_ORDER.map((st) => h('button', {
       class: 'mg-seg-btn' + (libItem.status === st ? ' is-active' : ''), type: 'button', 'data-status': st,
       onclick: () => applySave({ status: st }, `状态已改为「${statusLabel(st, section)}」`),
     }, statusLabel(st, section))))
-
-  const progInput = h('input', {
-    class: 'input mg-num', type: 'number', min: '0', max: total > 0 ? String(total) : undefined, step: '1',
-    value: String(progress), 'aria-label': `当前${unitLabel(section)}进度`,
-    onchange: (e) => applyProgress(e.target.value),
-  })
-  const progRow = h('div', { class: 'mg-prog-row' },
-    h('button', { class: 'mg-step', type: 'button', title: '减 1', 'aria-label': '进度减一', onclick: () => applyProgress(Math.max(0, progress - 1)) }, '−'),
-    progInput,
-    h('span', { class: 'mg-prog-total' }, `/ ${total > 0 ? total : '未知'} ${unitLabel(section)}`),
-    h('button', { class: 'mg-step', type: 'button', title: '加 1', 'aria-label': '进度加一', onclick: () => applyProgress(Math.min(total > 0 ? total : 99999, progress + 1)) }, '+'))
 
   const scoreInput = h('input', {
     class: 'input mg-num mg-score', type: 'number', min: '0', max: '10', step: '0.5',
@@ -467,8 +475,12 @@ function manageBlock(d, ui) {
       h('span', { class: 'dt-h2-note' }, `来源：${ORIGIN_LABEL[origin] || '在线收藏'} · 点选即保存`)),
     h('div', { class: 'mg-row' },
       h('div', { class: 'mg-label' }, '状态'), statusSeg),
-    h('div', { class: 'mg-row' },
-      h('div', { class: 'mg-label' }, '进度'), progRow),
+    legacyProgRow,
+    srcState
+      ? h('div', { class: 'mg-row ds-row-wrap' },
+        h('div', { class: 'mg-label' }, '内容源'), sourceRowNode(srcState))
+      : null,
+    srcState ? sourceDirNode(srcState) : null,
     h('div', { class: 'mg-row' },
       h('div', { class: 'mg-label' }, '评分'),
       h('div', { class: 'mg-inline' }, scoreInput, h('span', { class: 'sh-tip' }, '0–10 分，留空为未评')),
@@ -712,6 +724,7 @@ export function detailView(route) {
   hookDetailDl()
   refreshDetailDl(st, route)
   const ui = uiOf(key)
+  const srcState = isOnlineDetail(d) ? ensureDetailSource(d, route, st) : null
   const c = d.comments
   registerAutoLoad(`work:${route.section}:${route.provider}:${route.id}`, {
     hasMore: () => !!(c && c.hasMore),
@@ -722,8 +735,9 @@ export function detailView(route) {
   })
   return h('div', { class: 'page detail-page', 'data-view': 'detail', 'data-state': 'ready', 'data-provider': d.provider, 'data-mode': d.mode, 'data-id': String(d.id) },
     backLink(route),
-    heroBlock(d, route),
-    manageBlock(d, ui),
+    heroBlock(d, route, srcState),
+    manageBlock(d, ui, st, srcState),
+    !libraryMatch(d) && srcState ? sourceStandaloneBlock(d, route, srcState) : null,
     summaryBlock(d, ui),
     infoBlock(d),
     charsBlock(d, ui),

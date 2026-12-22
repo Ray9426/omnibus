@@ -4,7 +4,7 @@ import { h, api, toast, go } from './core.js'
 import { icon } from './icons.js'
 import {
   installedSources, chapterLabel, normalizeExtDetail, parseExtLink, makeExtLink, linkKeyOf,
-  mediaOfDetail, preferredOf, setPreferred, srcTypeOf,
+  mediaOfDetail, preferredOf, setPreferred, srcTypeOf, srcPrefCounts, srcSortMode, readWorkSource, readWorkLast,
 } from './sources.js'
 
 export const unitWord = (mode) => (mode === 'anime' ? '集' : mode === 'manga' ? '话' : '章')
@@ -291,7 +291,7 @@ export function openDownloadDialog(opts = {}) {
     }
     // 2) 现有规则自动匹配（中文优先 + 记住用过的源）
     try {
-      const m = await api('ext:autoMatch', { media, mode, preferred: preferredOf(srcTypeOf(mode)) || undefined })
+      const m = await api('ext:autoMatch', { media, mode, preferred: preferredOf(srcTypeOf(mode)) || undefined, prefCounts: srcPrefCounts(srcTypeOf(mode)), sortMode: srcSortMode() })
       if (!m || !m.best) throw new Error('没有找到匹配的源，可以点「换源」手动选择')
       const best = m.best
       const ed = await api('ext:detail', { sourceId: best.sourceId, media: { title: workTitle, url: best.item.url, cover } })
@@ -581,10 +581,22 @@ export function openDownloadDialog(opts = {}) {
       selectOnly(Array.from({ length: n }, (_, i) => i).filter((i) => !done.has(i)))
       state.note = `已勾选未下载的 ${state.selected.size} ${unit}`
     } else if (kind === 'watched') {
-      const watched = Math.max(0, Math.floor(Number(opts.progress) || 0))
-      if (!watched) { selectOnly([]); state.note = `还没有看过记录，无法使用「仅已看」（当前进度 0 ${unit}）`; paintFoot(); return }
-      selectOnly(Array.from({ length: Math.min(n, watched) }, (_, i) => i))
-      state.note = `已勾选已看的第 1 到第 ${Math.min(n, watched)} ${unit}`
+      // 第十轮：优先按「当前源实际打开过的章节集合」勾选；老数据回退到连续进度
+      const last = workKey ? readWorkLast(workKey) : null
+      const ent = last ? readWorkSource(workKey, last.sourceId, last.mediaId) : null
+      let picked = null
+      if (ent && ent.exists && ent.opened.length) picked = ent.opened.filter((i) => i >= 0 && i < n)
+      else if (ent && ent.exists && !ent.opened.length) picked = []
+      if (picked) {
+        if (!picked.length) { selectOnly([]); state.note = `当前源还没有打开过的章节，无法使用「仅已看」`; paintFoot(); return }
+        selectOnly(picked)
+        state.note = `已勾选当前源实际打开过的 ${state.selected.size} ${unit}`
+      } else {
+        const watched = Math.max(0, Math.floor(Number(opts.progress) || 0))
+        if (!watched) { selectOnly([]); state.note = `还没有看过记录，无法使用「仅已看」（当前进度 0 ${unit}）`; paintFoot(); return }
+        selectOnly(Array.from({ length: Math.min(n, watched) }, (_, i) => i))
+        state.note = `已勾选已看的第 1 到第 ${Math.min(n, watched)} ${unit}`
+      }
     }
     paintFoot()
   }

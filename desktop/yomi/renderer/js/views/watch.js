@@ -7,6 +7,7 @@ import { C, modeLabel } from '../catalog.js'
 import {
   resolveSource, ensureLibraryItem, chapterLabel, installedSources, pinSource, linkKeyOf,
   preferredOf, srcTypeOf, danmakuSettings, LS, runtimeLabel, mediaOfDetail,
+  readWorkSource, hasWorkSourceState, markSourceOpened, saveSourceResume, syncLibraryProgress,
 } from '../sources.js'
 import { DanmakuLayer } from '../danmaku.js'
 import { attachStream, fmtTime, parseSubtitle, activeCue } from '../player.js'
@@ -523,17 +524,27 @@ function applyResolved(st, res, { initial = false } = {}) {
     return
   }
   renderEpList(st)
+  const online = st.route.provider !== 'local' && st.route.provider !== 'offline'
   const resume = st.item.resume || null
   const curProgress = Number(st.item.progress) || 0
+  const hasPerSource = online && st.item && hasWorkSourceState(st.item.key)
+  const srcEntry = hasPerSource ? readWorkSource(st.item.key, res.sourceId, res.mediaId) : null
   let ep = 0
   let pos = 0
   if (initial) {
     const routeEp = st.route.ep != null ? Number(st.route.ep) : NaN
     const epPos = Number.isFinite(routeEp)
-      ? st.chapters.findIndex((c) => Number(c && (c.sourceIndex != null ? c.sourceIndex : c.index)) === routeEp)
+      ? (routeEp >= 0 && routeEp < st.chapters.length ? routeEp : st.chapters.findIndex((c) => Number(c && (c.sourceIndex != null ? c.sourceIndex : c.index)) === routeEp))
       : -1
     if (epPos >= 0) {
+      // 点其他章节：显式指定集数，从头开始；点当前话 / 继续按钮走 route 无 ep，下面从该源断点续
       ep = epPos
+    } else if (hasPerSource) {
+      if (srcEntry && srcEntry.exists && srcEntry.current >= 0 && srcEntry.current < st.chapters.length) {
+        ep = srcEntry.current
+        const r = srcEntry.resume
+        pos = r && Number(r.ep) === ep ? Math.max(0, Number(r.pos) || 0) : 0
+      }
     } else if (resume && resume.ep != null && resume.ep >= 0 && resume.ep < st.chapters.length) {
       ep = resume.ep
       pos = Number(resume.pos) || 0
@@ -546,6 +557,20 @@ function applyResolved(st, res, { initial = false } = {}) {
   st.root.dataset.state = 'ready'
   st.root.dataset.source = res.sourceId
   playEpisode(st, ep, { startPos: pos })
+}
+
+function noteEpisodeOpened(st, idx) {
+  if (!st.item || !st.resolved) return
+  if (st.route.provider === 'local' || st.route.provider === 'offline') return
+  const entry = markSourceOpened(st.item.key, st.resolved.sourceId, st.resolved.mediaId, idx)
+  const count = entry.opened.length
+  st.item = { ...st.item, progress: count }
+  updateLibraryBadges(st)
+  syncLibraryProgress(st.item.key, count).then((saved) => {
+    if (!saved || st.destroyed || !st.item) return
+    st.item = { ...st.item, ...saved }
+    updateLibraryBadges(st)
+  }).catch(() => {})
 }
 
 function dlInfoOf(st, idx) {
@@ -614,6 +639,7 @@ async function playEpisode(st, idx, { startPos = 0 } = {}) {
   resetPlayer(st)
   st.currentEp = idx
   highlightEp(st)
+  noteEpisodeOpened(st, idx)
   const c = st.chapters[idx]
   const label = chapterLabel(c)
   st.titleEl.textContent = `第 ${idx + 1} ${epUnit(st.route.section)} · ${label}`
@@ -741,29 +767,12 @@ async function switchVideo(st, i) {
   }
 }
 
-async function markProgress(st, n) {
-  if (!st.item) return
-  const cur = Number(st.item.progress) || 0
-  if (n <= cur) return
-  try {
-    const saved = await api('lib:progress', { key: st.item.key, progress: n })
-    if (saved) st.item = { ...st.item, ...saved }
-    await loadShelf()
-    st.item = (D.items || []).find((x) => x.key === st.item.key) || st.item
-    updateLibraryBadges(st)
-    toast(`已记录：看完第 ${n} ${epUnit(st.route.section)}`)
-  } catch (e) {
-    toast(`进度保存失败：${friendlyError(e)}`)
-  }
-}
-
 async function finishEpisode(st) {
   if (st.epDone || st.destroyed) return
   st.epDone = true
   const idx = st.currentEp
   st.skipEndBtn.classList.remove('is-show')
   saveResume(st, true)
-  await markProgress(st, idx + 1)
   if (st.destroyed) return
   const autoNext = S.settings?.player?.autoNext !== false
   if (idx + 1 < st.chapters.length) {
@@ -795,6 +804,9 @@ function saveResume(st, force) {
   st.resumeAt = now
   const resume = { ep: st.currentEp, pos: Math.round(pos * 10) / 10, dur: Math.round(dur * 10) / 10 }
   st.item.resume = { ...resume, at: now }
+  if (st.resolved && st.route.provider !== 'local' && st.route.provider !== 'offline') {
+    saveSourceResume(st.item.key, st.resolved.sourceId, st.resolved.mediaId, resume)
+  }
   api('lib:resume', { key: st.item.key, resume }).catch(() => {})
 }
 

@@ -85,8 +85,12 @@ function parseAny(bytes, repoUrl) {
 function autoWeight(h, preferred) {
   return h.score + (h.sourceId === preferred ? 0.04 : 0) + (/^zh/i.test(String(h.lang || '')) ? 0.03 : 0)
 }
-function rankAuto(hits, preferred) {
-  return hits.slice().sort((a, b) => autoWeight(b, preferred) - autoWeight(a, preferred) || b.score - a.score)
+function rankAuto(hits, preferred, prefCounts = null, sortMode = 'pref') {
+  const rule = (a, b) => autoWeight(b, preferred) - autoWeight(a, preferred) || b.score - a.score
+  if (sortMode === 'rule') return hits.slice().sort(rule)
+  // 第十轮：默认「源偏好计数优先」，计数相同再走原有规则（全局偏好源 > 中文源 > 匹配分）
+  const cnt = (h) => Number(prefCounts && prefCounts[h.sourceId]) || 0
+  return hits.slice().sort((a, b) => cnt(b) - cnt(a) || rule(a, b))
 }
 // 自动匹配用的搜索关键词：名字原样优先；再去掉副标题 / 全角波浪线后的短标题兜底
 // （有的源搜索很死板，「无职转生 ～到了异世界就拿出真本事～」搜不到，「无职转生」能搜到）
@@ -400,7 +404,7 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
   // Finds an AniList title in the installed sources, the way the Android app picks a source for a tracker entry.
   // Searches the sources in parallel (a few at a time), ranks every result with the title matcher and returns the
   // best hit at or above the matcher's threshold. `preferred` wins ties.
-  async function autoMatch({ media, mode, sourceIds, preferred }) {
+  async function autoMatch({ media, mode, sourceIds, preferred, prefCounts = null, sortMode = 'pref' }) {
     const type = mode === 'anime' ? 'anime' : mode === 'novel' ? 'novel' : 'manga'
     const langs = settings().extensions?.autoLangs || ['zh', 'all', 'en']
     let list = (await loadInstalled()).filter((x) => x.type === type)
@@ -424,8 +428,8 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
     }
     const queue = [...list]
     await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => { for (let s; (s = queue.shift()); ) await Promise.race([one(s), new Promise((r) => setTimeout(r, 30000))]) }))
-    // 重制版排序：记住用过的源 > 中文源 > 匹配分（见 rankAuto）
-    const sorted = rankAuto(hits, preferred)
+    // 重制版排序：偏好计数优先（可切规则优先）> 记住用过的源 > 中文源 > 匹配分（见 rankAuto）
+    const sorted = rankAuto(hits, preferred, prefCounts, sortMode)
     return { best: sorted[0] || null, hits: sorted, failed, tried: list.length, names: names.length, queries: queries.length }
   }
 

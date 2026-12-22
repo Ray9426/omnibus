@@ -6,6 +6,7 @@ import { D, loadShelf, friendlyError } from '../data.js'
 import { C, modeLabel } from '../catalog.js'
 import {
   resolveSource, ensureLibraryItem, chapterLabel, installedSources, pinSource, linkKeyOf, srcTypeOf, LS, runtimeLabel, mediaOfDetail,
+  readWorkSource, hasWorkSourceState, markSourceOpened, saveSourceResume, syncLibraryProgress,
 } from '../sources.js'
 import { openDownloadDialog, offlineHref } from '../download-dialog.js'
 
@@ -209,7 +210,10 @@ function applyResolved(st, res, { initial = false } = {}) {
   }
   renderToc(st)
   if (!st.tocQuery) st.tocCount.textContent = `共 ${st.chapters.length} ${st.isNovel ? '章' : '话'}`
+  const online = st.route.provider !== 'local' && st.route.provider !== 'offline'
   const resume = st.item.resume || null
+  const hasPerSource = online && hasWorkSourceState(st.item.key)
+  const srcEntry = hasPerSource ? readWorkSource(st.item.key, res.sourceId, res.mediaId) : null
   let ch = 0
   let start = {}
   const routeCh = st.route.ep != null ? Number(st.route.ep) : NaN
@@ -221,6 +225,13 @@ function applyResolved(st, res, { initial = false } = {}) {
   }
   if (initial && routePos >= 0) {
     ch = routePos
+  } else if (initial && hasPerSource) {
+    if (srcEntry && srcEntry.exists && srcEntry.current >= 0 && srcEntry.current < st.chapters.length) {
+      ch = srcEntry.current
+      const r = srcEntry.resume
+      if (st.isNovel) start = { pct: r && Number(r.ch) === ch ? Number(r.pct) || 0 : 0, fromResume: !!(r && Number(r.ch) === ch) }
+      else start = { page: r && Number(r.ch) === ch ? Number(r.page) || 0 : 0, fromResume: !!(r && Number(r.ch) === ch) }
+    }
   } else if (initial && resume && resume.ch != null && resume.ch >= 0 && resume.ch < st.chapters.length) {
     ch = resume.ch
     if (st.isNovel) start = { pct: Number(resume.pct) || 0, fromResume: true }
@@ -305,30 +316,28 @@ function saveResume(st, force) {
   if (st.isNovel) resume = { ch: st.currentCh, pct: Math.round(clamp(st.novelPct || 0, 0, 1) * 1000) / 1000 }
   else resume = { ch: st.currentCh, page: st.page || 0, total: (st.pages || []).length }
   st.item.resume = { ...resume, at: now }
+  if (st.resolved && st.route.provider !== 'local' && st.route.provider !== 'offline') {
+    saveSourceResume(st.item.key, st.resolved.sourceId, st.resolved.mediaId, resume)
+  }
   api('lib:resume', { key: st.item.key, resume }).catch(() => {})
 }
 
-async function markProgress(st, n) {
-  if (!st.item) return
-  const cur = Number(st.item.progress) || 0
-  const unit = st.isNovel ? '章' : '话'
-  if (n <= cur) return
-  try {
-    const saved = await api('lib:progress', { key: st.item.key, progress: n })
-    if (saved) st.item = { ...st.item, ...saved }
-    await loadShelf()
-    st.item = (D.items || []).find((x) => x.key === st.item.key) || st.item
-    toast(`已记录：看完第 ${n} ${unit}`)
-  } catch (e) {
-    toast(`进度保存失败：${friendlyError(e)}`)
-  }
+function noteChapterOpened(st, idx) {
+  if (!st.item || !st.resolved) return
+  if (st.route.provider === 'local' || st.route.provider === 'offline') return
+  const entry = markSourceOpened(st.item.key, st.resolved.sourceId, st.resolved.mediaId, idx)
+  const count = entry.opened.length
+  st.item = { ...st.item, progress: count }
+  syncLibraryProgress(st.item.key, count).then((saved) => {
+    if (!saved || st.destroyed || !st.item) return
+    st.item = { ...st.item, ...saved }
+  }).catch(() => {})
 }
 
 function finishChapter(st) {
   if (st.chDone || st.currentCh < 0) return
   st.chDone = true
   saveResume(st, true)
-  markProgress(st, st.currentCh + 1)
   st.endBar?.classList.add('is-visible')
 }
 
@@ -342,6 +351,7 @@ async function openChapter(st, idx, { page = 0, pct = 0, fromResume = false, fro
   st.pages = []
   st.lastCue = null
   resetDlForChapter(st)
+  noteChapterOpened(st, idx)
   if (st.resumeTimer) { clearTimeout(st.resumeTimer); st.resumeTimer = 0 }
   const c = st.chapters[idx]
   const unit = st.isNovel ? '章' : '话'
@@ -369,7 +379,6 @@ async function openChapter(st, idx, { page = 0, pct = 0, fromResume = false, fro
 function stepChapter(st, delta) {
   const next = (st.currentCh || 0) + delta
   if (next < 0 || next >= (st.chapters || []).length) return
-  if (delta > 0) markProgress(st, st.currentCh + 1) // 点「下一章/下一话」也算读完当前章
   openChapter(st, next, { page: 0, pct: 0 })
 }
 

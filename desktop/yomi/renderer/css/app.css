@@ -1323,6 +1323,58 @@ html[data-mode="dark"] .sh-cover-foot .sh-title { text-shadow: 0 1px 3px color-m
 .mg-step:hover { border-color: var(--accent); color: var(--accent); }
 .mg-num { width: 76px; height: 32px; text-align: center; padding: 0 6px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .mg-prog-total { font-size: 12.5px; color: var(--text-3); }
+
+/* 第十轮：详情页内容源行 + 悬浮源列表 + 进度目录 */
+.ds-row-wrap { align-items: center; }
+.ds-row { flex: 1; min-width: 200px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.ds-src-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; max-width: 100%; padding: 6px 11px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 13px; cursor: pointer; text-align: left; }
+.ds-src-btn:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ds-src-name { min-width: 0; max-width: 240px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-src-count { flex: none; font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.ds-src-runtime { opacity: .9; }
+.ds-src-caret { flex: none; font-size: 11px; color: var(--text-3); }
+.ds-total { font-size: 12.5px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ds-state-text { font-size: 13px; color: var(--text-3); }
+.ds-dir-shell:empty { display: none; }
+.ds-dir { position: relative; height: 380px; max-height: 380px; overflow-y: auto; padding: 4px; display: flex; flex-direction: column; gap: 1px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); }
+.ds-dir-item { flex: none; width: 100%; display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left; font-size: 13.5px; line-height: 1.45; cursor: pointer; }
+.ds-dir-item:hover { background: var(--surface-2); }
+.ds-dir-no { flex: none; width: 28px; text-align: right; font-size: 12.5px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.ds-dir-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-dir-item.is-watched .ds-dir-no { color: var(--text-3); font-weight: 600; }
+.ds-dir-item.is-watched .ds-dir-title { color: var(--text-3); }
+.ds-dir-item.is-current { background: var(--accent-soft); }
+.ds-dir-item.is-current .ds-dir-no,
+.ds-dir-item.is-current .ds-dir-title { color: var(--accent); font-weight: 800; }
+.ds-dir-dl { flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); color: var(--accent); font-size: 11px; font-weight: 600; }
+.ds-standalone > .ds-row { margin-top: 2px; }
+
+.ds-pop { position: fixed; z-index: 1200; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-2); color: var(--text); }
+.ds-pop-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.ds-pop-title { font-size: 12.5px; font-weight: 700; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-sort-btn { margin-left: auto; flex: none; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.ds-sort-btn:hover { border-color: var(--accent); color: var(--accent); }
+.ds-pop-x, .ds-pop-back { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 3px; border: 0; background: transparent; color: var(--text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; border-radius: 7px; padding: 3px 5px; }
+.ds-pop-x:hover, .ds-pop-back:hover { background: var(--surface-2); color: var(--text); }
+.ds-pop-body { min-height: 0; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.ds-pop-item { flex: none; width: 100%; display: flex; align-items: center; gap: 7px; padding: 8px 9px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text); text-align: left; font-size: 13px; cursor: pointer; }
+.ds-pop-item:hover { background: var(--surface-2); }
+.ds-pop-item.is-current { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 24%, transparent); }
+.ds-pop-item-name { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-pop-item-count { flex: none; font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.ds-pop-progress, .ds-pop-empty, .ds-pop-hint { padding: 7px 9px; font-size: 12px; line-height: 1.5; color: var(--text-3); }
+.ds-pop-foot { flex: none; display: flex; padding: 8px 10px; border-top: 1px solid var(--border); }
+.ds-manual-btn { width: 100%; justify-content: center; }
+.ds-search-src { width: 100%; height: 32px; }
+.ds-search-row { flex: none; display: flex; gap: 6px; align-items: center; }
+.ds-search-input { flex: 1; min-width: 0; height: 32px; }
+.ds-search-results { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; min-height: 48px; }
+.ds-search-result { flex: none; width: 100%; display: flex; align-items: center; gap: 9px; padding: 5px 7px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left; font-size: 13px; cursor: pointer; }
+.ds-search-result:hover:not(:disabled) { background: var(--surface-2); }
+.ds-search-result > .wk-letter { position: relative; inset: auto; flex: none; width: 30px; height: 40px; border-radius: 6px; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+.ds-search-result img { flex: none; width: 30px; height: 40px; object-fit: cover; border-radius: 6px; }
+.ds-search-result:has(img) > .wk-letter { display: none; }
+.ds-search-result-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mg-inline { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mg-toggles { margin-left: auto; }
 .mg-toggle { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px; font-weight: 600; color: var(--text-2); }

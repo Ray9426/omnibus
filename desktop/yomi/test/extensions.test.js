@@ -379,6 +379,20 @@ test('manager.rankAuto: 中文源优先，但「记住用过的源」优先于�
   assert.equal(mgr.autoWeight({ sourceId: 'x', lang: 'zh', score: 1 }, 'x'), 1.07)
 })
 
+test('manager.rankAuto: 第十轮偏好计数优先，计数相同回落原规则；切换匹配优先后忽略计数', () => {
+  const hits = [
+    { sourceId: 'zh', lang: 'zh', score: 1, item: { url: '/zh' } },
+    { sourceId: 'ja', lang: 'ja', score: 0.96, item: { url: '/ja' } },
+    { sourceId: 'zh2', lang: 'zh', score: 1, item: { url: '/zh2' } },
+  ]
+  const counts = { ja: 3, zh2: 1, zh: 0 }
+  assert.deepEqual(mgr.rankAuto(hits, 'zh', counts).map((h) => h.sourceId), ['ja', 'zh2', 'zh'], '默认按计数降序；同计数再走原规则')
+  assert.deepEqual(mgr.rankAuto(hits, 'zh', counts, 'pref').map((h) => h.sourceId), ['ja', 'zh2', 'zh'])
+  assert.deepEqual(mgr.rankAuto(hits, 'zh', counts, 'rule').map((h) => h.sourceId), ['zh', 'zh2', 'ja'], '匹配优先模式与旧规则一致')
+  assert.deepEqual(mgr.rankAuto(hits, 'zh', { ja: 1, zh2: 1, zh: 0 }, 'pref').map((h) => h.sourceId), ['zh2', 'ja', 'zh'], '计数相同时回落全局偏好/中文源/匹配分')
+  assert.deepEqual(mgr.rankAuto(hits, 'zh').map((h) => h.sourceId), ['zh', 'zh2', 'ja'], '不传计数时保持旧行为')
+})
+
 test('manager.matchQueries: 完整标题之外补充去掉副标题的短标题兜底', () => {
   const qs = mgr.matchQueries({ title: { english: '无职转生 ～到了异世界就拿出真本事～', romaji: '無職転生 ～異世界行ったら本気だす～' } })
   assert.equal(qs[0], '无职转生 ～到了异世界就拿出真本事～')

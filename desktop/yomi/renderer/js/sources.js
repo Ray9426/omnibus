@@ -33,6 +33,205 @@ export function setPreferred(type, sourceId) {
   if (sourceId) LS.set(`om.src.${type}`, sourceId)
 }
 
+// ---- 第十轮：详情页选源 / 每源进度断点 / 源偏好计数 ------------------------------------------------
+const WORK_SRC_KEY = 'om.workSrc.v1'
+const SRC_PREF_KEY = 'om.srcPref.v1'
+
+export const chapterUnit = (mode) => (mode === 'anime' ? '集' : mode === 'novel' ? '章' : '话')
+export const workKeyOfDetail = (d, libItem) => (libItem && libItem.key) || `${d.mode}:${d.provider}-${String(d.id)}`
+
+export function srcSortMode() {
+  const o = LS.getJson(SRC_PREF_KEY, {})
+  return o && o.sortMode === 'rule' ? 'rule' : 'pref'
+}
+export function setSrcSortMode(mode) {
+  const o = LS.getJson(SRC_PREF_KEY, {})
+  o.sortMode = mode === 'rule' ? 'rule' : 'pref'
+  LS.setJson(SRC_PREF_KEY, o)
+}
+export function srcPrefCounts(type) {
+  const o = LS.getJson(SRC_PREF_KEY, {})
+  const c = o && o.counts && o.counts[type]
+  return c && typeof c === 'object' ? c : {}
+}
+export function bumpSrcPref(type, sourceId) {
+  if (!type || !sourceId) return 0
+  const o = LS.getJson(SRC_PREF_KEY, {})
+  if (!o.counts || typeof o.counts !== 'object') o.counts = {}
+  if (!o.counts[type] || typeof o.counts[type] !== 'object') o.counts[type] = {}
+  o.counts[type][sourceId] = (Number(o.counts[type][sourceId]) || 0) + 1
+  LS.setJson(SRC_PREF_KEY, o)
+  return o.counts[type][sourceId]
+}
+
+function readWorkSrcAll() {
+  const all = LS.getJson(WORK_SRC_KEY, {})
+  return all && typeof all === 'object' ? all : {}
+}
+function writeWorkSrcAll(all) { LS.setJson(WORK_SRC_KEY, all) }
+function emptyProgress(mediaId = '') {
+  return { mediaId: String(mediaId || ''), current: -1, opened: [], resume: null, updatedAt: 0 }
+}
+function normProgress(raw, mediaId) {
+  const exists = !!(raw && typeof raw === 'object' && String(raw.mediaId || '') === String(mediaId))
+  if (!exists) return { exists: false, ...emptyProgress(mediaId) }
+  const opened = Array.isArray(raw.opened)
+    ? [...new Set(raw.opened.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0))].sort((a, b) => a - b)
+    : []
+  const current = Number.isInteger(Number(raw.current)) && Number(raw.current) >= 0 ? Number(raw.current) : -1
+  return { exists: true, mediaId: String(mediaId), current, opened, resume: raw.resume && typeof raw.resume === 'object' ? raw.resume : null, updatedAt: Number(raw.updatedAt) || 0 }
+}
+export function hasWorkSourceState(workKey) {
+  return !!readWorkSrcAll()[workKey]
+}
+export function readWorkSource(workKey, sourceId, mediaId) {
+  const all = readWorkSrcAll()
+  const w = all[workKey]
+  return normProgress(w && w.sources ? w.sources[sourceId] : null, mediaId)
+}
+export function readWorkLast(workKey) {
+  const all = readWorkSrcAll()
+  const w = all[workKey]
+  return w && w.last && w.last.sourceId ? { sourceId: w.last.sourceId, mediaId: String(w.last.mediaId || '') } : null
+}
+export function setWorkLastSource(workKey, sourceId, mediaId) {
+  if (!workKey || !sourceId || !mediaId) return
+  const all = readWorkSrcAll()
+  const w = all[workKey] || (all[workKey] = { last: null, sources: {} })
+  if (!w.sources || typeof w.sources !== 'object') w.sources = {}
+  const prev = w.sources[sourceId]
+  if (!prev || String(prev.mediaId || '') !== String(mediaId)) {
+    if (!prev || String(prev.mediaId || '') === '') {
+      const cur = normProgress(prev, mediaId)
+      w.sources[sourceId] = { mediaId: String(mediaId), current: cur.current, opened: cur.opened, resume: cur.resume, updatedAt: cur.updatedAt }
+    } else {
+      w.sources[sourceId] = emptyProgress(mediaId)
+    }
+  }
+  w.last = { sourceId: String(sourceId), mediaId: String(mediaId) }
+  writeWorkSrcAll(all)
+}
+export function markSourceOpened(workKey, sourceId, mediaId, idx) {
+  const n = Number(idx)
+  if (!workKey || !sourceId || !mediaId || !Number.isInteger(n) || n < 0) return emptyProgress(mediaId)
+  const all = readWorkSrcAll()
+  const w = all[workKey] || (all[workKey] = { last: null, sources: {} })
+  if (!w.sources || typeof w.sources !== 'object') w.sources = {}
+  const prev = normProgress(w.sources[sourceId], mediaId)
+  const sameCurrent = prev.exists && prev.current === n
+  const entry = {
+    mediaId: String(mediaId),
+    current: n,
+    opened: [...new Set([...(prev.exists ? prev.opened : []), n])].sort((a, b) => a - b),
+    resume: sameCurrent ? prev.resume : null,
+    updatedAt: Date.now(),
+  }
+  w.sources[sourceId] = entry
+  w.last = { sourceId: String(sourceId), mediaId: String(mediaId) }
+  writeWorkSrcAll(all)
+  return { exists: true, ...entry }
+}
+export function saveSourceResume(workKey, sourceId, mediaId, resume) {
+  if (!workKey || !sourceId || !mediaId) return
+  const all = readWorkSrcAll()
+  const w = all[workKey] || (all[workKey] = { last: null, sources: {} })
+  if (!w.sources || typeof w.sources !== 'object') w.sources = {}
+  const prev = normProgress(w.sources[sourceId], mediaId)
+  w.sources[sourceId] = {
+    mediaId: String(mediaId),
+    current: prev.exists ? prev.current : -1,
+    opened: prev.exists ? prev.opened : [],
+    resume: resume || null,
+    updatedAt: Date.now(),
+  }
+  if (!w.last) w.last = { sourceId: String(sourceId), mediaId: String(mediaId) }
+  writeWorkSrcAll(all)
+}
+
+// 源列表 / 自动匹配统一排序：偏好计数优先（默认）或匹配规则优先（全局偏好源 > 中文源 > 匹配分）
+export function rankSourceHits(hits, type) {
+  const list = Array.isArray(hits) ? hits.slice() : []
+  const pref = preferredOf(type)
+  const counts = srcPrefCounts(type)
+  const mode = srcSortMode()
+  const weight = (h) => (Number(h && h.score) || 0) + (h && h.sourceId === pref ? 0.04 : 0) + (/^zh/i.test(String((h && h.lang) || '')) ? 0.03 : 0)
+  return list.sort((a, b) => {
+    if (mode !== 'rule') {
+      const d = (Number(counts[b && b.sourceId]) || 0) - (Number(counts[a && a.sourceId]) || 0)
+      if (d) return d
+    }
+    return weight(b) - weight(a) || (Number(b && b.score) || 0) - (Number(a && a.score) || 0)
+  })
+}
+
+export async function extDetailOf(sourceId, item, fallbackTitle, cover) {
+  return fetchExtDetail(sourceId, item, fallbackTitle, cover)
+}
+
+// 全部同类型已装源逐个自动匹配（无视 autoLangs 过滤），命中后取详情拿章节数；边完成边回调
+export async function matchAllSources(d, { onProgress, onHit } = {}) {
+  const type = srcTypeOf(d.mode)
+  const all = await installedSources(type)
+  const total = all.length
+  if (!total) return { list: [], tried: 0, total: 0 }
+  const media = mediaOfDetail(d)
+  const preferred = preferredOf(type) || undefined
+  const prefCounts = srcPrefCounts(type)
+  const sortMode = srcSortMode()
+  const out = []
+  let done = 0
+  let cursor = 0
+  const say = () => { try { onProgress && onProgress({ done, total }) } catch { /* 忽略 */ } }
+  say()
+  async function one(s) {
+    try {
+      const m = await api('ext:autoMatch', { media, mode: d.mode, sourceIds: [s.id], preferred, prefCounts, sortMode })
+      const h = m && Array.isArray(m.hits) ? m.hits[0] : null
+      if (!h || !h.item) return
+      let detail = null
+      try { detail = await extDetailOf(s.id, { mediaId: h.item.url }, d.title || '', (h.item && h.item.cover) || d.cover || '') } catch { detail = null }
+      const chapters = (detail && Array.isArray(detail.chapters)) ? detail.chapters : []
+      if (!chapters.length) return
+      const hit = {
+        sourceId: s.id, sourceName: s.name || h.sourceName || s.id, lang: s.lang || h.lang || '',
+        runtime: runtimeLabel(s), score: Number(h.score) || 0, item: h.item, detail, chapters, count: chapters.length,
+      }
+      out.push(hit)
+      try { onHit && onHit(hit) } catch { /* 忽略 */ }
+    } catch { /* 单源失败不展示 */ }
+  }
+  async function worker() {
+    for (;;) {
+      const i = cursor++
+      if (i >= all.length) return
+      await one(all[i])
+      done++
+      say()
+    }
+  }
+  // 保持现有并发（3 个一批），但每完成一个源就回调一条
+  await Promise.all(Array.from({ length: Math.min(3, total) }, worker))
+  return { list: rankSourceHits(out, type), tried: total, total }
+}
+
+// 库条目的 progress 跟随当前选中源已看数；total 保持作品原值不变
+export async function syncLibraryProgress(workKey, progress) {
+  const item = (D.items || []).find((i) => i.key === workKey)
+  if (!item) return null
+  const val = Math.max(0, Math.floor(Number(progress) || 0))
+  if (Number(item.progress) === val) return item
+  try {
+    const saved = await api('lib:progress', { key: workKey, progress: val })
+    if (saved) {
+      const idx = (D.items || []).findIndex((i) => i.key === saved.key)
+      if (idx >= 0) D.items[idx] = { ...D.items[idx], ...saved }
+      await loadShelf()
+      return (D.items || []).find((i) => i.key === workKey) || saved
+    }
+  } catch { /* 忽略 */ }
+  return null
+}
+
 // 保存在本地库 links 里的值：ext:<sourceId>:<mediaId>（mediaId 可能含冒号，只切第一段）
 export function parseExtLink(raw) {
   const s = typeof raw === 'string' ? raw : ''
@@ -154,7 +353,7 @@ export async function resolveSource(item, d, { onProgress, ignoreSaved = false }
 
   say('auto', '正在自动匹配源…')
   const preferred = preferredOf(type) || undefined
-  const m = await api('ext:autoMatch', { media: mediaOfDetail(d), mode: item.mode, preferred })
+  const m = await api('ext:autoMatch', { media: mediaOfDetail(d), mode: item.mode, preferred, prefCounts: srcPrefCounts(type), sortMode: srcSortMode() })
   if (!m || !m.best) {
     const have = await installedSources(type)
     const noun = type === 'anime' ? '动画' : type === 'manga' ? '漫画' : '小说'
