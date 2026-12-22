@@ -14,6 +14,10 @@ import {
   effectiveLanguage, shelfFieldsFromDetail,
 } from '../shelf-common.js'
 
+// 书架闪屏修复（2026-12-22）：卡片入场动画只在「首次进入书架页」播放一次，页内控件触发的重渲染不再重放；
+// panelOpenPrev 用来判断四页签菜单是「刚打开」还是「已打开后切页签 / 改选项」，后者不重放菜单入场动画。
+const panelOpenPrev = {}
+
 const UI = {}
 function uiOf(section) {
   if (!UI[section]) {
@@ -407,7 +411,7 @@ function cardNode(section, d, view, idx, ui) {
 // 结果区（分组标签排 + 网格 / 空态）
 // ---------------------------------------------------------------------------------------------------------------
 
-function buildResults(section, view, ui) {
+function buildResults(section, view, ui, animate = false) {
   const viewWithSec = { ...view, _section: section }
   const all = decorateSection(section, view)
   const filtered = all.filter((d) => passesFilters(d, view.filters, ui.query))
@@ -489,7 +493,7 @@ function buildResults(section, view, ui) {
   }
 
   const grid = h('div', {
-    class: `shelf-grid is-${view.mode}${view.cols > 0 && view.mode !== 'list' ? ' is-fixed-cols' : ''}`,
+    class: `shelf-grid is-${view.mode}${view.cols > 0 && view.mode !== 'list' ? ' is-fixed-cols' : ''}${animate ? ' is-enter' : ''}`,
     'data-mode': view.mode, 'data-count': String(shown.length),
   })
   if (view.cols > 0 && view.mode !== 'list') grid.style.setProperty('--cols', String(view.cols))
@@ -875,7 +879,7 @@ function groupTab(section, view) {
       }, '清空分组勾选')))
 }
 
-function sheetNode(section, view, ui) {
+function sheetNode(section, view, ui, animate = false) {
   const all = decorateSection(section, view)
   const tabs = [
     ['filter', '筛选', 'filter'],
@@ -902,7 +906,7 @@ function sheetNode(section, view, ui) {
 
   return [
     h('div', { class: 'sh-sheet-backdrop', onclick: () => { ui.panel = false; ui.catEdit = false; ui.catDel = ''; requestRender() } }),
-    h('aside', { class: 'sh-sheet', role: 'dialog', 'aria-label': '书架菜单', 'data-tab': ui.tab, onclick: (e) => e.stopPropagation() },
+    h('aside', { class: 'sh-sheet' + (animate ? ' is-enter' : ''), role: 'dialog', 'aria-label': '书架菜单', 'data-tab': ui.tab, onclick: (e) => e.stopPropagation() },
       tabsEl, body),
   ]
 }
@@ -1097,9 +1101,14 @@ export function homeView(section) {
 
   const resultsHost = h('div', { class: 'sh-results' })
   let shell = null
+  // 首次进入书架页（从其他页面 / 切板块 / 启动）才播放卡片入场动画；同一页内控件点击（筛选 / 排序 / 显示 / 分组 / 搜索 / 菜单等）
+  // 引发的重渲染不再重放入场动画，否则整面封面墙每次点击都会从透明淡入，看起来像闪屏。
+  const freshEntry = S.renderedKey !== `home:${section}`
+  const sheetJustOpened = !!ui.panel && !panelOpenPrev[section]
+  panelOpenPrev[section] = !!ui.panel
 
-  const updateResults = () => {
-    const nodes = buildResults(section, view, ui)
+  const updateResults = (animate = false) => {
+    const nodes = buildResults(section, view, ui, animate)
     mount(resultsHost, ...nodes)
     const grid = resultsHost.querySelector('.shelf-grid')
     const count = grid ? Number(grid.dataset.count) || 0 : 0
@@ -1113,9 +1122,9 @@ export function homeView(section) {
   const header = headerNode(section, view, ui, updateResults)
   shell = h('div', { class: 'shelf-shell' },
     header,
-    ui.panel ? sheetNode(section, view, ui) : null,
+    ui.panel ? sheetNode(section, view, ui, sheetJustOpened) : null,
     resultsHost)
-  updateResults()
+  updateResults(freshEntry)
 
   // 「去书架页」定位：从发现 / 搜索 / 详情长按已在书架的作品点「去书架页」→ 滚到该卡片并高亮 1.5s（被筛选隐藏时只停在书架页）
   if (shelfFocus.key) {

@@ -981,8 +981,9 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; }
 
 .sh-card {
   position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: 14px; cursor: pointer; outline: 0;
-  animation: shCardIn .24s ease both; animation-delay: calc(var(--i, 0) * 10ms);
 }
+/* 入场动画只在首次进入书架页时播放（grid 带 .is-enter）；页内筛选 / 排序 / 分组 / 显示等控件重渲染不再重放 */
+.shelf-grid.is-enter .sh-card { animation: shCardIn .24s ease both; animation-delay: calc(var(--i, 0) * 10ms); }
 @keyframes shCardIn { from { opacity: 0; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: none; } }
 .sh-cover {
   position: relative; aspect-ratio: 2 / 3; border-radius: 14px; overflow: hidden; background: var(--surface-2);
@@ -1113,8 +1114,8 @@ html[data-mode="dark"] .sh-cover-foot .sh-title { text-shadow: 0 1px 3px color-m
   position: absolute; z-index: 30; right: 0; top: 52px; width: min(390px, calc(100vw - 40px));
   max-height: calc(100vh - 152px); overflow-y: auto; display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-2);
-  animation: shSheetIn .16s ease both;
 }
+.sh-sheet.is-enter { animation: shSheetIn .16s ease both; }
 @keyframes shSheetIn { from { opacity: 0; transform: translateY(-5px) scale(.985); } to { opacity: 1; transform: none; } }
 .sh-sheet-tabs {
   position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 2px;
@@ -1313,7 +1314,7 @@ html[data-mode="dark"] .sh-cover-foot .sh-title { text-shadow: 0 1px 3px color-m
   .sh-sync-btn span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sh-card, .sh-sheet, .sh-dropdown, .sh-ctx { animation: none; }
+  .shelf-grid.is-enter .sh-card, .sh-sheet.is-enter, .sh-dropdown, .sh-ctx { animation: none; }
   .sh-card:hover .sh-cover, .sh-card:focus-visible .sh-cover { transform: none; }
 }
 
