@@ -48,6 +48,7 @@ export function applyTheme(settings = {}, opts = {}) {
   d.dataset.theme = id
   d.dataset.mode = mode
   d.dataset.colorMode = current.colorMode
+  d.classList.toggle('hc', !!(settings && settings.highContrast))
   d.style.colorScheme = mode
   applied = id
   if (changed) setTimeout(() => d.classList.remove('theme-switching'), 260)

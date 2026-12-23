@@ -110,8 +110,14 @@ if (gotLock) app.whenReady().then(() => {
     dialogs: {
       folder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory'] })).filePaths[0],
       file: async (kind) => {
-        const filters = { video: ['mkv', 'mp4', 'webm', 'avi', 'mov'], comic: ['cbz', 'zip'], epub: ['epub', 'txt'] }[kind]
+        const filters = { video: ['mkv', 'mp4', 'webm', 'avi', 'mov'], comic: ['cbz', 'zip'], epub: ['epub', 'txt'], backup: ['json'] }[kind]
         return (await dialog.showOpenDialog(win, { properties: ['openFile'], filters: filters && [{ name: kind, extensions: filters }] })).filePaths[0]
+      },
+      saveText: async ({ defaultName = 'backup.json', filters = [{ name: 'JSON', extensions: ['json'] }], content = '' } = {}) => {
+        const r = await dialog.showSaveDialog(win, { defaultPath: defaultName, filters })
+        if (r.canceled || !r.filePath) return null
+        require('fs').writeFileSync(r.filePath, content, 'utf8')
+        return r.filePath
       },
       openDataDir: () => shell.openPath(app.getPath('userData')),
       openDownloads: () => shell.openPath(api.downloads.root),
@@ -145,10 +151,21 @@ if (gotLock) app.whenReady().then(() => {
       if (action === 'progress') return winx.setProgress(typeof arg === 'number' ? arg : -1)
       if (action === 'checkUpdates') return winx.checkUpdates()
       if (action === 'installUpdate') return winx.installUpdate()
+      if (action === 'preset') {
+        const w = Number(arg && arg.width) || 1360, h = Number(arg && arg.height) || 860
+        if (win.isMaximized()) win.unmaximize()
+        win.setSize(Math.max(960, w), Math.max(640, h))
+        win.center()
+        return win.getBounds()
+      }
     }
     return null
   })
   Menu.setApplicationMenu(null)
+  // 本地自动备份：启动后检查一次，此后每小时检查一次（按 intervalDays 节流）
+  const autoBackupTick = () => { try { api.call('backup:autoCheck', {}).catch(() => {}) } catch { /* 忽略 */ } }
+  setTimeout(autoBackupTick, 15000)
+  setInterval(autoBackupTick, 60 * 60 * 1000).unref?.()
   createWindow()
   if (isWin) winx.handleLaunch(process.argv, false) // file / jump-list / aniyomi:// arguments of the first launch
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow())

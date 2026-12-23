@@ -23,21 +23,36 @@ const NOVEL_THEMES = {
 function loadReaderPrefs() {
   const p = LS.getJson('om.reader.prefs', null) || {}
   const nw = p.novel && p.novel.width != null ? Number(p.novel.width) : NaN
+  const mode = p.mangaMode === 'webtoon' ? 'webtoon' : p.mangaMode === 'double' ? 'double' : (p.dualPage ? 'double' : 'single')
   return {
-    mangaMode: p.mangaMode === 'webtoon' ? 'webtoon' : 'single',
+    mangaMode: mode,
     mangaFit: p.mangaFit === 'width' ? 'width' : 'contain',
+    dualPage: mode === 'double',
+    zoom: clamp(Number(p.zoom) || 1, 0.5, 3),
+    rotate: [0, 90, 180, 270].includes(Number(p.rotate)) ? Number(p.rotate) : 0,
+    preload: p.preload !== false,
     novel: {
       size: clamp(Number(p.novel?.size) || 18, 14, 28),
       line: clamp(Number(p.novel?.line) || 1.9, 1.4, 2.6),
       // 2026-12-22 第三轮：版心默认 0 = 跟随窗口铺满（不再固定 720px）；手动点过「窄 / 宽」后按像素值保存
       width: Number.isFinite(nw) ? (nw > 0 ? clamp(nw, 520, 4000) : 0) : 0,
       theme: NOVEL_THEMES[p.novel?.theme] ? p.novel.theme : 'default',
+      progressBar: p.novel?.progressBar !== false,
+      paginate: !!p.novel?.paginate,
     },
   }
 }
 function saveReaderPrefs(st) {
-  LS.setJson('om.reader.prefs', { mangaMode: st.prefs.mangaMode, mangaFit: st.prefs.mangaFit, novel: st.prefs.novel })
+  st.prefs.dualPage = st.prefs.mangaMode === 'double'
+  LS.setJson('om.reader.prefs', {
+    mangaMode: st.prefs.mangaMode, mangaFit: st.prefs.mangaFit, dualPage: st.prefs.dualPage,
+    zoom: st.prefs.zoom, rotate: st.prefs.rotate, preload: st.prefs.preload, novel: st.prefs.novel,
+  })
 }
+const MARKS_KEY = 'om.reader.bookmarks'
+function readAllMarks() { try { const m = JSON.parse(localStorage.getItem(MARKS_KEY) || '{}'); return m && typeof m === 'object' ? m : {} } catch { return {} } }
+function marksOf(st) { const m = readAllMarks(); const k = st.item?.key || st.key; return Array.isArray(m[k]) ? m[k] : [] }
+function writeMarks(st, list) { const all = readAllMarks(); const k = st.item?.key || st.key; all[k] = list.slice(-30); try { localStorage.setItem(MARKS_KEY, JSON.stringify(all)) } catch { /* 忽略 */ } }
 
 async function loadWorkDetail(route) {
   if (route.provider === 'local') return api('local:detail', { section: route.section, id: route.id })
@@ -67,11 +82,15 @@ function build(st) {
   // 漫画工具条
   if (!st.isNovel) {
     st.btnSingle = h('button', { class: 'seg-btn', type: 'button', 'data-mode': 'single', onclick: () => setMangaMode(st, 'single') }, '单页')
+    st.btnDouble = h('button', { class: 'seg-btn', type: 'button', 'data-mode': 'double', onclick: () => setMangaMode(st, 'double') }, '双页')
     st.btnWebtoon = h('button', { class: 'seg-btn', type: 'button', 'data-mode': 'webtoon', onclick: () => setMangaMode(st, 'webtoon') }, '条漫')
     st.btnFit = h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'fit', onclick: () => toggleFit(st) }, '适应高度')
+    st.btnZoomOut = h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'zoom-out', title: '缩小', onclick: () => changeZoom(st, -0.25) }, '−')
+    st.btnZoomIn = h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'zoom-in', title: '放大', onclick: () => changeZoom(st, 0.25) }, '+')
+    st.btnRotate = h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'rotate', title: '顺时针旋转 90°', onclick: () => rotatePage(st) }, '旋转')
     st.topActions.append(
-      h('div', { class: 'seg', role: 'group', 'aria-label': '阅读模式' }, st.btnSingle, st.btnWebtoon),
-      st.btnFit)
+      h('div', { class: 'seg', role: 'group', 'aria-label': '阅读模式' }, st.btnSingle, st.btnDouble, st.btnWebtoon),
+      st.btnFit, st.btnZoomOut, st.btnZoomIn, st.btnRotate)
   } else {
     st.btnNovelPrefs = h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'novel-prefs', onclick: () => { st.prefsOpen = !st.prefsOpen; renderNovelPrefs(st) } }, icon('settings', 15), h('span', null, '阅读设置'))
     st.topActions.append(st.btnNovelPrefs)
@@ -82,10 +101,15 @@ function build(st) {
   st.btnSrc = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'switch-source', onclick: () => openSrcModal(st) }, icon('refresh', 15), h('span', null, '换源'))
   st.btnDl = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'download', title: '打开下载弹窗（选集 / 批量）', onclick: () => downloadCurrent(st) }, icon('download', 15), h('span', null, '下载'))
   st.topActions.append(st.btnToc, st.btnPrevCh, st.btnNextCh)
+  st.btnMark = h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'add-mark', title: '在当前页 / 当前进度加书签', onclick: () => addMark(st) }, icon('bookmark', 15), h('span', null, '加书签'))
+  st.btnMarks = h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'list-marks', onclick: () => toggleMarks(st) }, h('span', null, '书签'))
+  st.topActions.append(st.btnMark, st.btnMarks)
   if (st.btnDl) st.topActions.append(st.btnDl)
   if (st.btnSrc) st.topActions.append(st.btnSrc)
 
   st.top = h('div', { class: 'rd-top' }, st.backBtn, h('div', { class: 'rd-top-info' }, st.elTitle, st.elSub), st.topActions)
+  st.marksEl = h('div', { class: 'rd-novel-prefs rd-marks-panel' })
+  st.rootMarksHost = st.marksEl
 
   // 小说阅读设置面板
   st.novelPrefsEl = h('div', { class: 'rd-novel-prefs' })
@@ -105,7 +129,7 @@ function build(st) {
   st.center = h('div', { class: 'rd-center', 'data-state': 'loading' })
   st.body = h('div', { class: 'rd-main' }, st.tocEl, h('div', { class: 'rd-stage' }, st.content, st.center))
   st.root = h('div', { class: 'reader-page', 'data-view': 'read', 'data-mode': route.section, 'data-state': 'loading', 'data-id': route.id },
-    st.top, st.novelPrefsEl, st.body)
+    st.top, st.novelPrefsEl, st.marksEl, st.body)
 
   st.srcModal = h('div', { class: 'om-modal', 'data-role': 'src-modal' })
   st.root.appendChild(st.srcModal)
@@ -142,12 +166,77 @@ function syncTopButtons(st) {
   if (st.btnPrevCh) st.btnPrevCh.disabled = !(at > 0)
   if (st.btnNextCh) st.btnNextCh.disabled = !(n && at >= 0 && at < n - 1)
   if (st.btnSingle) st.btnSingle.classList.toggle('is-active', st.prefs.mangaMode === 'single')
+  if (st.btnDouble) st.btnDouble.classList.toggle('is-active', st.prefs.mangaMode === 'double')
   if (st.btnWebtoon) st.btnWebtoon.classList.toggle('is-active', st.prefs.mangaMode === 'webtoon')
   if (st.btnFit) {
-    st.btnFit.style.display = st.prefs.mangaMode === 'single' ? '' : 'none'
+    st.btnFit.style.display = st.prefs.mangaMode === 'single' || st.prefs.mangaMode === 'double' ? '' : 'none'
     st.btnFit.textContent = st.prefs.mangaFit === 'width' ? '适应宽度' : '适应高度'
   }
+  if (st.btnZoomOut) st.btnZoomOut.style.display = st.prefs.mangaMode === 'webtoon' ? 'none' : ''
+  if (st.btnZoomIn) st.btnZoomIn.style.display = st.prefs.mangaMode === 'webtoon' ? 'none' : ''
+  if (st.btnRotate) st.btnRotate.style.display = st.prefs.mangaMode === 'webtoon' ? 'none' : ''
   if (st.btnToc) st.btnToc.classList.toggle('is-active', !!st.tocOpen)
+}
+function applyMangaTransform(st) {
+  const tf = `scale(${st.prefs.zoom || 1}) rotate(${st.prefs.rotate || 0}deg)`
+  for (const im of [st.singleImg, st.pairImg]) if (im) im.style.transform = tf
+}
+function changeZoom(st, d) {
+  st.prefs.zoom = clamp(Math.round(((st.prefs.zoom || 1) + d) * 100) / 100, 0.5, 3)
+  saveReaderPrefs(st); applyMangaTransform(st); toast(`缩放 ${Math.round(st.prefs.zoom * 100)}%`)
+}
+function rotatePage(st) {
+  st.prefs.rotate = ((Number(st.prefs.rotate) || 0) + 90) % 360
+  saveReaderPrefs(st); applyMangaTransform(st); toast(`旋转 ${st.prefs.rotate}°`)
+}
+function marksLabel(m) {
+  const unit = m.mode === 'novel' ? '章' : '话'
+  const base = `第 ${m.ch + 1} ${unit}`
+  if (m.mode === 'novel') return `${base} · ${Math.round((m.pct || 0) * 100)}%`
+  return `${base} · 第 ${(m.page || 0) + 1} 页`
+}
+function toggleMarks(st) {
+  st.marksOpen = !st.marksOpen
+  renderMarks(st)
+}
+function renderMarks(st) {
+  if (!st.marksEl) return
+  st.marksEl.classList.toggle('is-open', !!st.marksOpen)
+  if (!st.marksOpen) return
+  const list = marksOf(st)
+  st.marksEl.replaceChildren(
+    h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '书签列表'),
+      h('span', { class: 'rd-pref-val' }, `${list.length} 条`)),
+    ...(list.length ? list.slice().reverse().map((m, ri) => {
+      const i = list.length - 1 - ri
+      return h('div', { class: 'rd-pref-row' },
+        h('span', { class: 'rd-pref-label' }, marksLabel(m), h('span', { style: { opacity: '.65', marginLeft: '6px', fontSize: '11px' } }, new Date(m.at || 0).toLocaleString())),
+        h('div', { class: 'ext-inline-fields' },
+          h('button', { class: 'btn btn-soft btn-sm', type: 'button', onclick: () => jumpMark(st, m) }, '跳转'),
+          h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { const next = marksOf(st).filter((x) => x.id !== m.id); writeMarks(st, next); renderMarks(st); toast('已删除书签') } }, '删除')))
+    }) : [h('div', { class: 'set-hint' }, '还没有书签；在阅读时点「加书签」记录当前页 / 当前进度。')]))
+}
+function addMark(st) {
+  if (!st.item || st.currentCh < 0) { toast('章节还没加载完'); return }
+  const mode = st.isNovel ? 'novel' : 'manga'
+  const m = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, ch: st.currentCh, mode, at: Date.now(), title: chapterLabel(st.chapters[st.currentCh]) }
+  if (mode === 'novel') m.pct = Math.round(clamp(st.novelPct || 0, 0, 1) * 1000) / 1000
+  else m.page = st.page || 0
+  const all = marksOf(st)
+  if (all.some((x) => x.ch === m.ch && (mode === 'novel' ? Math.abs((x.pct || 0) - m.pct) < 0.005 : x.page === m.page))) { toast('当前位置已经加过书签了'); return }
+  writeMarks(st, [...all, m])
+  toast(`已加书签：${marksLabel(m)}`)
+}
+function jumpMark(st, m) {
+  if (!st.chapters || m.ch < 0 || m.ch >= st.chapters.length) { toast('这个书签对应的章节已不存在'); return }
+  st.marksOpen = false; renderMarks(st)
+  if (m.ch === st.currentCh && st.root.dataset.state === 'ready') {
+    if (st.isNovel && st.novelScroll) { const max = st.novelScroll.scrollHeight - st.novelScroll.clientHeight; st.novelScroll.scrollTop = (m.pct || 0) * Math.max(0, max) }
+    else setPage(st, m.page || 0)
+    return
+  }
+  if (st.isNovel) openChapter(st, m.ch, { pct: m.pct || 0, fromUser: true })
+  else openChapter(st, m.ch, { page: m.page || 0, fromUser: true })
 }
 
 function toggleToc(st) {
@@ -416,7 +505,10 @@ function stepChapter(st, delta) {
 // ---- 漫画 -----------------------------------------------------------------------------------------------------------------
 async function loadMangaChapter(st, chapter, { page = 0, fromResume = false } = {}) {
   let urls
-  if (st.route.provider === 'local') {
+  const chIdx = st.currentCh
+  const cached = st.preloadMap && st.preloadMap.get(chIdx)
+  if (cached && cached.length) urls = cached
+  else if (st.route.provider === 'local') {
     urls = await api('local:pages', { file: chapter.file, path: chapter.file })
   } else if (st.route.provider === 'offline') {
     urls = await api('dl:pages', { id: st.route.id, index: chapter.sourceIndex != null ? chapter.sourceIndex : chapter.index })
@@ -432,6 +524,23 @@ async function loadMangaChapter(st, chapter, { page = 0, fromResume = false } = 
   st.root.dataset.state = 'ready'
   const startPage = fromResume ? clamp(page, 0, urls.length - 1) : clamp(page, 0, urls.length - 1)
   renderManga(st, urls, startPage, { fromResume })
+  prefetchNextManga(st, chIdx + 1)
+}
+// 章节预加载：当前章节渲染完成后，后台取下一话的图片地址列表（只预取地址，不渲染）
+function prefetchNextManga(st, nextIdx) {
+  if (!st.prefs.preload || st.route.provider === 'local' || st.route.provider === 'offline') return
+  if (!st.chapters || nextIdx < 0 || nextIdx >= st.chapters.length) return
+  if (!st.preloadMap) st.preloadMap = new Map()
+  if (st.preloadMap.has(nextIdx)) return
+  const c = st.chapters[nextIdx]
+  st.preloadMap.set(nextIdx, []) // 占位防重复
+  const sourceId = st.resolved && st.resolved.sourceId
+  if (!sourceId) return
+  api('ext:pages', { sourceId, chapter: c }).then((pages) => {
+    if (st.destroyed) return
+    const urls = (Array.isArray(pages) ? pages : []).map((p) => (typeof p === 'string' ? p : p && p.url)).filter(Boolean)
+    if (urls.length) st.preloadMap.set(nextIdx, urls); else st.preloadMap.delete(nextIdx)
+  }).catch(() => { try { st.preloadMap.delete(nextIdx) } catch { /* 忽略 */ } })
 }
 
 function renderManga(st, urls, startPage, { fromResume = false } = {}) {
@@ -462,6 +571,9 @@ function renderManga(st, urls, startPage, { fromResume = false } = {}) {
     })
     scroll.append(st.endBar)
     st.novelScroll = null
+    st.singleImg = null
+    st.pairImg = null
+    st.singleEl = null
     content.append(scroll)
     content.classList.add('is-webtoon')
     st.page = startPage
@@ -492,18 +604,23 @@ function renderManga(st, urls, startPage, { fromResume = false } = {}) {
       goPage()
     })
   } else {
-    const img = h('img', { class: 'rd-page-img', src: urls[startPage], alt: `第 ${startPage + 1} 页`, draggable: 'false', onerror: () => { st.imgBroken = true; toast('这一页图片加载失败，翻到下一页试试') } })
-    const single = h('div', { class: 'rd-single' + (st.prefs.mangaFit === 'width' ? ' is-width' : '') },
-      img,
+    const isDouble = st.prefs.mangaMode === 'double'
+    const mkImg = (cls, alt) => h('img', { class: cls, src: urls[startPage], alt, draggable: 'false', onerror: () => { st.imgBroken = true; toast('这一页图片加载失败，翻到下一页试试') } })
+    const img = mkImg('rd-page-img', `第 ${startPage + 1} 页`)
+    const pairImg = isDouble ? mkImg('rd-page-img rd-pair-img', `第 ${startPage + 2} 页`) : null
+    const single = h('div', { class: 'rd-single' + (st.prefs.mangaFit === 'width' ? ' is-width' : '') + (isDouble ? ' is-double' : '') },
+      h('div', { class: 'rd-page-pair' }, img, pairImg),
       h('button', { class: 'rd-zone is-left', type: 'button', 'aria-label': '上一页', onclick: () => flipPage(st, -1) }),
       h('button', { class: 'rd-zone is-right', type: 'button', 'aria-label': '下一页', onclick: () => flipPage(st, 1) }))
     content.append(single)
     content.classList.remove('is-webtoon')
     st.singleImg = img
+    st.pairImg = pairImg
     st.singleEl = single
     st.novelScroll = null
     st.mangaKey = null
     setPage(st, startPage, { fromResume })
+    applyMangaTransform(st)
     requestAnimationFrame(() => { if (!st.destroyed) st.singleEl?.classList.add('is-ready') })
   }
   content.append(st.pageBar)
@@ -516,8 +633,12 @@ function setPage(st, p, { fromResume = false } = {}) {
   if (!n) return
   const next = clamp(p, 0, n - 1)
   st.page = next
-  if (st.pageIndicator) st.pageIndicator.textContent = `${next + 1} / ${n}`
+  const dbl = st.prefs.mangaMode === 'double' && st.pairImg
+  if (st.pageIndicator) st.pageIndicator.textContent = dbl ? `${next + 1}${next + 1 < n ? `–${next + 2}` : ''} / ${n}` : `${next + 1} / ${n}`
   if (st.singleImg) st.singleImg.src = st.pages[next]
+  if (st.pairImg) {
+    if (next + 1 < n) { st.pairImg.style.display = ''; st.pairImg.src = st.pages[next + 1] } else { st.pairImg.style.display = 'none' }
+  }
   if (st.singleEl) st.singleEl.classList.toggle('at-first', next <= 0)
   if (fromResume && next > 0) toast(`已从第 ${next + 1} 页继续阅读`)
   saveResume(st, true)
@@ -528,7 +649,8 @@ function flipPage(st, delta) {
   if (st.prefs.mangaMode === 'webtoon') return
   const n = (st.pages || []).length
   const cur = st.page || 0
-  const next = cur + delta
+  const step = st.prefs.mangaMode === 'double' ? 2 : 1
+  const next = cur + delta * step
   if (next < 0) { toast('已经是第一页'); return }
   if (next >= n) { finishChapter(st); toast('已经是最后一页，点「下一话」继续'); return }
   setPage(st, next)
@@ -538,6 +660,7 @@ function setMangaMode(st, mode) {
   if (st.prefs.mangaMode === mode) return
   const curPage = st.page || 0
   st.prefs.mangaMode = mode
+  st.prefs.dualPage = mode === 'double'
   saveReaderPrefs(st)
   syncTopButtons(st)
   if (st.pages && st.pages.length) renderManga(st, st.pages, curPage, {})
@@ -566,7 +689,11 @@ function renderNovelPrefs(st) {
     h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '字号'), mk('A−', 'sm', () => { np.size = clamp(np.size - 1, 14, 28); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) }), h('span', { class: 'rd-pref-val' }, `${np.size}px`), mk('A+', 'lg', () => { np.size = clamp(np.size + 1, 14, 28); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) })),
     h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '行距'), mk('紧', 'tighter', () => { np.line = clamp(Math.round((np.line - 0.1) * 10) / 10, 1.4, 2.6); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) }), h('span', { class: 'rd-pref-val' }, String(np.line)), mk('松', 'looser', () => { np.line = clamp(Math.round((np.line + 0.1) * 10) / 10, 1.4, 2.6); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) })),
     h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '版心'), mk('窄', 'narrow', () => { const cur = Math.min(4000, Math.max(520, np.width || Math.round(st.novelBody?.clientWidth || 720))); np.width = Math.min(4000, Math.max(520, cur - 60)); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) }), h('span', { class: 'rd-pref-val' }, np.width > 0 ? `${np.width}px` : '铺满'), mk('宽', 'wide', () => { const cur = Math.min(4000, Math.max(520, np.width || Math.round(st.novelBody?.clientWidth || 720))); np.width = Math.min(4000, cur + 60); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) })),
-    h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '底色'), h('div', { class: 'seg', role: 'group', 'aria-label': '阅读底色' }, ...themeBtns)))
+    h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '底色'), h('div', { class: 'seg', role: 'group', 'aria-label': '阅读底色' }, ...themeBtns)),
+    h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '章节进度条'),
+      h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'toggle-progress', onclick: () => { np.progressBar = !np.progressBar; saveReaderPrefs(st); renderNovelPrefs(st); if (st.currentCh >= 0) openChapter(st, st.currentCh, { pct: st.novelPct || 0 }) } }, np.progressBar !== false ? '显示中' : '已隐藏')),
+    h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '长章分页'),
+      h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'toggle-paginate', onclick: () => { np.paginate = !np.paginate; saveReaderPrefs(st); renderNovelPrefs(st); if (st.currentCh >= 0) openChapter(st, st.currentCh, { pct: st.novelPct || 0 }) } }, np.paginate ? '已开启（每 40 段一屏）' : '关闭（连续滚动）')))
 }
 
 function applyNovelStyle(st) {
@@ -626,7 +753,39 @@ function renderNovel(st, html, { pct = 0, fromResume = false } = {}) {
   st.applyStyle = () => applyNovelStyle(st)
   applyNovelStyle(st)
   st.chPctEl = h('span', { class: 'rd-pct' }, '0%')
-  st.content.append(h('div', { class: 'rd-novel-foot' }, st.chPctEl))
+  st.novelSlider = h('input', {
+    class: 'rd-novel-range', type: 'range', min: '0', max: '1000', step: '1', value: String(Math.round(clamp(pct, 0, 1) * 1000)), 'aria-label': '章节进度', 'data-role': 'novel-progress',
+    oninput: (e) => {
+      const max = scroll.scrollHeight - scroll.clientHeight
+      if (max > 2) scroll.scrollTop = (Number(e.target.value) / 1000) * max
+    },
+  })
+  const footKids = []
+  if (st.prefs.novel.progressBar !== false) footKids.push(st.chPctEl, st.novelSlider)
+  st.sliceBar = h('div', { class: 'rd-slice-bar', style: { display: 'none' } })
+  footKids.push(st.sliceBar)
+  st.content.append(h('div', { class: 'rd-novel-foot' }, ...footKids))
+
+  // 长章分页：超过 40 个块时按 40 块一屏显示（可选）
+  const kids = Array.from(body.children)
+  const PAGE_SIZE = 40
+  const paged = st.prefs.novel.paginate && kids.length > PAGE_SIZE
+  st.novelPaged = paged ? { total: Math.ceil(kids.length / PAGE_SIZE), cur: 0, kids } : null
+  const paintSlice = (idx) => {
+    if (!st.novelPaged) return
+    const pg = st.novelPaged
+    pg.cur = clamp(idx, 0, pg.total - 1)
+    pg.kids.forEach((el, i) => { el.style.display = (i >= pg.cur * PAGE_SIZE && i < (pg.cur + 1) * PAGE_SIZE) ? '' : 'none' })
+    st.sliceBar.style.display = 'flex'
+    st.sliceBar.replaceChildren(
+      h('button', { class: 'btn btn-soft btn-sm', type: 'button', disabled: pg.cur <= 0 ? true : null, onclick: () => { paintSlice(pg.cur - 1); scroll.scrollTop = 0 } }, '上一屏'),
+      h('span', { class: 'rd-pct' }, `第 ${pg.cur + 1} / ${pg.total} 屏`),
+      h('button', { class: 'btn btn-soft btn-sm', type: 'button', disabled: pg.cur >= pg.total - 1 ? true : null, onclick: () => { paintSlice(pg.cur + 1); scroll.scrollTop = 0 } }, '下一屏'))
+  }
+  if (paged) {
+    const target = Math.min(st.novelPaged.total - 1, Math.floor(clamp(pct, 0, 1) * st.novelPaged.total))
+    paintSlice(target)
+  }
 
   let raf = 0
   const onScroll = () => {
@@ -635,10 +794,17 @@ function renderNovel(st, html, { pct = 0, fromResume = false } = {}) {
       raf = 0
       if (st.destroyed || !st.novelScroll) return
       const max = scroll.scrollHeight - scroll.clientHeight
-      const p = max > 2 ? clamp(scroll.scrollTop / max, 0, 1) : 0
+      let p
+      if (st.novelPaged) {
+        const pg = st.novelPaged
+        const inSlice = max > 2 ? clamp(scroll.scrollTop / max, 0, 1) : 1
+        p = clamp((pg.cur + inSlice) / pg.total, 0, 1)
+      } else p = max > 2 ? clamp(scroll.scrollTop / max, 0, 1) : 0
       st.novelPct = p
-      if (st.chPctEl) st.chPctEl.textContent = max > 2 ? `已读 ${Math.round(p * 100)}%` : '本章已完整显示'
-      if (max > 2 && p >= 0.95) finishChapter(st)
+      if (st.chPctEl) st.chPctEl.textContent = max > 2 || st.novelPaged ? `已读 ${Math.round(p * 100)}%` : '本章已完整显示'
+      if (st.novelSlider) st.novelSlider.value = String(Math.round(p * 1000))
+      if (!st.novelPaged && max > 2 && p >= 0.95) finishChapter(st)
+      if (st.novelPaged && st.novelPaged.cur >= st.novelPaged.total - 1 && (max <= 2 || p >= 0.999)) finishChapter(st)
       saveResume(st, false)
     })
   }
@@ -648,8 +814,10 @@ function renderNovel(st, html, { pct = 0, fromResume = false } = {}) {
   requestAnimationFrame(() => {
     if (st.destroyed) return
     const max = scroll.scrollHeight - scroll.clientHeight
-    st.novelPct = max > 2 ? clamp(pct, 0, 1) : 0
-    if (max > 2 && pct > 0) {
+    st.novelPct = max > 2 || st.novelPaged ? clamp(pct, 0, 1) : 0
+    if (st.novelPaged) {
+      // 已按 pct 定位到对应分屏
+    } else if (max > 2 && pct > 0) {
       scroll.scrollTop = pct * max
       if (st.chPctEl) st.chPctEl.textContent = `已读 ${Math.round(pct * 100)}%`
       if (fromResume && pct > 0.02) toast(`已回到上次阅读位置（第 ${chNo(st, st.currentCh)} 章 · ${Math.round(pct * 100)}%）`)
@@ -806,6 +974,7 @@ export function readView(route) {
       route, key, destroyed: false, root: null,
       prefs: loadReaderPrefs(), prefsOpen: false, tocOpen: false, tocQuery: '',
       currentCh: -1, chapters: [], pages: [], page: 0, novelPct: 0, chDone: false, busy: false,
+      preloadMap: new Map(), marksOpen: false,
       resumeAt: 0, errTitle: '', errCode: '', src: null,
     }
     st.isNovel = route.section === 'novel'

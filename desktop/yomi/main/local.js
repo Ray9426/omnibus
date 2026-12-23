@@ -13,6 +13,7 @@ const uniq = (arr) => [...new Set((arr || []).map((p) => path.resolve(String(p |
 function createLocal({ store, scan, zipUrl, mediaUrl, isAllowed = () => true, onChange = () => {} }) {
   let lastScan = null
   let lastSig = ''
+  let lastDiff = { added: [], removed: [], changed: [], first: true }
   let watchers = []
   let timer = null
   let stopped = false
@@ -32,14 +33,60 @@ function createLocal({ store, scan, zipUrl, mediaUrl, isAllowed = () => true, on
     n: (r.novel || []).map((g) => [g.id, g.title, g.files.map((f) => [f.path, f.size])]),
   })
 
+  function rawGroups(res) {
+    return MODES.flatMap((m) => (res[m] || []).map((g) => ({ section: m, id: String(g.id), title: g.title, sig: JSON.stringify(g.files || []) })))
+  }
+  function diffOf(prevRes, nextRes) {
+    const prev = new Map(rawGroups(prevRes).map((g) => [`${g.section}:${g.id}`, g]))
+    const next = new Map(rawGroups(nextRes).map((g) => [`${g.section}:${g.id}`, g]))
+    const added = [], removed = [], changed = []
+    for (const [k, g] of next) {
+      if (!prev.has(k)) added.push({ section: g.section, id: g.id, title: g.title })
+      else if (prev.get(k).sig !== g.sig) changed.push({ section: g.section, id: g.id, title: g.title })
+    }
+    for (const [k, g] of prev) if (!next.has(k)) removed.push({ section: g.section, id: g.id, title: g.title })
+    return { added, removed, changed, first: false }
+  }
+  function applyAliases(res) {
+    const aliases = (cfg().localAliases || {})
+    const out = {}
+    for (const m of MODES) {
+      const list = (res[m] || []).map((g) => ({ ...g, files: [...(g.files || [])] }))
+      const byId = new Map(list.map((g) => [String(g.id), g]))
+      const drop = new Set()
+      for (const [ak, keepId] of Object.entries(aliases)) {
+        const [sec, id] = ak.split(':')
+        if (sec !== m) continue
+        const a = byId.get(id), k = byId.get(String(keepId))
+        if (a && k && a !== k) { k.files = [...k.files, ...a.files]; drop.add(id) }
+      }
+      out[m] = list.filter((g) => !drop.has(String(g.id)))
+    }
+    return out
+  }
+  function applyLocalMeta(res) {
+    const metas = (cfg().localMeta || {})
+    const out = {}
+    for (const m of MODES) {
+      out[m] = (res[m] || []).map((g) => {
+        const ov = metas[`${m}:${g.id}`]
+        return ov ? { ...g, title: ov.title || g.title, author: ov.author || g.author || '' } : g
+      })
+    }
+    return out
+  }
+
   async function scanNow({ reason = 'manual' } = {}) {
     const [a, m, n] = allPaths()
-    const res = await scan({ anime: a, manga: m, novel: n })
-    const sig = signatureOf(res)
+    const raw = await scan({ anime: a, manga: m, novel: n })
+    const sig = signatureOf(raw)
     const first = lastSig === ''
     const changed = sig !== lastSig
+    if (changed && lastScan) lastDiff = diffOf(lastScan.raw || lastScan, raw)
     lastSig = sig
-    lastScan = { ...res, links: store.links, folders: folders(), files: files() }
+    const res = applyLocalMeta(applyAliases(raw))
+    res.raw = raw
+    lastScan = { ...res, links: store.links, folders: folders(), files: files(), diff: lastDiff }
     // 只有结果真正变化才推送 ds:local：manual 扫描（重新扫描 / 添加、移除文件夹）的调用方直接拿返回值并自行刷新界面；
     // 若无条件推送，渲染层响应 om:local 再触发 local:scan 就会形成死循环。
     if (!stopped && changed && (!first || a.length || m.length || n.length)) {
@@ -72,6 +119,8 @@ function createLocal({ store, scan, zipUrl, mediaUrl, isAllowed = () => true, on
     const g = findGroup(s, section, id)
     if (!g) throw new Error('这不是本地库里的作品，可能文件已经被移动或删除')
     const base = { provider: 'local', id: g.id, mode: section, title: g.title, author: g.author || '', cover: '', local: true, sourceName: sourceNameOf(section, g) }
+    const ov = (cfg().localMeta || {})[`${section}:${g.id}`]
+    if (ov) { if (ov.title) base.title = ov.title; if (ov.author != null) base.author = ov.author }
     if (section === 'anime') {
       const chapters = g.files.map((f, i) => ({ index: i, number: f.episode ?? i + 1, name: f.name, file: f.path, size: f.size || 0 }))
       return { ...base, total: chapters.length, chapters }
@@ -117,6 +166,45 @@ function createLocal({ store, scan, zipUrl, mediaUrl, isAllowed = () => true, on
   function txtChapterOf({ path: p, index }) {
     if (!p || !isAllowed(p)) throw new Error('Path is outside your library folders')
     return localText.chapterHtml(p, index)
+  }
+
+  function duplicates() {
+    const s = lastScan || { anime: [], manga: [], novel: [] }
+    const out = []
+    for (const m of MODES) {
+      const map = new Map()
+      const norm = (t) => String(t || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
+      for (const g of (s[m] || [])) {
+        const k = norm(g.title)
+        if (!k) continue
+        if (!map.has(k)) map.set(k, [])
+        map.get(k).push({ section: m, id: g.id, title: g.title, count: (g.files || []).length, sourceName: sourceNameOf(m, g) })
+      }
+      for (const arr of map.values()) if (arr.length > 1) out.push(arr)
+    }
+    return out
+  }
+  async function mergeDuplicates({ section, keepId, ids = [] }) {
+    const aliases = { ...(cfg().localAliases || {}) }
+    for (const id of ids) if (String(id) !== String(keepId)) aliases[`${section}:${id}`] = String(keepId)
+    store.patchSettings({ localAliases: aliases })
+    const s = await scanNow({ reason: 'manual' })
+    return { scan: s, aliases }
+  }
+  async function unmergeAll() {
+    store.patchSettings({ localAliases: {} })
+    const s = await scanNow({ reason: 'manual' })
+    return s
+  }
+  async function setLocalMeta({ section, id, title = '', author = '' }) {
+    if (!MODES.includes(section) || !id) throw new Error('参数不完整')
+    const metas = { ...(cfg().localMeta || {}) }
+    const key = `${section}:${id}`
+    if (!String(title || '').trim() && !String(author || '').trim()) delete metas[key]
+    else metas[key] = { title: String(title || '').trim().slice(0, 200), author: String(author || '').trim().slice(0, 120) }
+    store.patchSettings({ localMeta: metas })
+    const s = await scanNow({ reason: 'manual' })
+    return { scan: s, meta: metas[key] || null }
   }
 
   function applyPatch(nextFolders, nextFiles) {
@@ -252,6 +340,7 @@ function createLocal({ store, scan, zipUrl, mediaUrl, isAllowed = () => true, on
 
   return {
     scanNow, ensureScan, detail, pagesOf, streamOf, txtChapterOf,
+    duplicates, mergeDuplicates, unmergeAll, setLocalMeta,
     addFolder, removeFolder, importPaths,
     start, stop, refreshWatchers, invalidate,
     folders, files, allPaths,

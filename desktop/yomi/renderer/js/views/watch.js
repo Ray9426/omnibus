@@ -15,6 +15,33 @@ import { openDownloadDialog, offlineHref, videoLabelOf } from '../download-dialo
 
 const WATCH = new Map()
 const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+const WORK_PREFS_KEY = 'om.player.works'
+function workKeyOf(st) { return (st.item && st.item.key) || `${st.route.section}:${st.route.provider}:${st.route.id}` }
+function readWorkPrefsMap() { try { const m = JSON.parse(localStorage.getItem(WORK_PREFS_KEY) || '{}'); return m && typeof m === 'object' ? m : {} } catch { return {} } }
+function getWorkPrefs(st) { const m = readWorkPrefsMap(); return m[workKeyOf(st)] || {} }
+function setWorkPrefs(st, patch) {
+  const m = readWorkPrefsMap(); const k = workKeyOf(st)
+  m[k] = { ...(m[k] || {}), ...patch }
+  if (m[k].skipIntro === null) delete m[k].skipIntro
+  if (m[k].endSkip === null) delete m[k].endSkip
+  try { localStorage.setItem(WORK_PREFS_KEY, JSON.stringify(m)) } catch { /* 忽略 */ }
+  st.workPrefs = m[k]
+  return m[k]
+}
+function skipCfg(st) {
+  const p = st.workPrefs || {}
+  return {
+    skip: p.skipIntro != null ? Number(p.skipIntro) : (Number(S.settings?.player?.skipSeconds) || 0),
+    endSkip: p.endSkip != null ? Number(p.endSkip) : (Number(S.settings?.player?.endSkip) || 0),
+  }
+}
+function persistWorkVolume() {
+  try {
+    const v = readWorkPrefsMap(); const k = '__vol'; const cur = v[k] || {}
+    v[k] = { ...cur, volume: 1 }
+    localStorage.setItem(WORK_PREFS_KEY, JSON.stringify(v))
+  } catch { /* 忽略 */ }
+}
 
 const routeKeyOf = (r) => `${r.section}|${r.provider}|${r.id}|${r.ep != null ? r.ep : ''}`
 const epUnit = (section) => (section === 'anime' ? '集' : '话')
@@ -49,10 +76,11 @@ function build(st) {
   const srcBtn = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'switch-source', onclick: () => openSrcPanel(st) }, icon('refresh', 15), h('span', null, '换源'))
   st.btnDl = localish ? null : h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'download', title: '打开下载弹窗（选集 / 清晰度）', onclick: () => downloadCurrent(st) }, icon('download', 15), h('span', null, '下载'))
   st.elTopSource = h('span', { class: 'pl-top-src', 'data-role': 'source-name' }, '')
+  const queueBtn = h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'queue', onclick: () => toggleQueue(st) }, icon('list', 15), h('span', null, '队列'))
   const top = h('div', { class: 'pl-top' },
     backBtn,
     h('div', { class: 'pl-top-info' }, st.elTitle, h('div', { class: 'pl-top-sub' }, st.elBadge, st.elProgressBadge, st.elTopSource)),
-    h('div', { class: 'pl-top-actions' }, st.btnDl, srcBtn))
+    h('div', { class: 'pl-top-actions' }, queueBtn, st.btnDl, srcBtn))
 
   // 播放区
   st.video = h('video', { class: 'pl-video', playsinline: true, preload: 'metadata' })
@@ -87,7 +115,9 @@ function build(st) {
 
   // 换源弹窗挂在根节点下（fixed 定位）
   st.srcModal = h('div', { class: 'om-modal', 'data-role': 'src-modal' })
+  st.queueModal = h('div', { class: 'om-modal', 'data-role': 'queue-modal' })
   st.root.appendChild(st.srcModal)
+  st.root.appendChild(st.queueModal)
 
   bindVideoEvents(st)
   bindKeys(st)
@@ -316,8 +346,7 @@ function updateTickUI(st) {
   const cue = st.subIdx >= 0 ? activeCue(st.subCues, cur) : ''
   if (cue !== st.lastCue) { st.lastCue = cue; st.subEl.textContent = cue; st.subEl.classList.toggle('is-on', !!cue) }
   // 跳过片头 / 片尾
-  const skip = Number(S.settings?.player?.skipSeconds) || 0
-  const endSkip = Number(S.settings?.player?.endSkip) || 0
+  const { skip, endSkip } = skipCfg(st)
   st.skipIntroBtn.classList.toggle('is-show', skip > 0 && cur > 0.4 && cur < skip - 1 && dur > skip + 10)
   st.skipEndBtn.classList.toggle('is-show', endSkip > 0 && dur > 60 && cur > dur - endSkip && cur < dur - 1 && !st.epDone)
   saveResume(st, false)
@@ -384,7 +413,7 @@ function toggleFullscreen(st) {
   } catch { toast('当前窗口不支持全屏') }
 }
 function skipIntro(st) {
-  const skip = Number(S.settings?.player?.skipSeconds) || 0
+  const skip = skipCfg(st).skip
   const v = st.video
   if (!skip || !st.ready || !Number.isFinite(v.duration)) return
   v.currentTime = Math.min(Math.max(0, v.duration - 1), skip)
@@ -408,22 +437,54 @@ function openMenu(st, kind) {
   }, h('span', null, label), active ? icon('check', 14) : (sub ? h('span', { class: 'pl-menu-sub' }, sub) : null)))
   if (kind === 'speed') {
     const cur = st.video.playbackRate || 1
-    for (const sp of SPEEDS) add(`${sp === 1 ? '1.0' : sp}x`, Math.abs(cur - sp) < 0.01, () => { st.video.playbackRate = sp; st.btnSpeed.textContent = sp === 1 ? '1.0x' : `${sp}x`; closeMenu(st) })
+    for (const sp of SPEEDS) add(`${sp === 1 ? '1.0' : sp}x`, Math.abs(cur - sp) < 0.01, () => { st.video.playbackRate = sp; st.btnSpeed.textContent = sp === 1 ? '1.0x' : `${sp}x`; setWorkPrefs(st, { rate: sp }); closeMenu(st) })
   } else if (kind === 'quality') {
     if (!st.videos.length) add('暂无可用线路', false, () => closeMenu(st))
     st.videos.forEach((v, i) => add(v.title || v.quality || `线路 ${i + 1}`, i === st.videoIdx, () => { closeMenu(st); switchVideo(st, i) }, v.quality || ''))
+    if (st.ready && Number.isFinite(st.video.duration) && st.video.duration > 0) {
+      const curT = Math.floor(st.video.currentTime || 0)
+      const p = st.workPrefs || {}
+      add(`将 ${fmtTime(curT)} 设为本片片头跳过点${p.skipIntro != null ? `（当前 ${p.skipIntro}s）` : ''}`, false, () => { setWorkPrefs(st, { skipIntro: curT }); closeMenu(st); toast(`已记住本片片头跳过点：${curT} 秒`) })
+      add(`将 ${fmtTime(curT)} 设为本片片尾开始点${p.endSkip != null ? `（当前 ${p.endSkip}s）` : ''}`, false, () => { setWorkPrefs(st, { endSkip: curT }); closeMenu(st); toast(`已记住本片片尾开始点：${curT} 秒`) })
+      if (p.skipIntro != null || p.endSkip != null) add('恢复全局片头 / 片尾设置', false, () => { const m = readWorkPrefsMap(); const k = workKeyOf(st); if (m[k]) { delete m[k].skipIntro; delete m[k].endSkip; try { localStorage.setItem(WORK_PREFS_KEY, JSON.stringify(m)) } catch { /* 忽略 */ } st.workPrefs = m[k] } closeMenu(st); toast('已恢复全局跳过设置') })
+    }
   } else if (kind === 'sub') {
-    add('关闭字幕', st.subIdx === -1, () => { st.subIdx = -1; st.subCues = []; st.lastCue = null; st.btnSub.textContent = '字幕'; closeMenu(st) })
+    add('关闭字幕', st.subIdx === -1, () => { st.subIdx = -1; st.subCues = []; st.lastCue = null; st.btnSub.textContent = '字幕'; setWorkPrefs(st, { subLabel: '' }); closeMenu(st) })
     if (!st.subs.length) add('当前源没有字幕', false, () => closeMenu(st))
     st.subs.forEach((t, i) => add(t.label || `字幕 ${i + 1}`, st.subIdx === i, () => {
       st.subIdx = i; st.subCues = t.cues || []; st.btnSub.textContent = t.label || '字幕'
+      setWorkPrefs(st, { subLabel: t.label || '' })
       if (!t.loaded) loadSubs(st, i)
       closeMenu(st)
     }, t.loaded ? `${t.cues.length} 条` : '加载中…'))
+    add('在线搜索字幕（OpenSubtitles 浏览器搜索）', false, () => {
+      const q = encodeURIComponent(`${(st.detail && st.detail.title) || st.item?.title || ''} ${(st.currentEp || 0) + 1}`)
+      api('app:openExternal', { url: `https://www.opensubtitles.org/zh/search2/sublanguageid-all/moviename-${q}` }).then(() => toast('已在浏览器打开字幕搜索')).catch(() => toast('打不开外部链接'))
+      closeMenu(st)
+    }, '在线')
   }
   m.classList.add('is-open')
   m.setAttribute('aria-hidden', 'false')
 }
+// 连播队列面板：展示从当前集开始的播放顺序，可直接点播任意一集
+function toggleQueue(st, force) {
+  const open = force === undefined ? !st.queueModal.classList.contains('is-open') : !!force
+  st.queueModal.classList.toggle('is-open', open)
+  if (!open) { st.queueModal.replaceChildren(); return }
+  const eps = (st.chapters || []).map((c, i) => ({ c, i }))
+  const cur = st.currentEp
+  st.queueModal.replaceChildren(h('div', { class: 'om-modal-card pl-src-card' },
+    h('div', { class: 'om-modal-head' }, h('span', null, `播放队列 · 共 ${eps.length} ${epUnit(st.route.section)}`),
+      h('button', { class: 'pl-btn', type: 'button', 'aria-label': '关闭', onclick: () => toggleQueue(st, false) }, icon('x', 16))),
+    h('div', { class: 'om-modal-body' },
+      h('div', { class: 'pl-src-note' }, '按顺序连播；点任意一集立即切过去。'),
+      h('div', { class: 'pl-src-list' }, ...eps.map(({ c, i }) => h('button', {
+        class: 'pl-src-item' + (i === cur ? ' is-active' : '') + (i < cur ? ' is-current' : ''), type: 'button', 'data-queue-ep': String(i),
+        onclick: () => { toggleQueue(st, false); if (i !== cur) playEpisode(st, i, { startPos: 0 }) },
+      }, h('span', { class: 'pl-src-item-name' }, `${String(epNo(st, i)).padStart(2, '0')} · ${chapterLabel(c)}`),
+      i === cur ? h('span', { class: 'tk-badge is-on' }, '正在播放') : (i < cur ? h('span', { class: 'tk-badge' }, '已过') : null)))))))
+}
+
 function closeMenu(st) {
   st.menuKind = null
   st.menuEl.classList.remove('is-open')
@@ -665,6 +726,7 @@ async function playEpisode(st, idx, { startPos = 0 } = {}) {
   resetPlayer(st)
   st.currentEp = idx
   highlightEp(st)
+  st.workPrefs = getWorkPrefs(st)
   noteEpisodeOpened(st, idx)
   const c = st.chapters[idx]
   const label = chapterLabel(c)
@@ -692,9 +754,11 @@ async function playEpisode(st, idx, { startPos = 0 } = {}) {
       const videos = await api('ext:videos', { sourceId: st.resolved.sourceId, episode: c })
       if (!Array.isArray(videos) || !videos.length) throw new Error('这个源没有返回可播放的地址')
       st.videos = videos
-      st.videoIdx = 0
-      st.btnQuality.textContent = `线路·${videos[0].title || videos[0].quality || '默认'}`
-      s = await api('ext:stream', { video: videos[0] })
+      const want = st.workPrefs && st.workPrefs.videoLabel
+      const pickIdx = want ? Math.max(0, videos.findIndex((x) => (x.title || x.quality || '') === want)) : 0
+      st.videoIdx = pickIdx
+      st.btnQuality.textContent = `线路·${videos[pickIdx].title || videos[pickIdx].quality || '默认'}`
+      s = await api('ext:stream', { video: videos[pickIdx] })
     }
     if (st.destroyed) return
     applyStream(st, s, { startPos })
@@ -731,10 +795,27 @@ function applyStream(st, s, { startPos = 0 } = {}) {
   st.metaLine.textContent = `${st.resolved.sourceName}${title ? ` · ${title}` : ''} · ${st.resolved.detail.title || ''}`
   // 字幕轨（排除标成弹幕的轨道）
   st.subs = (s.subtitles || []).filter((t) => t && t.url && !/弹幕|danmaku|comment/i.test(t.label || '')).map((t) => ({ label: t.label || '字幕', url: t.url, cues: [], loaded: false, loading: false }))
-  st.subIdx = st.subs.length ? 0 : -1
+  const wp = st.workPrefs || {}
+  const hasSubPref = Object.prototype.hasOwnProperty.call(wp, 'subLabel')
+  let subIdx = st.subs.length ? 0 : -1
+  if (hasSubPref) {
+    if (!wp.subLabel) subIdx = -1
+    else { const hit = st.subs.findIndex((t) => (t.label || '') === wp.subLabel); if (hit >= 0) subIdx = hit }
+  }
+  st.subIdx = subIdx
   st.subCues = []
   st.lastCue = null
-  if (st.subIdx === 0) { st.btnSub.textContent = st.subs[0].label || '字幕'; loadSubs(st, 0) }
+  st.btnSub.textContent = st.subIdx >= 0 ? (st.subs[st.subIdx].label || '字幕') : '字幕'
+  if (st.subIdx >= 0) loadSubs(st, st.subIdx)
+  // 按作品记忆倍速
+  const rate = Number(wp.rate) || 0
+  if (rate > 0) {
+    try { st.video.playbackRate = rate } catch { /* 忽略 */ }
+    st.btnSpeed.textContent = rate === 1 ? '1.0x' : `${rate}x`
+  } else {
+    try { st.video.playbackRate = 1 } catch { /* 忽略 */ }
+    st.btnSpeed.textContent = '1.0x'
+  }
   // 源站自带弹幕
   if (s.danmaku) loadSiteDanmaku(st, s.danmaku)
   else setDanmaku(st, { items: [], source: 'none', label: '' })
@@ -753,7 +834,9 @@ async function switchVideo(st, i) {
   const wasPlaying = !st.video.paused
   if (st.hlsObj) { try { st.hlsObj.destroy() } catch { /* 忽略 */ } st.hlsObj = null }
   st.videoIdx = i
-  st.btnQuality.textContent = `线路·${st.videos[i].title || st.videos[i].quality || '默认'}`
+  const chosen = st.videos[i]
+  setWorkPrefs(st, { videoLabel: chosen.title || chosen.quality || '' })
+  st.btnQuality.textContent = `线路·${chosen.title || chosen.quality || '默认'}`
   setCenter(st, 'loading', '正在切换线路…')
   try {
     const s = await api('ext:stream', { video: st.videos[i] })

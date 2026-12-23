@@ -78,9 +78,14 @@ function createUpdates({ store, library, ext, push = () => {}, notify = () => fa
 
   async function doCheck({ manual = false } = {}) {
     const t = now()
-    const autoMap = new Map()
+    // 多源自动追更：同一 workKey 下允许按源独立保存多条自动下载配置，逐源检查。
+    const autoByWork = new Map()
     if (downloads && typeof downloads.autoWorks === 'function') {
-      for (const a of downloads.autoWorks()) autoMap.set(a.workKey, a)
+      for (const a of downloads.autoWorks()) {
+        if (!a.sourceId || !a.sourceMediaId) continue
+        if (!autoByWork.has(a.workKey)) autoByWork.set(a.workKey, [])
+        autoByWork.get(a.workKey).push(a)
+      }
     }
     const libAll = library.list ? library.list() : []
     const byKey = new Map()
@@ -89,8 +94,9 @@ function createUpdates({ store, library, ext, push = () => {}, notify = () => fa
       if (i.status === 'current' && !['local', 'offline'].includes(i.src)) byKey.set(i.key, i)
     }
     // 开启「自动下载新集」的作品也必须进入后台更新检查：不受是否「在看」/筛选状态限制
-    for (const [key, a] of autoMap) {
+    for (const [key, arr] of autoByWork) {
       if (byKey.has(key)) continue
+      const a = arr[0]
       const libItem = libAll.find((i) => i && i.key === key)
       if (libItem && !['local', 'offline'].includes(libItem.src)) {
         byKey.set(key, { ...libItem, status: 'current', _autoOnly: false })
@@ -102,30 +108,27 @@ function createUpdates({ store, library, ext, push = () => {}, notify = () => fa
     const events = []
     const errors = []
     let checked = 0
-    for (const item of items) {
-      const autoConf = autoMap.get(item.key) || null
-      const link = parseExtLink(store.links?.['src:' + item.key]) || (autoConf && autoConf.sourceId ? { sourceId: autoConf.sourceId, mediaId: autoConf.sourceMediaId } : null)
-      if (!link) continue
-      const prev0 = data.works[item.key]
+    const runOne = async (item, ck) => {
+      const { link, autoConf, recKey } = ck
+      const prev0 = data.works[recKey]
       if (!manual && !autoConf && item.updateFreq && item.updateFreq !== 'default') {
-        if (item.updateFreq === 'manual') continue
+        if (item.updateFreq === 'manual') return
         const ms = FREQ_MS[item.updateFreq]
-        if (ms && prev0 && prev0.lastCheckedAt && t - prev0.lastCheckedAt < ms) continue
+        if (ms && prev0 && prev0.lastCheckedAt && t - prev0.lastCheckedAt < ms) return
       }
       let detail
       try {
         detail = await ext.detail({ sourceId: link.sourceId, media: { title: item.title || '', url: link.mediaId, cover: item.cover || '' } })
       } catch (e) {
-        errors.push({ key: item.key, error: String((e && e.message) || e) })
-        continue
+        errors.push({ key: recKey, error: String((e && e.message) || e) })
+        return
       }
       const chapters = Array.isArray(detail && detail.chapters) ? detail.chapters : []
       const count = chapters.length
-      if (count <= 0) continue
+      if (count <= 0) return
       checked++
-      const prev = data.works[item.key]
+      const prev = data.works[recKey]
       const autoKnown = autoConf ? Math.max(0, Number(autoConf.autoKnown) || 0) : null
-      // 换源后旧源的章节数不能继续当新源基线：同一来源沿用旧基线，换源后以新源当前章节数重建基线
       const sameSource = !!prev
         && String(prev.sourceId || '') === String(link.sourceId)
         && String(prev.sourceMediaId || link.mediaId) === String(link.mediaId)
@@ -135,16 +138,16 @@ function createUpdates({ store, library, ext, push = () => {}, notify = () => fa
           : count)
         : (autoConf ? autoKnown : count)
       const base = {
-        key: item.key, mode: item.mode, title: (detail && detail.title) || item.title || '',
+        key: recKey, mode: item.mode, title: (detail && detail.title) || item.title || '',
         cover: (detail && detail.cover) || item.cover || '', src: item.src || '', mediaId: item.mediaId || '',
         sourceId: link.sourceId, sourceMediaId: link.mediaId,
-        route: item._autoOnly ? '#/downloads' : routeOf(item), unit: unitOf(item.mode), lastCheckedAt: t,
+        sourceName: (autoConf && autoConf.sourceName) || '',
+        route: item._autoOnly || String(recKey).includes('#auto:') ? '#/downloads' : routeOf(item), unit: unitOf(item.mode), lastCheckedAt: t,
       }
       if (!prev) {
-        data.works[item.key] = { ...base, chapterCount: count, known: oldKnown, newChapters: [], updatedAt: 0, notifiedAt: 0 }
+        data.works[recKey] = { ...base, chapterCount: count, known: oldKnown, newChapters: [], updatedAt: 0, notifiedAt: 0 }
       }
-      const rec = data.works[item.key]
-      const old = { ...rec }
+      const rec = data.works[recKey]
       Object.assign(rec, base)
       rec.chapterCount = count
       if (count > oldKnown) {
@@ -154,26 +157,47 @@ function createUpdates({ store, library, ext, push = () => {}, notify = () => fa
         rec.newChapters = fresh
         rec.updatedAt = t
         rec.notifiedAt = 0
-        const ev = { key: item.key, mode: rec.mode, title: rec.title, count: fresh.length, total: count, newChapters: fresh, unit: rec.unit, route: rec.route, sourceName: rec.sourceName || (autoConf && autoConf.sourceName) || '' }
+        const ev = { key: recKey, mode: rec.mode, title: rec.title, count: fresh.length, total: count, newChapters: fresh, unit: rec.unit, route: rec.route, sourceName: rec.sourceName || '' }
         if (autoConf && downloads && typeof downloads.autoEnqueue === 'function') {
           try {
             ev.autoDownloaded = downloads.autoEnqueue({
               workKey: item.key, chapters: freshChaps, knownCount: count,
-              detail: { title: rec.title, cover: rec.cover, sourceId: link.sourceId },
+              detail: { title: rec.title, cover: rec.cover, sourceId: link.sourceId, sourceName: autoConf.sourceName },
             })
           } catch { ev.autoDownloaded = 0 }
         }
         events.push(ev)
       } else if (count < oldKnown) {
-        // 源站章节变少（下架 / 换源），只把基线调低，不当作更新
         rec.known = count
         rec.newChapters = []
-        if (autoConf && downloads && typeof downloads.setAutoKnown === 'function') downloads.setAutoKnown(item.key, count)
+        if (autoConf && downloads && typeof downloads.setAutoKnown === 'function') downloads.setAutoKnown(autoConf.id, count)
       } else {
         rec.known = count
-        if (autoConf && downloads && typeof downloads.setAutoKnown === 'function' && autoKnown !== count) downloads.setAutoKnown(item.key, count)
+        if (autoConf && downloads && typeof downloads.setAutoKnown === 'function' && autoKnown !== count) downloads.setAutoKnown(autoConf.id, count)
       }
-      void old
+    }
+    for (const item of items) {
+      const autos = autoByWork.get(item.key) || []
+      const srcLink = parseExtLink(store.links?.['src:' + item.key]) || null
+      const fallbackAuto = item._auto || autos[0] || null
+      const baseLink = srcLink || (fallbackAuto && fallbackAuto.sourceId && fallbackAuto.sourceMediaId
+        ? { sourceId: fallbackAuto.sourceId, mediaId: fallbackAuto.sourceMediaId } : null)
+      const checks = []
+      if (baseLink) {
+        const matched = autos.find((a) => String(a.sourceId) === String(baseLink.sourceId)
+          && (!a.sourceMediaId || String(a.sourceMediaId) === String(baseLink.mediaId))) || null
+        checks.push({ link: baseLink, autoConf: matched, recKey: item.key })
+        for (const a of autos) {
+          if (matched && a.id === matched.id) continue
+          checks.push({ link: { sourceId: a.sourceId, mediaId: a.sourceMediaId }, autoConf: a, recKey: `${item.key}#auto:${a.id}` })
+        }
+      } else {
+        autos.forEach((a, idx) => checks.push({
+          link: { sourceId: a.sourceId, mediaId: a.sourceMediaId }, autoConf: a,
+          recKey: idx === 0 ? item.key : `${item.key}#auto:${a.id}`,
+        }))
+      }
+      for (const ck of checks) await runOne(item, ck)
     }
     data.lastCheckAt = t
     persist()

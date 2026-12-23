@@ -127,6 +127,15 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
 
   let sidecar = null
   let installed = null // [{ id, name, lang, type, pkgName, baseUrl, ... }]
+  const logs = [] // 最近扩展操作 / 错误日志（给设置页日志面板）
+  const log = (level, msg) => {
+    logs.push({ t: Date.now(), level, message: String(msg || '').slice(0, 500) })
+    if (logs.length > 200) logs.splice(0, logs.length - 200)
+  }
+  const disabledIds = () => new Set((settings().extensions?.disabled || []).map(String))
+  const isDisabled = (id) => disabledIds().has(String(id))
+  const withFlags = (list) => { const d = disabledIds(); return list.map((s) => ({ ...s, disabled: d.has(String(s.id)) })) }
+  const sourceConfig = (s) => (settings().sourceConfigs || {})[String(s && s.id || '')] || {}
   const meta = (() => {
     try {
       return JSON.parse(fs.readFileSync(metaFile, 'utf8'))
@@ -205,7 +214,7 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
   // ---- installed ---------------------------------------------------------------------------------------------------
   // Java-free sources always work; Aniyomi/Mihon ones are added when the Java bridge is available.
   async function loadInstalled(force = false) {
-    if (installed && !force) return installed
+    if (installed && !force) return withFlags(installed)
     const own = js.installed()
     let java = []
     let javaError = null
@@ -215,7 +224,7 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
     }
     if (javaError && !own.length) throw javaError
     installed = [...java, ...own]
-    return installed
+    return withFlags(installed)
   }
   const hasAniyomiFiles = () => { try { return fs.readdirSync(jarDir).some((f) => f.endsWith('.jar')) } catch { return false } }
 
@@ -318,7 +327,14 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
     return s
   }
   const ref = (s) => ({ sourceId: s.id, isAnime: s.type === 'anime' })
-  const refererFor = (s) => (s.baseUrl ? { Referer: s.baseUrl.replace(/\/?$/, '/') } : {})
+  const refererFor = (s) => {
+    const custom = sourceConfig(s)
+    const base = (custom.referer || (s.baseUrl ? s.baseUrl.replace(/\/?$/, '/') : ''))
+    const out = {}
+    if (base) out.Referer = base
+    if (custom.userAgent) out['User-Agent'] = custom.userAgent
+    return out
+  }
 
   const item = (s, m) => ({
     title: m.title || m.name || '',
@@ -332,6 +348,7 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
   })
 
   async function browse({ sourceId, kind = 'popular', query = '', page = 1, filters = [] }) {
+    if (isDisabled(sourceId)) throw new Error('这个源已停用，可在 设置 → 扩展与源 里重新启用')
     if (jsExt.isJsId(sourceId)) return js.browse(sourceId, { kind, query, page, filters })
     const s = await src(sourceId)
     const method = kind === 'search' ? 'search' : kind === 'latest' ? 'getLatestUpdates' : 'getPopular'
@@ -341,6 +358,7 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
   }
 
   async function detail({ sourceId, media }) {
+    if (isDisabled(sourceId)) throw new Error('这个源已停用，可在 设置 → 扩展与源 里重新启用')
     if (jsExt.isJsId(sourceId)) return js.detail(sourceId, media)
     const s = await src(sourceId)
     const r = unwrap(await call('getDetail', { ...ref(s), media: { title: media.title, url: media.url, thumbnail_url: media.cover || '' } }))
@@ -361,6 +379,7 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
   }
 
   async function pages({ sourceId, chapter }) {
+    if (isDisabled(sourceId)) throw new Error('这个源已停用，可在 设置 → 扩展与源 里重新启用')
     if (jsExt.isJsId(sourceId)) return js.pages(sourceId, chapter)
     const s = await src(sourceId)
     const r = unwrap(await call('getPageList', { ...ref(s), episode: { name: chapter.name, url: chapter.url, episode_number: chapter.number, scanlator: chapter.scanlator } }, { timeout: 90000 }))
@@ -369,6 +388,7 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
   }
 
   async function videos({ sourceId, episode }) {
+    if (isDisabled(sourceId)) throw new Error('这个源已停用，可在 设置 → 扩展与源 里重新启用')
     if (jsExt.isJsId(sourceId)) return js.videos(sourceId, episode)
     const s = await src(sourceId)
     const r = unwrap(await call('getVideoList', { ...ref(s), episode: { name: episode.name, url: episode.url, episode_number: episode.number, scanlator: episode.scanlator } }, { timeout: 90000 }))
@@ -445,6 +465,44 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
     return typeof r === 'string' ? JSON.parse(r) : r || []
   }
 
+  async function updateAll() {
+    const av = await available()
+    const targets = av.list.filter((e) => e.hasUpdate)
+    const done = [], failed = []
+    for (const e of targets) {
+      try { await install({ pkg: e.pkg, repo: e.repo }); done.push(e.pkg); log('info', `已更新扩展 ${e.name || e.pkg} → ${e.version}`) }
+      catch (err) { failed.push({ pkg: e.pkg, error: err.message }); log('error', `更新 ${e.pkg} 失败：${err.message}`) }
+    }
+    return { total: targets.length, done, failed }
+  }
+  async function health() {
+    const list = await loadInstalled().catch(() => [])
+    const results = []
+    for (const s of list) {
+      if (s.disabled) { results.push({ id: s.id, name: s.name, type: s.type, status: 'disabled' }); continue }
+      const t0 = Date.now()
+      try {
+        await Promise.race([
+          browse({ sourceId: s.id, kind: 'popular', page: 1 }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout 15s')), 15000)),
+        ])
+        results.push({ id: s.id, name: s.name, type: s.type, status: 'ok', ms: Date.now() - t0 })
+      } catch (err) {
+        results.push({ id: s.id, name: s.name, type: s.type, status: 'error', ms: Date.now() - t0, error: err.message })
+      }
+    }
+    return { at: Date.now(), results }
+  }
+  const getLogs = () => logs.slice(-100).reverse()
+  const pushLog = (level, message) => log(level, message)
+  function setDisabled(id, disabled) {
+    const cur = (settings().extensions?.disabled || []).map(String)
+    const next = disabled ? Array.from(new Set([...cur, String(id)])) : cur.filter((x) => x !== String(id))
+    store.patchSettings({ extensions: { disabled: next } })
+    log('info', `${disabled ? '停用' : '启用'}源 ${id}`)
+    return next
+  }
+
   async function status() {
     const st = await runtime.status()
     return { ...st, running: !!sidecar?.running, repos: repos() }
@@ -452,7 +510,7 @@ function create({ dir, store, fetchImpl = globalThis.fetch, proxyUrl = (u) => u,
   const stop = () => (sidecar?.stop(), (sidecar = null), (installed = null))
   const stopAll = () => (stop(), js.stop())
 
-  return { js, chapterText, stopAll, runtime, status, ensure: (o) => runtime.ensure(o).then(() => status()), repos, addRepo, removeRepo, available, loadInstalled, install, uninstall, browse, detail, pages, videos, filters, autoMatch, stop, call }
+  return { js, chapterText, stopAll, runtime, status, ensure: (o) => runtime.ensure(o).then(() => status()), repos, addRepo, removeRepo, available, loadInstalled, install, uninstall, browse, detail, pages, videos, filters, autoMatch, stop, call, updateAll, health, getLogs, pushLog, setDisabled, isDisabled }
 }
 
 module.exports = { create, parseIndex, parseAny, cmpVersion, normaliseRepoUrl, entryType, autoWeight, rankAuto, matchQueries }

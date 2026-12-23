@@ -6,6 +6,7 @@ import { MODES, applyTheme, normalizeTheme, resolvedMode } from '../theme.js'
 import { D, loadTrackers, friendlyError, loadShelf } from '../data.js'
 import { META_SOURCES, currentMeta, setMetaSource } from '../catalog.js'
 import { RECOMMENDED_REPOS } from '../sources.js'
+import { pageNodesMore } from './settings-more.js'
 import {
   DETAIL_GRID_COLS, DETAIL_MAX_ROWS, DETAIL_MIN_ROWS, DETAIL_MIN_HEIGHT, DETAIL_LAYOUT_VERSION, detailRowsPx,
   normalizeDetailLayout, detailDefaultLayout, detailBlockDef, moveDetailBlock, patchDetailBlock,
@@ -24,6 +25,7 @@ export const SETTINGS_NAV = [
     { id: 'color-mode', label: '颜色模式', sub: '浅色、深色都做了，默认浅色，也可以跟随系统；点一下立刻生效并记住。' },
     { id: 'light-theme', label: '浅色主题', sub: '浅色模式下使用的主题；打勾的那一套就是当前生效的浅色主题。' },
     { id: 'dark-theme', label: '深色主题', sub: '深色模式下使用的主题；打勾的那一套就是当前生效的深色主题。' },
+    { id: 'contrast', label: '高对比度', sub: '提高文字、边框与强调色的对比度，适合强光环境或视力不佳时使用。' },
   ] },
   { id: 'detail', label: '详情页', icon: 'layout', subs: [
     { id: 'modules', label: '模块与顺序', sub: '拖动调整详情页各模块的先后顺序，开关控制显示与否，列 / 行决定每块占多大；超出的内容在块内滚动。' },
@@ -36,27 +38,52 @@ export const SETTINGS_NAV = [
     { id: 'bangumi', label: 'Bangumi', sub: '中文番组 / 漫画 / 轻小说的收藏与进度。' },
     { id: 'anilist', label: 'AniList', sub: '动画 / 漫画 / 轻小说（轻小说是 NOVEL 分类）。' },
     { id: 'mal', label: 'MAL', sub: '动画与漫画老牌站点（轻小说在漫画列表里）。' },
+    { id: 'bindings', label: '收藏同步与作品绑定', sub: '立即同步追踪站收藏、切换冲突策略，按作品手动绑定或解绑追踪站条目 ID。' },
+  ] },
+  { id: 'reader', label: '阅读器', icon: 'novel', subs: [
+    { id: 'manga', label: '漫画阅读默认', sub: '单页 / 双页 / 条漫、整页或宽度适应、章节预加载与默认缩放。' },
+    { id: 'novel', label: '小说阅读默认', sub: '字号、行距、版心宽度、阅读底色与章节进度条。' },
   ] },
   { id: 'extensions', label: '扩展与源', icon: 'grid', subs: [
-    { id: 'repos', label: '扩展仓库', sub: '先加仓库，才能装源：推荐仓库一键添加，也可以填自定义仓库地址。' },
-    { id: 'installed', label: '已安装的源', sub: '已经装好的源；不需要的可以随时卸载。' },
+    { id: 'repos', label: '扩展仓库', sub: '先加仓库，才能装源：推荐仓库一键添加，也可以填自定义仓库地址（镜像仓库同样可用）。' },
+    { id: 'installed', label: '已安装的源', sub: '已经装好的源；可以停用 / 启用、卸载，或一键更新全部有更新的扩展。' },
     { id: 'available', label: '可用源', sub: '从已添加的仓库里挑源安装：中文源优先，可按类型、语言和关键词筛选。' },
+    { id: 'health', label: '健康检测与日志', sub: '逐个检测已启用源是否能正常响应，并查看最近扩展安装 / 更新 / 错误日志。' },
+    { id: 'sourcecfg', label: '按源请求头配置', sub: '为单个源单独设置 Referer 与 User-Agent（封面、图片与流代理生效）。' },
   ] },
   { id: 'playback', label: '弹幕与播放', icon: 'danmaku', subs: [
     { id: 'skip', label: '跳过片头片尾', sub: '设置跳过片头 / 片尾的秒数，0 表示关闭。' },
+    { id: 'extra', label: '播放器扩展', sub: '按作品记忆线路 / 清晰度 / 字幕 / 倍速，连播队列与在线字幕搜索说明。' },
     { id: 'danmaku', label: '弹幕默认', sub: '弹幕默认显示与否和字号；播放器里也能随时单独调整。' },
     { id: 'dandanplay', label: '弹弹play 在线弹幕', sub: '弹弹play 开放 API 需要 AppId + AppSecret 才能搜索在线弹幕。' },
+  ] },
+  { id: 'windows', label: 'Windows 集成', icon: 'monitor', subs: [
+    { id: 'integration', label: '系统集成', sub: '窗口材质、跟随系统主题色、关闭 / 最小化到托盘、开机自启、通知、任务栏进度与更新检查。' },
+    { id: 'window', label: '窗口尺寸预设', sub: '记住上次窗口位置和大小，并提供常用尺寸一键预设。' },
   ] },
   { id: 'local', label: '本地管理', icon: 'local', subs: [
     { id: 'folders', label: '本地文件夹', sub: '管理动画 / 漫画 / 轻小说的文件夹与单个文件，可重新扫描并查看上次扫描结果。' },
     { id: 'downloads', label: '离线下载', sub: '下载管理页入口与占用空间；设置同时下载数、下载目录（迁移旧缓存）以及下载完成时的 Windows 系统通知。' },
+    { id: 'maintain', label: '增量维护与重复项', sub: '查看上次扫描的新增 / 变化 / 移除摘要，合并同名重复作品，手动覆盖本地作品标题与作者。' },
+  ] },
+  { id: 'backup', label: '备份与同步', icon: 'refresh', subs: [
+    { id: 'local', label: '本地备份', sub: '立即备份、自动定时备份与备份目录；导出为 JSON 文件或从备份文件恢复。' },
+    { id: 'cloud', label: '云同步', sub: 'WebDAV 或 GitHub 作为同步后端，查看连接状态并立即同步。' },
+  ] },
+  { id: 'data', label: '数据与记录', icon: 'list', subs: [
+    { id: 'timeline', label: '观看 / 阅读时间线', sub: '按时间倒序查看书架进度与历史记录，点击回到对应作品。' },
   ] },
   { id: 'updates', label: '更新', icon: 'refresh', subs: [
     { id: 'check', label: '后台检查更新', sub: '定时检查在追作品有没有新集 / 新话，也可以手动立即检查一次。' },
     { id: 'notify', label: 'Windows 通知', sub: '有更新时弹 Windows 系统通知，点击通知直接打开那部作品。' },
   ] },
+  { id: 'shortcuts', label: '快捷键与命令', icon: 'settings', subs: [
+    { id: 'keys', label: '快捷键自定义', sub: '为命令面板、全局搜索、页面切换、主题切换、检查更新与同步等动作自定义组合键。' },
+  ] },
   { id: 'about', label: '关于', icon: 'info', subs: [
     { id: 'about', label: '关于', sub: '应用信息、版本号与项目地址。' },
+    { id: 'changelog', label: '更新日志', sub: '应用内查看各版本的主要变化。' },
+    { id: 'diag', label: '诊断与数据目录', sub: '一键导出诊断信息用于反馈问题，或打开应用数据目录。' },
   ] },
 ]
 
@@ -445,23 +472,54 @@ function extInstalledPage(accepted, withNotice = true) {
   const installedNodes = installed.length
     ? installed.map((s) => {
       const busyKey = 'uninstall:' + (s.pkgName || s.id)
-      return h('div', { class: 'ext-row', 'data-source': s.id },
+      const dis = !!(S.settings && S.settings.extensions && (S.settings.extensions.disabled || []).map(String).includes(String(s.id)))
+      return h('div', { class: 'ext-row' + (dis ? ' is-off' : ''), 'data-source': s.id },
         h('div', { class: 'ext-row-main' },
           h('div', { class: 'tk-name-line' },
             h('span', { class: 'ext-row-name' }, s.name || s.id),
             h('span', { class: 'tk-badge is-on' }, TYPE_LABEL[s.type] || s.type),
             h('span', { class: 'tk-badge' }, s.lang || '?'),
             h('span', { class: 'tk-badge' }, s.runtime === 'mangayomi' ? 'Mangayomi' : s.runtime === 'lnreader' ? 'LNReader' : s.runtime === 'js' ? 'JS 扩展' : 'Java 扩展'),
+            dis ? h('span', { class: 'tk-badge' }, '已停用') : null,
             h('span', { class: 'ext-row-ver' }, s.version ? `v${s.version}` : '')),
           h('div', { class: 'tk-desc' }, `${s.id}${s.baseUrl ? ` · ${s.baseUrl}` : ''}`)),
-        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'ext-uninstall', disabled: ex.busy === busyKey || !!ex.busy, onclick: () => uninstallExt(s) }, ex.busy === busyKey ? '卸载中…' : '卸载'))
+        h('div', { class: 'ext-inline-fields' },
+          h('button', {
+            class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'ext-toggle-disabled', 'data-source-id': s.id,
+            onclick: async () => {
+              try {
+                await api('ext:setDisabled', { id: s.id, disabled: !dis })
+                toast(dis ? `已启用「${s.name || s.id}」` : `已停用「${s.name || s.id}」`)
+                try { ex.installed = await api('ext:installed') } catch { /* 保留旧列表 */ }
+                requestRender()
+              } catch (e) { toast(`操作失败：${friendlyError(e)}`) }
+            },
+          }, dis ? '启用' : '停用'),
+          h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'ext-uninstall', disabled: ex.busy === busyKey || !!ex.busy, onclick: () => uninstallExt(s) }, ex.busy === busyKey ? '卸载中…' : '卸载')))
     })
     : [h('div', { class: 'set-hint', 'data-role': 'ext-installed-empty' }, ex.installedError && !ex.loading ? `读取已安装源失败：${ex.installedError}` : '还没有安装任何源。添加仓库后，到「可用源」里挑中文源安装（推荐：360资源 / 漫画柜 / 全本）。')]
   return [h('div', { class: 'card set-card ext-card' },
     ...(withNotice ? extNotice(accepted) : []),
     installed.length
-      ? h('div', { class: 'set-hint', 'data-role': 'ext-installed-count' }, `已安装 ${installed.length} 个源；不需要的可以随时卸载。`)
+      ? h('div', { class: 'ext-inline-fields', style: { marginBottom: '8px' } },
+        h('div', { class: 'set-hint', 'data-role': 'ext-installed-count', style: { flex: '1' } }, `已安装 ${installed.length} 个源；不需要的可以随时停用或卸载。`),
+        h('button', {
+          class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'ext-update-all', disabled: ex.busy === 'update-all',
+          onclick: async () => {
+            ex.busy = 'update-all'; ex.error = ''; ex.msg = ''; requestRender()
+            try {
+              const r = await api('ext:updateAll')
+              ex.msg = `检查更新完成：更新 ${r.done.length} 个${r.failed.length ? `，失败 ${r.failed.length} 个` : ''}`
+              toast(ex.msg)
+              try { ex.installed = await api('ext:installed') } catch { /* 忽略 */ }
+              await refreshAvailable()
+            } catch (e) { ex.error = `批量更新失败：${friendlyError(e)}` }
+            ex.busy = ''; requestRender()
+          },
+        }, icon('refresh', 14), h('span', null, ex.busy === 'update-all' ? '更新中…' : '一键更新有更新的扩展')))
       : null,
+    ex.msg ? h('div', { class: 'set-hint' }, ex.msg) : null,
+    ex.error ? h('div', { class: 'set-hint', style: { color: 'var(--danger, #c33)' } }, ex.error) : null,
     h('div', { class: 'ext-list', 'data-role': 'ext-installed' }, ...installedNodes))]
 }
 
@@ -925,7 +983,7 @@ async function save(patch) {
     next = mergeSettings(prev, patch)
     toast('设置未能保存到磁盘，本次仅临时生效')
   }
-  const hasThemePatch = !!(patch && (patch.colorMode != null || patch.theme != null))
+  const hasThemePatch = !!(patch && (patch.colorMode != null || patch.theme != null || patch.highContrast != null))
   S.settings = next
   if (hasThemePatch) applyTheme(next)
   else requestRender()
@@ -1020,6 +1078,14 @@ function appearancePages() {
     ],
     'light-theme': [h('div', { class: 'theme-grid' }, lightCards)],
     'dark-theme': [h('div', { class: 'theme-grid' }, darkCards)],
+    contrast: [h('div', { class: 'card set-card' },
+      h('div', { class: 'set-row' },
+        h('div', null,
+          h('div', { class: 'set-label' }, '高对比度模式'),
+          h('div', { class: 'set-hint' }, '加大文字 / 边框 / 强调色的反差；浅色和深色模式下各自有一套高对比配色。')),
+        h('div', { class: 'seg', role: 'group', 'aria-label': '高对比度模式' },
+          h('button', { class: 'seg-btn' + (S.settings && S.settings.highContrast ? ' is-active' : ''), type: 'button', 'data-hc': 'on', onclick: () => save({ highContrast: true }) }, '开启'),
+          h('button', { class: 'seg-btn' + (!(S.settings && S.settings.highContrast) ? ' is-active' : ''), type: 'button', 'data-hc': 'off', onclick: () => save({ highContrast: false }) }, '关闭'))))],
   }
 }
 
@@ -1218,22 +1284,28 @@ function pageNodes(l1, l2, accepted) {
   }
   if (l1 === 'detail') return detailLayoutPage()
   if (l1 === 'metadata') return metadataPage()
-  if (l1 === 'trackers') return l2 === 'source' ? trackerSourcePage() : trackerProviderPage(l2)
+  if (l1 === 'trackers') return l2 === 'source' ? trackerSourcePage() : (l2 === 'bindings' ? (pageNodesMore(l1, l2) || []) : trackerProviderPage(l2))
   if (l1 === 'extensions') {
     if (l2 === 'repos') return extReposPage(accepted, false)
     if (l2 === 'installed') return extInstalledPage(accepted, false)
+    if (l2 === 'health' || l2 === 'sourcecfg') return pageNodesMore(l1, l2) || []
     return extAvailablePage(accepted, false)
   }
   if (l1 === 'playback') {
     const pages = playbackPages()
-    return pages[l2] || []
+    return pages[l2] || (l2 === 'extra' ? pageNodesMore(l1, l2) || [] : [])
   }
-  if (l1 === 'local') return l2 === 'folders' ? localFoldersPage() : localDownloadsPage()
+  if (l1 === 'local') return l2 === 'folders' ? localFoldersPage() : (l2 === 'maintain' ? pageNodesMore(l1, l2) : localDownloadsPage())
   if (l1 === 'updates') {
     const pages = updatesPages()
     return pages[l2] || []
   }
-  if (l1 === 'about') return aboutPage()
+  if (l1 === 'about') {
+    if (l2 === 'about') return aboutPage()
+    return pageNodesMore(l1, l2) || []
+  }
+  const more = pageNodesMore(l1, l2)
+  if (more) return more
   return []
 }
 

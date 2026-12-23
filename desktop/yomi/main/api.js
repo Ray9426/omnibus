@@ -66,6 +66,56 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
   const serialise = (e) => ({ code: e.code, message: e.message })
 
   const isSrc = (id) => typeof id === 'string' && (id.startsWith('src-') || id.startsWith('meta-')) // (meta- = a MAL / MangaBaka title with no AniList match) titles opened straight from a source have no tracker id
+  async function buildBackup() {
+    return { app: 'Omnibus-W', version: require('../package.json').version, settings: store.publicSettings(), progress: store.progress, links: store.links, favourites: store.favourites, history: store.history, activity: store.activity, library: library.list(), exportedAt: new Date().toISOString() }
+  }
+  const backupDir = () => {
+    const dir = S().backup?.dir
+    return dir ? String(dir) : require('path').join(store.dir, 'backups')
+  }
+  async function writeBackupFile(targetPath, payload) {
+    const fs = require('fs'), path = require('path')
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true })
+    fs.writeFileSync(targetPath, JSON.stringify(payload, null, 2), 'utf8')
+    return targetPath
+  }
+  async function backupNow(opts = {}) {
+    const path = require('path'), fs = require('fs')
+    const base = opts.dir ? String(opts.dir) : backupDir()
+    fs.mkdirSync(base, { recursive: true })
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+    const file = path.join(base, `omnibus-backup-${stamp}.json`)
+    await writeBackupFile(file, await buildBackup())
+    store.patchSettings({ backup: { lastAt: Date.now(), lastFile: file } })
+    try {
+      const files = fs.readdirSync(base).filter((f) => /^omnibus-backup-.*\.json$/.test(f)).sort()
+      for (const old of files.slice(0, Math.max(0, files.length - 10))) fs.rmSync(path.join(base, old), { force: true })
+    } catch { /* 忽略 */ }
+    return { path: file, at: Date.now() }
+  }
+  async function backupImport(data) {
+    if (!data || typeof data !== 'object') throw new Error('备份文件格式不正确')
+    if (data.progress) Object.assign(store.progress, data.progress)
+    if (data.links) Object.assign(store.links, data.links)
+    if (data.favourites) {
+      const ids = new Set(store.favourites.categories.map((c) => c.id))
+      for (const c of data.favourites.categories || []) if (!ids.has(c.id)) store.favourites.categories.push(c)
+      Object.assign(store.favourites.items, data.favourites.items || {})
+      store._later('favourites', () => store.favourites)
+    }
+    if (data.history) { Object.assign(store.history, data.history); store._later('history', () => store.history) }
+    if (Array.isArray(data.activity) && !store.activity.length) { store.activity = data.activity; store._later('activity', () => store.activity) }
+    let libReport = { added: 0, updated: 0 }
+    if (Array.isArray(data.library)) libReport = library.importItems(data.library)
+    if (data.settings) {
+      const s = JSON.parse(JSON.stringify(data.settings))
+      delete s.trackers // never import accounts
+      delete s.sync // sync provider/secrets live in this device's secrets file
+      store.patchSettings(s)
+    }
+    store.flush()
+    return { library: libReport, ok: true }
+  }
   const h = {
     // ---- settings --------------------------------------------------------------------------------------------
     'settings:get': async () => store.publicSettings(),
@@ -84,6 +134,17 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
     'tracker:login': async ({ provider, token, clientId }) => ({ user: await trackers.login(provider, { token, clientId }), status: trackers.status() }),
     'tracker:logout': async ({ provider }) => trackers.logout(provider),
     'lib:list': async ({ mode } = {}) => ({ items: library.list(mode) }),
+    // 按作品手动绑定追踪站 ID（导入 / 修正匹配）：{ key, provider, id }；id 为空则解绑
+    'lib:bind': async ({ key, provider, id } = {}) => {
+      const item = library.get(key)
+      if (!item) throw new Error('本地库里没有这条记录')
+      if (!['bangumi', 'anilist', 'mal'].includes(provider)) throw new Error('不支持的追踪站')
+      item.ids = { ...(item.ids || {}) }
+      if (id) item.ids[provider] = String(id).trim()
+      else delete item.ids[provider]
+      library._later()
+      return { ...item, ids: { ...item.ids } }
+    },
     'lib:save': async (patch = {}) => {
       const saved = library.save(patch)
       if (!saved) throw new Error('标题不能为空')
@@ -123,7 +184,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
       if (active === 'local') return { provider: 'local', pulled: 0, pushed: 0, created: 0, unmatched: [], failed: [] }
       const conf = trackers.status().providers[active]
       if (!conf.connected) throw new Error(`还没有连接 ${conf.name} 账号`)
-      return syncLibrary({ library, provider: active, adapter: trackers.get(active) })
+      return syncLibrary({ library, provider: active, adapter: trackers.get(active), policy: S().trackers?.conflict === 'remote' ? 'remote' : 'local' })
     },
     // 书架专用字段（书签 / 分类 / 标签 / 完结 / R18 / 更新频率 / 语言）：只落本地，不算追踪站待同步改动
     'lib:shelfMeta': async ({ key, patch } = {}) => {
@@ -180,6 +241,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
     'catalog:providers': async () => catalog.providers(),
     'catalog:facets': async ({ provider, mode } = {}) => catalog.facets({ provider, mode }),
     'catalog:discover': async (args = {}) => catalog.discover(args),
+    'catalog:archive': async (args = {}) => catalog.archive(args),
     'catalog:schedule': async (args = {}) => catalog.schedule(args),
     'catalog:search': async (args = {}) => catalog.search(args),
     'catalog:detail': async (args = {}) => catalog.detail(args),
@@ -344,6 +406,10 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
     'local:stream': (a) => localHub.streamOf(a),
     'local:pages': (a) => localHub.pagesOf(a),
     'local:txtChapter': (a) => localHub.txtChapterOf(a),
+    'local:duplicates': () => localHub.duplicates(),
+    'local:mergeDuplicates': (a) => localHub.mergeDuplicates(a),
+    'local:unmergeAll': () => localHub.unmergeAll(),
+    'local:setMeta': (a) => localHub.setLocalMeta(a),
     // ---- 离线下载（第九轮完善：队列 / 续传 / 目录迁移 / 自动下载 / 单章删除） ----
     'dl:list': async () => downloads.list(),
     'dl:start': (a) => downloads.start(a),
@@ -383,6 +449,7 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
       return done
     },
     'dl:autoSet': (a) => downloads.autoSet(a),
+    'dl:batch': (a) => downloads.batch(a),
     'dl:setConcurrency': async ({ value } = {}) => ({ concurrency: downloads.setConcurrency(value), list: downloads.list() }),
     'dl:changeDir': async ({ baseDir } = {}) => downloads.changeDir(baseDir),
     // ---- 更新提醒（阶段 5） ----
@@ -438,6 +505,10 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
       return ext.install(a)
     },
     'ext:uninstall': (a) => ext.uninstall(a),
+    'ext:updateAll': () => ext.updateAll(),
+    'ext:health': () => ext.health(),
+    'ext:logs': () => ext.getLogs(),
+    'ext:setDisabled': ({ id, disabled } = {}) => ext.setDisabled(id, !!disabled),
     'ext:browse': (a) => ext.browse(a),
     'ext:detail': (a) => ext.detail(a),
     'ext:pages': (a) => ext.pages(a),
@@ -530,32 +601,59 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
       return { byDay, byMode, total: store.activity.length, streak, titles: titles.length, favourites: Object.keys(store.favourites.items).length, top: titles.sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 5) }
     },
     ...cloud.handlers,
-    'backup:export': async () => ({ settings: store.publicSettings(), progress: store.progress, links: store.links, favourites: store.favourites, history: store.history, activity: store.activity, exportedAt: new Date().toISOString() }),
+    'backup:export': async () => buildBackup(),
+    // 站内备份到本地：立即生成一份带时间戳的 JSON；dir 可覆盖设置里的备份目录
+    'backup:now': async ({ dir } = {}) => backupNow({ dir }),
+    'backup:saveFile': async () => {
+      const payload = await buildBackup()
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+      const defaultName = `omnibus-backup-${stamp}.json`
+      if (dialogs.saveText) {
+        const p = await dialogs.saveText({ defaultName, content: JSON.stringify(payload, null, 2) })
+        if (!p) return null
+        store.patchSettings({ backup: { lastAt: Date.now(), lastFile: p } })
+        return { path: p, at: Date.now() }
+      }
+      return backupNow({})
+    },
+    'backup:autoCheck': async () => {
+      const cfg = S().backup || {}
+      if (!cfg.auto) return { skipped: true }
+      const days = Math.max(1, Number(cfg.intervalDays) || 3)
+      if (cfg.lastAt && Date.now() - cfg.lastAt < days * 86400000) return { skipped: true }
+      try { return await backupNow({}) } catch (e) { return { error: e.message } }
+    },
+    'backup:importFile': async () => {
+      const p = await dialogs.file?.('backup')
+      if (!p) return null
+      const data = JSON.parse(require('fs').readFileSync(p, 'utf8'))
+      const report = await backupImport(data)
+      return { path: p, report }
+    },
     'backup:importAndroid': async ({ b64 }) => {
       const { convertBuffer } = require('./android-backup')
       const { favourites, history, report } = await convertBuffer(Buffer.from(String(b64 || ''), 'base64'))
-      await h['backup:import']({ data: { favourites, history } })
+      await backupImport({ favourites, history })
       return report
     },
-    'backup:import': async ({ data }) => {
-      if (data.progress) Object.assign(store.progress, data.progress)
-      if (data.links) Object.assign(store.links, data.links)
-      if (data.favourites) {
-        const ids = new Set(store.favourites.categories.map((c) => c.id))
-        for (const c of data.favourites.categories || []) if (!ids.has(c.id)) store.favourites.categories.push(c)
-        Object.assign(store.favourites.items, data.favourites.items || {})
-        store._later('favourites', () => store.favourites)
+    'backup:import': async ({ data }) => backupImport(data),
+    // 诊断信息导出（崩溃 / 反馈用）：版本、平台、运行状态与偏好摘要，不包含密码 / token
+    'diag:export': async () => {
+      const pkg = require('../package.json')
+      const payload = {
+        app: 'Omnibus-W', version: pkg.version, at: new Date().toISOString(),
+        platform: process.platform, arch: process.arch, electron: process.versions.electron, node: process.versions.node,
+        settings: { theme: S().theme, colorMode: S().colorMode, highContrast: !!S().highContrast, player: S().player, detailLayout: S().detailLayout, backup: { dir: S().backup?.dir || '', auto: !!S().backup?.auto, lastAt: S().backup?.lastAt || 0 } },
+        libraryCount: Object.keys(library.items || {}).length,
+        downloads: (() => { try { const l = downloads.list(); return { works: (l.works || l || []).length } } catch { return null } })(),
+        extensions: (() => { try { return ext.getLogs().slice(0, 30) } catch { return [] } })(),
       }
-      if (data.history) { Object.assign(store.history, data.history); store._later('history', () => store.history) }
-      if (Array.isArray(data.activity) && !store.activity.length) { store.activity = data.activity; store._later('activity', () => store.activity) }
-      if (data.settings) {
-        const s = JSON.parse(JSON.stringify(data.settings))
-        for (const t of Object.values(s.trackers || {})) if (t && typeof t === 'object') delete t.connected
-        delete s.trackers // never import accounts
-        store.patchSettings(s)
+      const text = JSON.stringify(payload, null, 2)
+      if (dialogs.saveText) {
+        const p = await dialogs.saveText({ defaultName: `omnibus-diagnostics-${Date.now()}.json`, content: text })
+        return p ? { path: p } : null
       }
-      store.flush()
-      return true
+      return { text }
     },
   }
 

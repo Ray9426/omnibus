@@ -63,6 +63,7 @@ const shelfDefaults = (item) => {
   if (typeof item.r18 !== 'boolean') item.r18 = false
   if (!UPDATE_FREQS.includes(item.updateFreq)) item.updateFreq = 'default'
   if (!LANGUAGES.includes(item.language)) item.language = ''
+  if (typeof item.note !== 'string') item.note = ''
   if (!Number.isFinite(Number(item.lastReadAt))) item.lastReadAt = 0
   return item
 }
@@ -156,6 +157,7 @@ class Library {
         r18: !!patch.r18,
         updateFreq: normalizeFreq(patch.updateFreq),
         language: normalizeLang(patch.language),
+        note: String(patch.note || '').slice(0, 4000),
         lastReadAt: patch.progress ? now : 0,
       }
       this.items[key] = item
@@ -176,6 +178,7 @@ class Library {
     if (patch.r18 != null) item.r18 = !!patch.r18
     if (patch.updateFreq != null) item.updateFreq = normalizeFreq(patch.updateFreq)
     if (patch.language != null) item.language = normalizeLang(patch.language)
+    if (patch.note != null) item.note = String(patch.note).slice(0, 4000)
     if (patch.progress != null) item.lastReadAt = now
     if (!item.title) { delete this.items[item.key]; return null }
     // 进度与状态互洽：只改进度时自动切状态
@@ -200,6 +203,8 @@ class Library {
     if (patch.r18 != null) item.r18 = !!patch.r18
     if (patch.updateFreq != null) item.updateFreq = normalizeFreq(patch.updateFreq)
     if (patch.language != null) item.language = normalizeLang(patch.language)
+    if (patch.note != null) item.note = String(patch.note).slice(0, 4000)
+    if (patch.cover != null) item.cover = String(patch.cover).slice(0, 1000)
     this._later()
     return { ...item, ids: { ...(item.ids || {}) } }
   }
@@ -222,7 +227,7 @@ class Library {
         origin: origin || (src === 'offline' ? 'offline' : 'local'),
         bookmarked: false, categories: [], tags: [],
         publicationStatus: 'unknown', r18: false, updateFreq: 'default', language: '',
-        lastReadAt: 0,
+        note: '', lastReadAt: 0,
       }
       this.items[key] = item
       changed = true
@@ -332,18 +337,33 @@ class Library {
     return true
   }
   restore(item) {
-    if (item && item.key) { this.items[item.key] = item; this._later(); return true }
+    if (item && item.key) { shelfDefaults(item); this.items[item.key] = item; this._later(); return true }
     return false
+  }
+  // 备份恢复：把导出文件里的书架条目并进当前库（同 key 覆盖，缺字段补默认值）。
+  importItems(items = []) {
+    let added = 0, updated = 0
+    for (const raw of Array.isArray(items) ? items : []) {
+      if (!raw || !raw.key || !raw.title) continue
+      const existed = !!this.items[raw.key]
+      const item = { ...(existed ? this.items[raw.key] : {}), ...raw }
+      shelfDefaults(item)
+      this.items[item.key] = item
+      if (existed) updated++; else added++
+    }
+    if (added || updated) this.flush()
+    return { added, updated }
   }
 }
 
 // 把本地库与当前启用的追踪站对齐：
 //   1) 先推：dirty 的条目 → 推给追踪站（本地新建的没 id，先用标题去搜最像的条目，找不到记入 unmatched）
 //   2) 再拉：远端全部列表 → 合并进本地；本次推送失败的 dirty 条目保留本地值，等下次再推。
-async function syncLibrary({ library, provider, adapter, now = Date.now() }) {
-  const report = { provider, pulled: 0, pushed: 0, created: 0, unmatched: [], failed: [] }
+async function syncLibrary({ library, provider, adapter, now = Date.now(), policy = 'local' }) {
+  const report = { provider, pulled: 0, pushed: 0, created: 0, unmatched: [], failed: [], policy }
+  const remoteWins = policy === 'remote'
 
-  for (const item of library.list().filter((i) => i.dirty)) {
+  if (!remoteWins) for (const item of library.list().filter((i) => i.dirty)) {
     let pid = item.ids && item.ids[provider]
     if (pid == null) {
       let hit = null
@@ -379,7 +399,7 @@ async function syncLibrary({ library, provider, adapter, now = Date.now() }) {
     }
     for (const r of remote || []) {
       const existing = library.findByProvider(provider, mode, r.id)
-      if (existing && existing.dirty) continue
+      if (!remoteWins && existing && existing.dirty) continue
       const { created, changed } = library.mergeRemote(provider, mode, r, now)
       if (created) report.created++
       if (changed) report.pulled++

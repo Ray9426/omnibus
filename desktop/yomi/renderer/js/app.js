@@ -13,10 +13,140 @@ import { readView, disposeRead } from './views/read.js'
 import { downloadsView } from './views/downloads.js'
 import { beginAutoLoadRender, checkAutoLoadAfterRender } from './autoload.js'
 import { normalizeDetailLayout, DETAIL_LAYOUT_VERSION } from './detail-layout.js'
+import { actionForEvent, resolveBindings } from './shortcuts.js'
 
 const VIEWS = { home: homeView, discover: discoverView, search: searchView }
 const DS = window.deepsync
 const WIN = !!(DS && DS.platform === 'win32')
+
+// ---- 全局快捷键 & 命令面板（r17）----
+const paletteState = { open: false, q: '', sel: 0, el: null }
+function paletteCommands() {
+  const secLabel = (SECTIONS[S.section] && SECTIONS[S.section].label) || ''
+  return [
+    { id: 'nav-home', group: '页面', label: `书架 · ${secLabel}`, run: () => go(`#/${S.section}/home`) },
+    { id: 'nav-discover', group: '页面', label: `发现 · ${secLabel}`, run: () => go(`#/${S.section}/discover`) },
+    { id: 'nav-search', group: '页面', label: `搜索 · ${secLabel}`, run: () => go(`#/${S.section}/search`) },
+    { id: 'nav-downloads', group: '页面', label: '下载管理', run: () => go('#/downloads') },
+    { id: 'nav-settings', group: '页面', label: '设置', run: () => go('#/settings') },
+    { id: 'nav-backup', group: '页面', label: '设置 · 备份与同步', run: () => go('#/settings/backup') },
+    { id: 'nav-windows', group: '页面', label: '设置 · Windows 集成', run: () => go('#/settings/windows') },
+    { id: 'nav-shortcuts', group: '页面', label: '设置 · 快捷键与命令', run: () => go('#/settings/shortcuts') },
+    { id: 'act-theme', group: '操作', label: '切换浅色 / 深色', run: async () => { const next = (S.settings && S.settings.colorMode) === 'dark' ? 'light' : 'dark'; execKeyAction('theme') } },
+    { id: 'act-hc', group: '操作', label: '切换高对比度模式', run: async () => { const cur = !!(S.settings && S.settings.highContrast); S.settings = await api('settings:set', { highContrast: !cur }); applyTheme(S.settings); render(); toast(!cur ? '已开启高对比度' : '已关闭高对比度') } },
+    { id: 'act-check', group: '操作', label: '立即检查追更', run: () => execKeyAction('checkUpdates') },
+    { id: 'act-sync', group: '操作', label: '立即同步追踪站', run: () => execKeyAction('syncNow') },
+    { id: 'act-backup', group: '操作', label: '立即本地备份', run: async () => { try { const r = await api('backup:now', {}); toast(r && r.path ? `已备份到 ${r.path}` : '已备份') } catch (e) { toast(`备份失败：${(e && e.message) || e}`) } } },
+    { id: 'act-datadir', group: '操作', label: '打开应用数据目录', run: () => api('app:openDataDir').catch(() => {}) },
+  ]
+}
+function closePalette() {
+  paletteState.open = false
+  if (paletteState.el) { paletteState.el.remove(); paletteState.el = null }
+  window.removeEventListener('keydown', paletteKeyHandler, true)
+}
+function paintPalette() {
+  if (!paletteState.el) return
+  const box = paletteState.el.querySelector('.om-palette-list')
+  if (!box) return
+  const q = paletteState.q.trim().toLowerCase()
+  const all = paletteCommands()
+  const list = q ? all.filter((c) => `${c.group} ${c.label} ${c.id}`.toLowerCase().includes(q)) : all
+  if (paletteState.sel >= list.length) paletteState.sel = 0
+  box.replaceChildren(...(list.length ? list.map((c, i) => h('button', {
+    class: 'om-palette-item' + (i === paletteState.sel ? ' is-sel' : ''), type: 'button',
+    onmouseenter: () => { paletteState.sel = i; paintPalette() },
+    onclick: () => { closePalette(); Promise.resolve(c.run()).catch((e) => toast(`操作失败：${(e && e.message) || e}`)) },
+  }, h('span', null, `${c.group} · ${c.label}`), h('small', null, ''))) : [h('div', { class: 'om-palette-empty' }, '没有匹配的命令')]))
+}
+function paletteKeyHandler(e) {
+  if (!paletteState.open) return
+  const list = (() => {
+    const q = paletteState.q.trim().toLowerCase()
+    const all = paletteCommands()
+    return q ? all.filter((c) => `${c.group} ${c.label} ${c.id}`.toLowerCase().includes(q)) : all
+  })()
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePalette(); return }
+  if (e.key === 'ArrowDown') { e.preventDefault(); paletteState.sel = Math.min(list.length - 1, paletteState.sel + 1); paintPalette(); return }
+  if (e.key === 'ArrowUp') { e.preventDefault(); paletteState.sel = Math.max(0, paletteState.sel - 1); paintPalette(); return }
+  if (e.key === 'Enter') {
+    e.preventDefault(); e.stopPropagation()
+    const c = list[paletteState.sel]
+    if (c) { closePalette(); Promise.resolve(c.run()).catch((err) => toast(`操作失败：${(err && err.message) || err}`)) }
+  }
+}
+function openPalette() {
+  if (paletteState.open) return
+  paletteState.open = true
+  paletteState.q = ''
+  paletteState.sel = 0
+  const input = h('input', { class: 'om-palette-input', type: 'search', placeholder: '输入页面或操作名称…', 'aria-label': '命令面板', oninput: (e) => { paletteState.q = e.target.value; paletteState.sel = 0; paintPalette() } })
+  const mask = h('div', { class: 'om-palette-mask', onmousedown: (e) => { if (e.target === mask) closePalette() } },
+    h('div', { class: 'om-palette', role: 'dialog', 'aria-label': '命令面板' },
+      h('div', { class: 'om-palette-head' }, icon('search', 16), input),
+      h('div', { class: 'om-palette-list' }),
+      h('div', { class: 'om-palette-foot' }, '↑↓ 选择 · Enter 执行 · Esc 关闭')))
+  paletteState.el = mask
+  document.body.append(mask)
+  paintPalette()
+  window.addEventListener('keydown', paletteKeyHandler, true)
+  setTimeout(() => input.focus(), 0)
+}
+const lastKeyAction = { at: 0, id: '' }
+async function execKeyAction(id) {
+  const now = Date.now()
+  if (lastKeyAction.id === id && now - lastKeyAction.at < 400) return
+  lastKeyAction.id = id; lastKeyAction.at = now
+  try {
+    if (id === 'palette') return openPalette()
+    if (id === 'home') return go(`#/${S.section}/home`)
+    if (id === 'discover') return go(`#/${S.section}/discover`)
+    if (id === 'search' || id === 'focusSearch') {
+      if (location.hash !== `#/${S.section}/search`) go(`#/${S.section}/search`)
+      setTimeout(() => { const inp = document.querySelector('.search-input, [data-role="search-input"], input[type="search"]'); if (inp) inp.focus() }, 120)
+      return
+    }
+    if (id === 'downloads') return go('#/downloads')
+    if (id === 'settings') return go('#/settings')
+    if (id === 'theme') {
+      const cur = (S.settings && (S.settings.colorMode === 'dark' || (S.settings.colorMode === 'system' && document.documentElement.dataset.mode === 'dark')))
+      S.settings = await api('settings:set', { colorMode: cur ? 'light' : 'dark' })
+      applyTheme(S.settings); render()
+      return
+    }
+    if (id === 'checkUpdates') {
+      toast('正在检查更新…')
+      const r = await api('updates:check', {})
+      const n = r && Array.isArray(r.events) ? r.events.length : (r && Array.isArray(r.items) ? r.items.length : 0)
+      toast(n ? `发现 ${n} 部作品有更新` : '没有发现更新')
+      return
+    }
+    if (id === 'syncNow') {
+      const r = await api('lib:sync', {})
+      toast(r && r.provider && r.provider !== 'local' ? `同步完成：推送 ${r.pushed || 0} · 拉取 ${r.pulled || 0}` : '当前使用本地库，无需同步')
+    }
+  } catch (e) {
+    toast(`操作失败：${(e && e.message) || e || '未知错误'}`)
+  }
+}
+function setupShortcuts() {
+  window.addEventListener('keydown', (e) => {
+    if (paletteState.open) return
+    const t = e.target
+    const tag = t && t.tagName ? t.tagName.toLowerCase() : ''
+    const editing = tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)
+    const combo = `${e.ctrlKey ? 'ctrl+' : ''}${e.altKey ? 'alt+' : ''}${e.shiftKey ? 'shift+' : ''}${String(e.key || '').toLowerCase()}`
+    // 输入框里只放行带 Ctrl/Alt 的组合键，避免把普通字母抢走
+    if (editing && !e.ctrlKey && !e.altKey && !e.metaKey) return
+    // 命令面板无论改键如何都可以用 Ctrl+K 兜底唤出
+    if (combo === 'ctrl+k') { e.preventDefault(); openPalette(); return }
+    const id = actionForEvent(e, S.settings && S.settings.shortcuts)
+    if (!id) return
+    if (id === 'focusSearch' && editing) return
+    e.preventDefault()
+    execKeyAction(id)
+  })
+}
 let dlActiveCount = 0
 let dlBadgeTimer = 0
 
@@ -411,6 +541,7 @@ async function boot() {
   refreshDlBadge()
 
   buildSidebar()
+  setupShortcuts()
   window.addEventListener('hashchange', render)
   window.addEventListener('om:rerender', render)
   // 主题变化（含跟随系统时系统深浅色切换）后重画当前页，让设置页的"当前生效"提示保持准确

@@ -311,6 +311,17 @@ function createCatalog({ fetchImpl = globalThis.fetch, cache, al, metadata, getH
     return bangumi.comments({ id, page })
   }
 
+  // ---- 季度归档（按年 + 季度浏览当季作品，仅 AniList 支持）----
+  async function archive({ provider = 'anilist', mode = 'anime', year, season = 'WINTER', page = 0 } = {}) {
+    const id = assertProvider(provider)
+    if (id !== 'anilist') return { items: [], hasMore: false, total: 0, note: '季度归档目前由 AniList 提供，请在设置里把数据源切到 AniList。' }
+    const y = Math.max(1970, Math.min(2100, Number(year) || new Date().getFullYear()))
+    const s = ['WINTER', 'SPRING', 'SUMMER', 'FALL'].includes(String(season)) ? String(season) : 'WINTER'
+    const p = Math.max(0, Number(page) || 0)
+    const r = await al.browse({ ...modeFilter(mode), ...adult(), season: s, seasonYear: y, sort: 'POPULARITY_DESC', page: p + 1, perPage: 24 })
+    return { items: r.items.map((m) => alCard(m, mode)), hasMore: !!r.hasNext, total: r.items.length, year: y, season: s }
+  }
+
   return {
     providers: () => PROVIDERS,
     facets: ({ provider = 'bangumi', mode = 'anime' } = {}) => {
@@ -318,6 +329,7 @@ function createCatalog({ fetchImpl = globalThis.fetch, cache, al, metadata, getH
       return { categories: f.categories, tags: f.tags }
     },
     discover,
+    archive,
     schedule,
     search,
     detail,

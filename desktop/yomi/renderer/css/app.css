@@ -1795,3 +1795,30 @@ html[data-mode="dark"] .sh-cover-foot .sh-title { text-shadow: 0 1px 3px color-m
 .dt-ep-dl.is-static { pointer-events: none; }
 .dt-ep-link { text-decoration: none; color: inherit; }
 .dt-ep-quality { flex: none; font-size: 11px; color: var(--text-3); }
+
+/* 高对比度模式：提高文字 / 边框 / 强调色反差 */
+html.hc { --bg: #ffffff !important; --bg-elev: #ffffff !important; --surface: #ffffff !important; --surface-2: #f4f4f4 !important; --surface-3: #e8e8e8 !important; --text: #000000 !important; --text-2: #111111 !important; --text-3: #2b2b2b !important; --border: #000000 !important; --side-line: #000000 !important; --accent: #0033aa !important; --on-accent: #ffffff !important; --accent-soft: #d6e0ff !important; }
+html.hc[data-mode="dark"] { --bg: #000000 !important; --bg-elev: #000000 !important; --surface: #000000 !important; --surface-2: #141414 !important; --surface-3: #242424 !important; --text: #ffffff !important; --text-2: #f2f2f2 !important; --text-3: #d8d8d8 !important; --border: #ffffff !important; --side-line: #ffffff !important; --accent: #7fb2ff !important; --on-accent: #001233 !important; --accent-soft: #1b3358 !important; }
+html.hc .card, html.hc .set-card, html.hc .btn, html.hc .input, html.hc .side-nav a { border-width: 1.5px !important; }
+/* 命令面板 */
+.om-palette-mask { position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,.38); display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; }
+.om-palette { width: min(620px, 92vw); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-2, 0 18px 60px rgba(0,0,0,.35)); overflow: hidden; }
+.om-palette-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.om-palette-input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 15px; }
+.om-palette-list { max-height: 52vh; overflow: auto; padding: 6px; }
+.om-palette-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font-size: 13.5px; text-align: left; cursor: pointer; }
+.om-palette-item:hover, .om-palette-item.is-sel { background: var(--accent-soft, var(--surface-3)); color: var(--text); }
+.om-palette-item small { color: var(--text-3); font-size: 11.5px; }
+.om-palette-empty { padding: 18px; color: var(--text-3); text-align: center; font-size: 13px; }
+.om-palette-foot { padding: 7px 14px; border-top: 1px solid var(--border); color: var(--text-3); font-size: 11.5px; }
+
+/* 阅读器增强：双页 / 缩放 / 旋转 / 书签 / 小说进度条 */
+.rd-page-pair { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 100%; }
+.rd-page-img { transform-origin: center center; transition: transform .15s ease; }
+.rd-single.is-double .rd-page-pair { justify-content: center; }
+.rd-single.is-double .rd-page-img { max-width: min(49%, 680px); max-height: 100%; object-fit: contain; }
+.rd-single.is-double.is-width .rd-page-img { max-width: 50%; width: 50%; }
+.rd-marks-panel { max-height: 45vh; overflow: auto; }
+.rd-novel-foot { display: flex; align-items: center; gap: 10px; }
+.rd-novel-range { flex: 1; max-width: 480px; accent-color: var(--accent); cursor: pointer; }
+.rd-slice-bar { align-items: center; gap: 8px; }

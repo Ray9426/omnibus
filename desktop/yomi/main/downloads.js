@@ -1207,6 +1207,26 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     return true
   }
 
+  // 批量操作：items = [{ id, index? }]；action = pause | resume | retry | cancel | remove
+  function batchOps({ action, items = [] } = {}) {
+    let done = 0
+    for (const it of Array.isArray(items) ? items : []) {
+      if (!it || !it.id) continue
+      const hasIdx = it.index !== undefined && it.index !== null
+      try {
+        if (action === 'pause') { if (hasIdx) done += pause(it.id, Number(it.index)) ? 1 : 0 }
+        else if (action === 'resume') { if (hasIdx) done += resume(it.id, Number(it.index)) ? 1 : 0 }
+        else if (action === 'retry') { if (hasIdx) done += retry(it.id, Number(it.index)) ? 1 : 0 }
+        else if (action === 'cancel') { if (hasIdx) done += cancel(it.id, Number(it.index)) ? 1 : 0 }
+        else if (action === 'remove') {
+          if (hasIdx) done += dropChapter(it.id, Number(it.index)) ? 1 : 0
+          else done += remove({ id: it.id }) ? 1 : 0
+        }
+      } catch { /* 单条失败不阻断批量 */ }
+    }
+    return { action, done }
+  }
+
   async function clear() {
     const entries = [...running.values()]
     for (const entry of entries) { entry.cancelDelete = true; entry.cleanupDir = ''; entry.controller.abort() }
@@ -1448,7 +1468,7 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
   return {
     start, autoEnqueue, autoSet, setAutoKnown, autoWorks, workByKey, worksByKey,
     get, list, detail, stream, pages, chapterText,
-    pause, resume, retry, pauseAll, resumeAll, retryAllFailed, cancel, remove, clear,
+    pause, resume, retry, pauseAll, resumeAll, retryAllFailed, cancel, remove, clear, batch: batchOps,
     changeDir, setConcurrency, shutdown, idFor,
     get root() { return root },
     get works() { return works },

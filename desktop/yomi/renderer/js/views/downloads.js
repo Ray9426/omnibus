@@ -21,6 +21,7 @@ const pg = {
   stale: false,
   filter: 'all',
   expanded: new Set(),
+  selected: new Set(),
   busy: '',
   autoBusy: '',
 }
@@ -161,7 +162,13 @@ function chapterRow(w, c) {
   const isErr = c.state === 'error'
   const offline = offlineHref(w.mode, w.id, c.index)
   const q = qualityText(c)
-  return h('div', { class: 'dlm-ch', 'data-ch-index': String(c.index), 'data-state': c.state || '', 'data-quality': c.quality || '' },
+  const selKey = `${w.id}:${c.index}`
+  const checked = pg.selected.has(selKey)
+  return h('div', { class: 'dlm-ch' + (checked ? ' is-selected' : ''), 'data-ch-index': String(c.index), 'data-state': c.state || '', 'data-quality': c.quality || '' },
+    h('input', {
+      type: 'checkbox', class: 'dlm-ch-check', 'data-role': 'dlm-ch-select', checked: checked ? true : null, title: '选择这一项（批量操作）',
+      onchange: (e) => { if (e.target.checked) pg.selected.add(selKey); else pg.selected.delete(selKey); requestRender() },
+    }),
     h('div', { class: 'dlm-ch-main' },
       h('span', { class: 'dlm-ch-no' }, String(c.index + 1).padStart(2, '0')),
       h('div', { class: 'dlm-ch-info' },
@@ -214,6 +221,11 @@ function workCard(w) {
   const body = open
     ? h('div', { class: 'dlm-work-body', 'data-role': 'dlm-work-body' },
       h('div', { class: 'dlm-work-tools' },
+        h('label', { class: 'dlm-auto-btn', title: '选择 / 取消选择这部作品的全部章节', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' } },
+          h('input', {
+            type: 'checkbox', 'data-role': 'dlm-work-select', checked: (w.chapters || []).length > 0 && (w.chapters || []).every((c) => pg.selected.has(`${w.id}:${c.index}`)) ? true : null,
+            onchange: (e) => { for (const c of (w.chapters || [])) { const k = `${w.id}:${c.index}`; if (e.target.checked) pg.selected.add(k); else pg.selected.delete(k) } requestRender() },
+          }), h('span', null, '全选本章节')),
         w.workKey ? h('button', {
           class: 'dlm-auto-btn' + (w.autoDownload ? ' is-on' : ''), type: 'button', 'data-act': 'dlm-auto',
           disabled: pg.autoBusy === w.id, title: '开启后只自动下载此后出现的新内容；沿用上次手动选择的清晰度',
@@ -298,6 +310,30 @@ export function downloadsView() {
         h('div', { class: 'dlm-empty-title' }, `没有「${(FILTERS.find((f) => f.id === pg.filter) || {}).label}」的作品`),
         h('button', { class: 'btn btn-soft btn-sm', type: 'button', onclick: () => { pg.filter = 'all'; requestRender() } }, '查看全部')))
   }
+  const batchAction = async (action, label) => {
+    if (!pg.selected.size) return
+    if ((action === 'cancel' || action === 'remove') && !window.confirm(`确定对选中的 ${pg.selected.size} 项执行「${label}」吗？未完成的缓存 / 已下载文件会被清理。`)) return
+    const items = []
+    for (const k of pg.selected) { const [id, idx] = k.split(':'); const index = Number(idx); if (id && Number.isFinite(index)) items.push({ id, index }) }
+    if (!items.length) return
+    pg.busy = 'batch'; requestRender()
+    try {
+      const r = await api('dl:batch', { action, items })
+      toast(`${label}完成：${r && typeof r.done === 'number' ? r.done : items.length} 项`)
+      pg.selected.clear()
+      await loadShelf().catch(() => {})
+    } catch (e) { toast(`${label}失败：${friendlyError(e)}`) }
+    pg.busy = ''; await refreshList(true)
+  }
+  const batchBar = pg.selected.size ? h('div', { class: 'card', 'data-role': 'dlm-batch-bar', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '10px 12px', marginBottom: '10px' } },
+    h('span', { style: { fontWeight: 600 } }, `已选 ${pg.selected.size} 项`),
+    h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'dlm-batch-pause', disabled: !!pg.busy, onclick: () => batchAction('pause', '批量暂停') }, icon('pause', 13), h('span', null, '暂停')),
+    h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'dlm-batch-resume', disabled: !!pg.busy, onclick: () => batchAction('resume', '批量继续') }, icon('play', 13), h('span', null, '继续')),
+    h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'dlm-batch-retry', disabled: !!pg.busy, onclick: () => batchAction('retry', '批量重试') }, icon('retry', 13), h('span', null, '重试')),
+    h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'dlm-batch-cancel', disabled: !!pg.busy, onclick: () => batchAction('cancel', '批量取消') }, '取消任务'),
+    h('button', { class: 'btn btn-ghost btn-sm is-danger', type: 'button', 'data-act': 'dlm-batch-delete', disabled: !!pg.busy, onclick: () => batchAction('remove', '批量删除') }, icon('trash', 13), h('span', null, '删除缓存')),
+    h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { pg.selected.clear(); requestRender() } }, '清空选择')) : null
   return h('div', { class: 'page dlm-page', 'data-view': 'downloads', 'data-state': 'ready' }, header,
+    batchBar,
     h('div', { class: 'dlm-list', 'data-role': 'dlm-list' }, ...shown.map((w) => workCard(w))))
 }

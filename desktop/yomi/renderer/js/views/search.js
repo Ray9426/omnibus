@@ -164,7 +164,32 @@ export function searchView(section) {
       if (!q) { toast(`先输入要搜索的${sec.label}名称`); return }
       startSearch(section, q)
     },
-  }, icon('search', 18), input, h('button', { class: 'btn btn-accent', type: 'submit', 'data-act': 'do-search' }, '搜索'))
+  }, icon('search', 18), input,
+  h('button', {
+    class: 'btn btn-ghost btn-sm', type: 'button', 'data-act': 'save-search',
+    title: '保存当前搜索条件', onclick: async () => {
+      const q = input.value.trim()
+      if (!q) { toast('先输入搜索词再保存'); return }
+      const cur = Array.isArray(S.settings && S.settings.savedSearches) ? S.settings.savedSearches : []
+      if (cur.some((x) => x.q === q && x.mode === section)) { toast('这个搜索条件已经保存过了'); return }
+      const next = [{ id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, q, mode: section, provider: st.provider }, ...cur].slice(0, 40)
+      try { S.settings = await api('settings:set', { savedSearches: next }); toast(`已保存搜索条件「${q}」`); requestRender() } catch (e) { toast(`保存失败：${friendlyError(e)}`) }
+    },
+  }, '保存条件'),
+  h('button', { class: 'btn btn-accent', type: 'submit', 'data-act': 'do-search' }, '搜索'))
+
+  const savedForSection = (Array.isArray(S.settings && S.settings.savedSearches) ? S.settings.savedSearches : []).filter((x) => x && x.mode === section && x.q)
+  const savedBar = savedForSection.length ? h('div', { class: 'sc-saved', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', margin: '8px 0 4px' } },
+    h('span', { class: 'sc-suggest-label' }, '保存的搜索：'),
+    ...savedForSection.map((x) => h('span', { class: 'chip', style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
+      h('button', { type: 'button', style: { border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 0, font: 'inherit' }, 'data-saved-search': x.q, onclick: () => { input.value = x.q; startSearch(section, x.q) } }, x.q),
+      h('button', {
+        type: 'button', title: '删除保存的搜索', style: { border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', padding: '0 0 0 2px', opacity: '.65' },
+        onclick: async () => {
+          const next = (S.settings.savedSearches || []).filter((y) => y.id !== x.id)
+          try { S.settings = await api('settings:set', { savedSearches: next }); requestRender() } catch (e) { toast(friendlyError(e)) }
+        },
+      }, '×')))) : null
 
   let body
   if (st.loading && !st.items.length) {
@@ -203,5 +228,6 @@ export function searchView(section) {
       h('h1', { class: 'page-title' }, '搜索'),
       sourceBar()),
     form,
+    savedBar,
     body)
 }

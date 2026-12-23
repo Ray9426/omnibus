@@ -717,7 +717,13 @@ function manageTile(item, d, ui, srcState) {
     },
   }, c.name))
 
-  const metaGrid = h('div', { class: 'mg-grid' },
+  const noteInput = h('textarea', {
+      class: 'input', rows: '3', placeholder: '写点关于这部作品的笔记、感想或提醒…（失焦 / 改完自动保存）', 'data-role': 'work-note',
+      style: { width: '100%', resize: 'vertical', minHeight: '64px' },
+      value: libItem.note || '',
+      onchange: (e) => applyMeta({ note: String(e.target.value || '').slice(0, 4000) }, '作品笔记已保存'),
+    })
+    const metaGrid = h('div', { class: 'mg-grid' },
     h('label', { class: 'mg-field' },
       h('span', { class: 'field-label' }, '连载状态'),
       h('select', {
@@ -782,6 +788,9 @@ function manageTile(item, d, ui, srcState) {
         newCatInput = h('input', { class: 'input', type: 'text', placeholder: '新建分类并归入，如「周末看」', maxlength: '30', onkeydown: (e) => { if (e.key === 'Enter') addNewCat() } }),
         h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'new-cat', onclick: addNewCat }, icon('plus', 14), h('span', null, '新建并归入')))),
     metaGrid,
+    h('div', { class: 'mg-row mg-row-col' },
+      h('div', { class: 'mg-label' }, '作品笔记'),
+      noteInput),
     removeBlock)
 }
 

@@ -47,20 +47,28 @@ const DEFAULTS = {
     views: { anime: {}, manga: {}, novel: {} }, // 每板块的排序 / 筛选 / 分组（缺省由渲染层补默认值）
     display: {}, // 全局显示设置：显示模式 + 每行数目 + 其余显示项（缺省由渲染层补默认值）
   },
-  player: { mode: 'builtin', mpvPath: 'mpv', autoPick: true, quality: 'auto', audio: 'sub', subLang: 'en', autoNext: true, skipSeconds: 85, endSkip: 85, volumeScope: process.platform === 'win32' ? 'player' : 'system' }, // mode: builtin | mpv；skipSeconds 片头秒数，endSkip 距片尾还剩多少秒时出现「跳过片尾」
+  player: { mode: 'builtin', mpvPath: 'mpv', autoPick: true, quality: 'auto', audio: 'sub', subLang: 'en', autoNext: true, skipSeconds: 85, endSkip: 85, volumeScope: process.platform === 'win32' ? 'player' : 'system', rememberPerWork: true }, // mode: builtin | mpv；skipSeconds 片头秒数，endSkip 距片尾还剩多少秒时出现「跳过片尾」
   // 弹幕默认值与弹弹play 开放平台凭证（AppSecret 只在主进程，不进 publicSettings）
   danmaku: { show: true, opacity: 1, size: 24, speed: 1, area: 1, dandanAppId: '', dandanAppSecret: '' },
   trackers: {
     active: 'local', // local | bangumi | anilist | mal：当前启用哪一家做追踪同步（local = 只用本地库，不登录也能用）
+    conflict: 'local', // local = 本地改动优先（先推后拉）；remote = 远端收藏优先（先拉覆盖本地冲突）
     anilist: { clientId: '56845', token: '', user: null }, // the app's own AniList client (redirect: https://anilist.co/api/v2/oauth/pin)
     bangumi: { token: '', user: null }, // Bangumi Access Token（https://next.bgm.tv/demo/access-token）
     mal: { token: '', clientId: '', user: null }, // MyAnimeList OAuth 访问令牌 + 可选的自家 Client ID
     mangabaka: { token: '' },
   },
   sources: { mangadex: true },
+  sourceConfigs: {}, // 按源配置：{ [sourceId]: { referer, userAgent } }（封面 / 图片 / 流代理携带的头）
+  localAliases: {}, // 本地库重复项合并：{ "section:id": "keepId" }
+  localMeta: {}, // 本地作品手动元数据覆盖：{ "section:id": { title, author } }
+  savedSearches: [], // 保存的搜索条件 [{ id, q, mode, provider }]
+  shortcuts: {}, // 自定义快捷键：{ action: ['ctrl+k', ...] }；缺省用 renderer/js/shortcuts.js 默认值
+  highContrast: false, // 高对比度模式
+  backup: { dir: '', auto: false, intervalDays: 3, lastAt: 0, lastFile: '' }, // 本地自动备份
   onboarded: false, // first-run welcome flow has been completed or skipped
   sync: { provider: '', webdav: { url: '', user: '' }, github: { clientId: '' }, dropbox: { appKey: '' }, onedrive: { clientId: '' }, covers: true, auto: true, intervalMin: 15 }, // secrets live in sync-secrets.json, never here
-  extensions: { repos: [], javaPath: '', bridgeJar: '', acceptedRisk: false, autoLangs: ['zh', 'all', 'en'] },
+  extensions: { repos: [], javaPath: '', bridgeJar: '', acceptedRisk: false, autoLangs: ['zh', 'all', 'en'], disabled: [] },
   // Windows-only options (Settings > Windows). material: auto | mica | acrylic | tabbed | none
   windows: { material: 'auto', systemAccent: false, closeToTray: false, minimizeToTray: false, startWithWindows: false, notifications: true, taskbarProgress: true, checkUpdates: true },
 }
