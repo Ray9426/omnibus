@@ -12,6 +12,7 @@ import { watchView, disposeWatch } from './views/watch.js'
 import { readView, disposeRead } from './views/read.js'
 import { downloadsView } from './views/downloads.js'
 import { beginAutoLoadRender, checkAutoLoadAfterRender } from './autoload.js'
+import { normalizeDetailLayout, DETAIL_LAYOUT_VERSION } from './detail-layout.js'
 
 const VIEWS = { home: homeView, discover: discoverView, search: searchView }
 const DS = window.deepsync
@@ -394,6 +395,13 @@ async function boot() {
     S.settings = await api('settings:get')
   } catch {
     S.settings = null
+  }
+  // 第十四轮：旧详情页布局一次性迁移并落盘（合并 online/local、所有块最大行重置 2；以后由 v:2 版本号区分不再重置）
+  const rawLayout = S.settings && S.settings.detailLayout
+  if (rawLayout && !(typeof rawLayout === 'object' && rawLayout.v === DETAIL_LAYOUT_VERSION && Array.isArray(rawLayout.items))) {
+    try {
+      S.settings = await api('settings:set', { detailLayout: { v: DETAIL_LAYOUT_VERSION, items: normalizeDetailLayout(rawLayout) } })
+    } catch { /* 写盘失败也继续用迁移后的内存布局渲染 */ }
   }
   S.section = sectionOf(S.settings && S.settings.mode)
   applyTheme(S.settings || {})

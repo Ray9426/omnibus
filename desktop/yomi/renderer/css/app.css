@@ -614,25 +614,26 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; }
 .dt-c-time { margin-left: auto; }
 .dt-c-text { margin: 0; font-size: 13.5px; line-height: 1.7; color: var(--text-2); white-space: pre-line; word-break: break-word; }
 
-/* 第十二轮：详情页模块化磁贴网格（11 个模块；列×行占位，1 行 = 180px、间距 16px；每列 <300px 即内容区 <1248px 自动单列） */
+/* 第十四轮：详情页模块化磁贴网格（9 个模块；宽度列占位，高度按内容自适应、最低 120px、最多按行数换算；每列 <300px 即内容区 <1248px 自动单列） */
 .dt-tiles-wrap { container-type: inline-size; }
-.dt-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 180px; gap: 16px; grid-auto-flow: row dense; align-items: stretch; }
+.dt-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; grid-auto-flow: row dense; align-items: stretch; }
 .dt-tiles-empty { padding: 38px 20px; text-align: center; font-size: 13.5px; color: var(--text-3); border: 1px dashed var(--border); border-radius: 16px; }
 @container (max-width: 1247.5px) {
   .dt-tiles { grid-template-columns: minmax(0, 1fr); }
   .dt-tiles > .dt-tile { grid-column: 1 / -1 !important; }
 }
-.dt-tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: 14px 16px; border-radius: 16px; }
+.dt-tile { display: flex; flex-direction: column; min-width: 0; min-height: 120px; overflow: hidden; border-radius: 16px; transition: height 180ms ease; }
+.dt-tile-frame { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; width: 100%; max-height: calc(var(--tile-max, 376px) - 2px); padding: 14px 16px; }
 .dt-tile-head { flex: none; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .dt-tile-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.005em; }
 .dt-tile-note { font-size: 12px; color: var(--text-3); }
-.dt-tile-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding-right: 2px; }
+.dt-tile-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding-right: 2px; }
 .dt-tile-body-flush { display: flex; flex-direction: column; overflow: hidden; padding-right: 0; }
 .dt-tile-empty { min-height: 48px; font-size: 13px; color: var(--text-3); display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 4px; }
 .dt-tile-foot { flex: none; display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 
 /* 1. 封面与标题磁贴 */
-.dt-tile-hero { padding: 18px 20px; }
+.dt-tile-hero .dt-tile-frame { padding: 18px 20px; }
 .dt-hero-body { display: flex; flex-direction: column; }
 .dt-hero-row { display: flex; gap: 24px; align-items: flex-start; }
 
@@ -656,12 +657,24 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; }
 .dt-status-opt .ico { color: var(--accent); }
 .dt-status-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-/* 3. 在线内容源磁贴：源切换行固定、章节列表占满剩余高度并在块内滚动 */
-.dt-tile-body-flush > .ds-row { flex: none; }
-.dt-tile-body-flush > .ds-dir-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 8px; }
-.dt-tile-body-flush .ds-dir { height: auto; max-height: none; flex: 1; min-height: 0; }
+/* 2. 在线 / 本地合并磁贴（左右等宽双栏；标题与切换 / 空态固定，列表占满剩余高度并在栏内滚动） */
+.dt-tile-media .dt-tile-frame { padding: 14px 16px; }
+.dt-media-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex: 1 1 auto; min-height: 0; overflow: hidden; padding-right: 0; }
+.dt-media-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.dt-media-col-online { padding-right: 16px; border-right: 1px solid var(--border); }
+.dt-media-col-local { padding-left: 16px; }
+.dt-media-head { flex: none; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.dt-media-col-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.dt-media-col-body.is-empty { justify-content: flex-start; }
+.dt-media-col-body.is-empty .dt-tile-empty { min-height: 0; }
+.dt-media-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding-right: 2px; }
 
-/* 4. 本地下载磁贴：下载来源切换 chips + 已下载章节列表 */
+/* 在线栏：源切换行固定、章节列表占满剩余高度并在栏内滚动 */
+.dt-tile-body-flush > .ds-row { flex: none; }
+.dt-tile-body-flush > .ds-dir-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-top: 8px; }
+.dt-tile-body-flush .ds-dir { height: auto; max-height: none; flex: 1 1 auto; min-height: 0; }
+
+/* 本地栏：下载来源切换 chips + 已下载章节列表 */
 .dt-lsrc-row { flex: none; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .dt-lsrc-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .dt-lsrc-chip .ico { flex: none; color: var(--text-3); }
@@ -725,6 +738,7 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; }
   .sched-ph { animation: none; }
   .dt-avatar-pop, .dt-avatar-pop.is-closing, .dt-status-pop { animation: none; }
   .dt-avatar-btn, .dt-status-btn .ico { transition: none; }
+  .dt-tile { transition: none; }
 }
 
 /* ================= 阶段 4：在线观看 / 阅读 / 扩展与弹幕设置 ================= */

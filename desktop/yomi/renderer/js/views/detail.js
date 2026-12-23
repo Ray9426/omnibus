@@ -11,7 +11,7 @@ import {
   ensureDetailSource, isOnlineDetail, detailPlayLabel, sourceRowNode, sourceDirNode, detailSourceContext,
 } from '../detail-source.js'
 import { toggleAvatarPreview } from '../avatar-preview.js'
-import { normalizeDetailLayout, detailBlockDef, DETAIL_GRID_COLS } from '../detail-layout.js'
+import { normalizeDetailLayout, detailBlockDef, DETAIL_GRID_COLS, detailRowsPx } from '../detail-layout.js'
 import {
   ORIGIN_LABEL, FREQ_OPTIONS, PUB_OPTIONS, PUB_LABEL, LANG_OPTIONS, LANG_LABEL,
   shelfCategories, saveShelfCategories, newCategoryId, shelfFieldsFromDetail,
@@ -393,21 +393,25 @@ function errorView(route, message) {
 // 磁贴骨架
 // ---------------------------------------------------------------------------------------------------------------
 
-// 一个模块 = 一张定宽定高卡片：列×行 由设置决定（grid-column / grid-row span），内容超出在 .dt-tile-body 内滚动
+// 一个模块 = 一张磁贴：列宽由设置决定（grid-column span），高度按内容自适应（最低 120px、最多按行数换算的最大高度），
+// 内容超出在块体 / 栏内滚动；同一行多个块由 CSS Grid stretch 拉齐到同高，矮块外框下方留白、不增加内容。
 function tileOf(item, opts, ...children) {
   const def = detailBlockDef(item.id) || { name: item.id }
   const o = opts || {}
+  const maxPx = detailRowsPx(item.r)
   const head = o.bare ? null : h('div', { class: 'dt-tile-head' },
     h('h2', { class: 'dt-tile-title' }, o.title || def.name),
     o.note ? h('span', { class: 'dt-tile-note', 'data-role': 'tile-note' }, o.note) : null)
-  return h('section', {
+  const tile = h('section', {
     class: 'dt-tile card dt-tile-' + item.id + (o.cls ? ' ' + o.cls : ''),
-    'data-block': item.id, 'data-cols': String(item.c), 'data-rows': String(item.r),
-    style: { gridColumn: `span ${item.c}`, gridRow: `span ${item.r}` },
-  }, head, h('div', Object.assign({
+    'data-block': item.id, 'data-cols': String(item.c), 'data-rows': String(item.r), 'data-max-px': String(maxPx),
+    style: { gridColumn: `span ${item.c}` },
+  }, h('div', { class: 'dt-tile-frame' }, head, h('div', Object.assign({
     class: 'dt-tile-body' + (o.bodyCls ? ' ' + o.bodyCls : ''),
     'data-role': 'tile-body',
-  }, o.bodyProps || {}), ...children))
+  }, o.bodyProps || {}), ...children)))
+  try { tile.style.setProperty('--tile-max', `${maxPx}px`) } catch { /* 忽略 */ }
+  return tile
 }
 
 // 空数据占位：灰色纯文字、无按钮
@@ -499,19 +503,18 @@ function heroTile(item, d, route, srcState) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// 2. 在线内容源（所有在线作品都显示，含已入库：源切换行 + 该源章节列表）
+// 2. 在线 / 本地（第十四轮：左右双栏合并块；左「在线」右「本地」，任一边为空仍保留半宽显示原空态）
 // ---------------------------------------------------------------------------------------------------------------
 
-function onlineTile(item, d, srcState) {
-  if (!srcState) {
-    return tileOf(item, null, emptyNode(d.provider === 'local' ? '本地导入的作品没有在线内容源' : '离线下载的作品没有在线内容源'))
-  }
-  return tileOf(item, { bodyCls: 'dt-tile-body-flush' }, sourceRowNode(srcState), sourceDirNode(srcState))
+function mediaHeadNode(title, note) {
+  return h('div', { class: 'dt-media-head' },
+    h('h2', { class: 'dt-tile-title' }, title),
+    note ? h('span', { class: 'dt-tile-note' }, note) : null)
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// 4. 本地下载（下载来源切换 + 已下载章节；本地扫描作品显示文件夹来源与本地章节）
-// ---------------------------------------------------------------------------------------------------------------
+function mediaEmptyCol(role, text) {
+  return h('div', { class: 'dt-media-col-body is-empty', 'data-role': role }, emptyNode(text))
+}
 
 function offlineRecordsOf(d, st) {
   let arr = st && Array.isArray(st.dlWorks) ? st.dlWorks.slice() : []
@@ -527,68 +530,91 @@ function offlineRecordsOf(d, st) {
   return arr.filter((w) => (w.chapters || []).some((c) => c.state === 'done'))
 }
 
-function localTile(item, d, route, st) {
+function mediaTile(item, d, route, st, srcState) {
   const unit = unitLabel(d.mode)
   const act = route.section === 'anime' ? 'watch' : 'read'
+
+  // ---- 左栏：在线（源切换行固定 + 该源章节列表占满剩余高度并在栏内滚动）----
+  const onlineBody = srcState
+    ? h('div', { class: 'dt-media-col-body dt-tile-body-flush', 'data-role': 'media-online' },
+      sourceRowNode(srcState), sourceDirNode(srcState))
+    : mediaEmptyCol('media-online', d.provider === 'local' ? '本地导入的作品没有在线内容源' : '离线下载的作品没有在线内容源')
+
+  // ---- 右栏：本地（下载 / 本地来源按钮固定 + 章节列表滚动 + 底部入口固定）----
+  let localNote = ''
+  let localBody
   if (d.provider === 'local') {
     const all = Array.isArray(d.chapters) ? d.chapters : []
     const srcName = d.sourceName || '本地文件'
-    const note = `来源：${srcName} · 共 ${Number(d.total) || all.length} ${unit}`
-    if (!all.length) return tileOf(item, { note }, emptyNode('没有扫描到本地章节文件'))
-    const pRoute = `#/${route.section}/${act}/local/${encodeURIComponent(d.id)}`
-    return tileOf(item, { note },
-      h('div', { class: 'dt-lsrc-row' },
-        h('span', { class: 'dt-lsrc-chip is-active is-static', 'data-act': 'local-src-current', 'data-role': 'local-source', title: srcName },
-          icon('folder', 13), h('span', { class: 'dt-lsrc-name' }, srcName))),
-      h('div', { class: 'dt-eps' }, ...all.map((c, i) => {
-        const idx = c.index != null && Number.isFinite(Number(c.index)) ? Number(c.index) : i
-        const no = c.number != null ? c.number : (idx + 1 || i + 1)
-        return h('a', { class: 'dt-ep-row dt-ep-link', href: `${pRoute}/${idx}`, 'data-act': 'open-local-chapter', 'data-ep': String(no), title: c.name || '' },
-          h('span', { class: 'dt-ep-no' }, String(no).padStart(2, '0')),
-          h('span', { class: 'dt-ep-title' }, c.name || c.title || `第 ${i + 1} ${unit}`),
-          c.file ? h('span', { class: 'dt-ep-date' }, String(c.file).split(/[\\/]/).pop()) : null)
-      })),
-      h('div', { class: 'dt-tile-foot' },
-        h('a', { class: 'btn btn-accent btn-sm', href: pRoute, 'data-act': 'open-local-play' },
-          icon('play', 15), h('span', null, route.section === 'anime' ? '打开播放页' : '打开阅读页'))))
+    localNote = `来源：${srcName} · 共 ${Number(d.total) || all.length} ${unit}`
+    if (!all.length) {
+      localBody = mediaEmptyCol('media-local', '没有扫描到本地章节文件')
+    } else {
+      const pRoute = `#/${route.section}/${act}/local/${encodeURIComponent(d.id)}`
+      localBody = h('div', { class: 'dt-media-col-body', 'data-role': 'media-local' },
+        h('div', { class: 'dt-lsrc-row' },
+          h('span', { class: 'dt-lsrc-chip is-active is-static', 'data-act': 'local-src-current', 'data-role': 'local-source', title: srcName },
+            icon('folder', 13), h('span', { class: 'dt-lsrc-name' }, srcName))),
+        h('div', { class: 'dt-eps dt-media-list' }, ...all.map((c, i) => {
+          const idx = c.index != null && Number.isFinite(Number(c.index)) ? Number(c.index) : i
+          const no = c.number != null ? c.number : (idx + 1 || i + 1)
+          return h('a', { class: 'dt-ep-row dt-ep-link', href: `${pRoute}/${idx}`, 'data-act': 'open-local-chapter', 'data-ep': String(no), title: c.name || '' },
+            h('span', { class: 'dt-ep-no' }, String(no).padStart(2, '0')),
+            h('span', { class: 'dt-ep-title' }, c.name || c.title || `第 ${i + 1} ${unit}`),
+            c.file ? h('span', { class: 'dt-ep-date' }, String(c.file).split(/[\\/]/).pop()) : null)
+        })),
+        h('div', { class: 'dt-tile-foot' },
+          h('a', { class: 'btn btn-accent btn-sm', href: pRoute, 'data-act': 'open-local-play' },
+            icon('play', 15), h('span', null, route.section === 'anime' ? '打开播放页' : '打开阅读页'))))
+    }
+  } else {
+    const records = offlineRecordsOf(d, st)
+    if (!records.length) {
+      localBody = mediaEmptyCol('media-local', '还没有下载')
+    } else {
+      const workKey = d.workKey || (records[0] && records[0].workKey) || ('id:' + d.id)
+      const picked = LOCAL_PICK.get(workKey)
+      const sel = records.find((w) => w.id === picked) || records[0]
+      const doneChaps = (sel.chapters || []).filter((c) => c.state === 'done').sort((a, b) => Number(a.index) - Number(b.index))
+      localNote = `已下载 ${doneChaps.length} ${unit}`
+      localBody = h('div', { class: 'dt-media-col-body', 'data-role': 'media-local' },
+        h('div', { class: 'dt-lsrc-row', role: 'tablist', 'aria-label': '下载来源' },
+          ...records.map((w) => {
+            const n = (w.chapters || []).filter((c) => c.state === 'done').length
+            return h('button', {
+              class: 'dt-lsrc-chip' + (w.id === sel.id ? ' is-active' : ''), type: 'button', role: 'tab',
+              'aria-selected': w.id === sel.id ? 'true' : 'false',
+              'data-act': 'local-src', 'data-work-id': w.id, 'data-source-id': w.sourceId || '',
+              title: `下载来源：${w.sourceName || '未知来源'}`,
+              onclick: () => { if (LOCAL_PICK.get(workKey) !== w.id) { LOCAL_PICK.set(workKey, w.id); requestRender() } },
+            }, icon('folder', 13),
+            h('span', { class: 'dt-lsrc-name' }, w.sourceName || '未知来源'),
+            h('span', { class: 'dt-lsrc-count' }, `${n} ${unit}`))
+          })),
+        h('div', { class: 'dt-eps dt-local-eps dt-media-list' }, ...doneChaps.map((c) => {
+          const idx = Number(c.index)
+          return h('a', {
+            class: 'dt-ep-row dt-ep-link', href: offlineHref(d.mode, sel.id, idx),
+            'data-act': 'open-offline-chapter', 'data-ep': String(idx + 1), title: c.name || '',
+          },
+          h('span', { class: 'dt-ep-no' }, String(idx + 1).padStart(2, '0')),
+          h('span', { class: 'dt-ep-title' }, c.name || `第 ${idx + 1} ${unit}`),
+          c.quality ? h('span', { class: 'dt-ep-quality' }, `清晰度 ${c.quality}`) : null,
+          h('span', { class: 'dt-ep-dl is-static', 'data-role': 'offline-chapter-badge' }, '离线可用'))
+        })),
+        h('div', { class: 'dt-tile-foot' },
+          h('a', { class: 'btn btn-accent btn-sm', href: offlineHref(d.mode, sel.id), 'data-act': 'open-local-play' },
+            icon('play', 15), h('span', null, route.section === 'anime' ? '离线播放页' : '离线阅读页'))))
+    }
   }
 
-  const records = offlineRecordsOf(d, st)
-  if (!records.length) return tileOf(item, null, emptyNode('还没有下载'))
-  const workKey = d.workKey || (records[0] && records[0].workKey) || ('id:' + d.id)
-  const picked = LOCAL_PICK.get(workKey)
-  const sel = records.find((w) => w.id === picked) || records[0]
-  const doneChaps = (sel.chapters || []).filter((c) => c.state === 'done').sort((a, b) => Number(a.index) - Number(b.index))
-  const note = `已下载 ${doneChaps.length} ${unit}`
-  const chips = h('div', { class: 'dt-lsrc-row', role: 'tablist', 'aria-label': '下载来源' },
-    ...records.map((w) => {
-      const n = (w.chapters || []).filter((c) => c.state === 'done').length
-      return h('button', {
-        class: 'dt-lsrc-chip' + (w.id === sel.id ? ' is-active' : ''), type: 'button', role: 'tab',
-        'aria-selected': w.id === sel.id ? 'true' : 'false',
-        'data-act': 'local-src', 'data-work-id': w.id, 'data-source-id': w.sourceId || '',
-        title: `下载来源：${w.sourceName || '未知来源'}`,
-        onclick: () => { if (LOCAL_PICK.get(workKey) !== w.id) { LOCAL_PICK.set(workKey, w.id); requestRender() } },
-      }, icon('folder', 13),
-      h('span', { class: 'dt-lsrc-name' }, w.sourceName || '未知来源'),
-      h('span', { class: 'dt-lsrc-count' }, `${n} ${unit}`))
-    }))
-  return tileOf(item, { note },
-    chips,
-    h('div', { class: 'dt-eps dt-local-eps' }, ...doneChaps.map((c) => {
-      const idx = Number(c.index)
-      return h('a', {
-        class: 'dt-ep-row dt-ep-link', href: offlineHref(d.mode, sel.id, idx),
-        'data-act': 'open-offline-chapter', 'data-ep': String(idx + 1), title: c.name || '',
-      },
-      h('span', { class: 'dt-ep-no' }, String(idx + 1).padStart(2, '0')),
-      h('span', { class: 'dt-ep-title' }, c.name || `第 ${idx + 1} ${unit}`),
-      c.quality ? h('span', { class: 'dt-ep-quality' }, `清晰度 ${c.quality}`) : null,
-      h('span', { class: 'dt-ep-dl is-static', 'data-role': 'offline-chapter-badge' }, '离线可用'))
-    })),
-    h('div', { class: 'dt-tile-foot' },
-      h('a', { class: 'btn btn-accent btn-sm', href: offlineHref(d.mode, sel.id), 'data-act': 'open-local-play' },
-        icon('play', 15), h('span', null, route.section === 'anime' ? '离线播放页' : '离线阅读页'))))
+  return tileOf(item, { bare: true, cls: 'dt-tile-media', bodyCls: 'dt-media-body' },
+    h('div', { class: 'dt-media-col dt-media-col-online' },
+      mediaHeadNode('在线', ''),
+      onlineBody),
+    h('div', { class: 'dt-media-col dt-media-col-local' },
+      mediaHeadNode('本地', localNote),
+      localBody))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -903,32 +929,234 @@ function relationsTile(item, d, route) {
   return tileOf(item, null, grid)
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// 第十四轮：详情页磁贴高度自适应 + 180ms 平滑过渡
+// - CSS Grid 行高由内容自然撑开（frame max-height 按设置的最大行数裁剪），同一行由 stretch 自动等高；
+// - 这里只负责在「同一作品 / 同一布局」重绘或块内内容变化时，用缓存旧高度做 old→new 的高度过渡，首次进入直接到位；
+// - 过渡结束后清掉 inline height，交还 CSS 自动高度；prefers-reduced-motion 时跳过动画。
+// ---------------------------------------------------------------------------------------------------------------
+
+const TILE_ANIM_MS = 180
+const tileAnim = {
+  key: '', heights: null, width: 0,
+  raf: 0, timer: 0, mo: null, ro: null,
+  el: null, wrap: null, tiles: null,
+  pending: null, animating: false, dirty: false,
+}
+
+function prefersReducedMotion() {
+  try {
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  } catch { return false }
+}
+
+function stopTileObservers() {
+  if (tileAnim.mo) { try { tileAnim.mo.disconnect() } catch { /* 忽略 */ } tileAnim.mo = null }
+  if (tileAnim.ro) { try { tileAnim.ro.disconnect() } catch { /* 忽略 */ } tileAnim.ro = null }
+  if (tileAnim.raf) { try { cancelAnimationFrame(tileAnim.raf) } catch { /* 忽略 */ } tileAnim.raf = 0 }
+  if (tileAnim.timer) { clearTimeout(tileAnim.timer); tileAnim.timer = 0 }
+  tileAnim.el = null
+  tileAnim.wrap = null
+  tileAnim.tiles = null
+  tileAnim.animating = false
+  tileAnim.dirty = false
+}
+
+function teardownDetailTiles() {
+  stopTileObservers()
+  tileAnim.pending = null
+}
+
+function measureTiles(tiles) {
+  const out = {}
+  for (const t of tiles) {
+    const id = t.dataset && t.dataset.block
+    if (!id) continue
+    out[id] = Math.round(t.getBoundingClientRect().height * 100) / 100
+  }
+  return out
+}
+
+function finishTileAnimation(tilesEl, tiles) {
+  if (tileAnim.el !== tilesEl) return
+  tileAnim.timer = 0
+  tileAnim.animating = false
+  for (const t of tiles) { if (t.isConnected) t.style.height = '' }
+  if (tileAnim.dirty) {
+    tileAnim.dirty = false
+    scheduleSyncInPlace()
+  }
+}
+
+function syncTilesInPlace() {
+  const tilesEl = tileAnim.el
+  const tiles = tileAnim.tiles
+  if (!tilesEl || !tilesEl.isConnected || !tiles || !tiles.length) return
+  if (tileAnim.animating) { tileAnim.dirty = true; return }
+  const reduced = prefersReducedMotion()
+  if (reduced) {
+    for (const t of tiles) { t.style.transition = 'none'; t.style.height = '' }
+    void tilesEl.offsetHeight
+    tileAnim.heights = measureTiles(tiles)
+    for (const t of tiles) t.style.transition = ''
+    return
+  }
+  // 块内 DOM 变化（如在线源异步填章节）后 CSS 自动高度已经是新高度，先量出新目标，再用旧高度做过渡
+  const target = measureTiles(tiles)
+  const prev = tileAnim.heights || {}
+  const changed = tiles.some((t) => {
+    const id = t.dataset.block
+    const a = prev[id]
+    const b = target[id]
+    return a == null || b == null || Math.abs(a - b) > 0.5
+  })
+  if (!changed) { tileAnim.heights = target; return }
+  for (const t of tiles) {
+    const old = prev[t.dataset.block]
+    t.style.transition = 'none'
+    t.style.height = old != null ? `${old}px` : ''
+  }
+  void tilesEl.offsetHeight
+  for (const t of tiles) t.style.transition = ''
+  for (const t of tiles) {
+    const next = target[t.dataset.block]
+    if (next != null) t.style.height = `${next}px`
+  }
+  tileAnim.heights = target
+  tileAnim.animating = true
+  tileAnim.dirty = false
+  tileAnim.timer = setTimeout(() => finishTileAnimation(tilesEl, tiles), TILE_ANIM_MS + 50)
+}
+
+function scheduleSyncInPlace() {
+  if (tileAnim.raf) return
+  tileAnim.raf = requestAnimationFrame(() => {
+    tileAnim.raf = 0
+    syncTilesInPlace()
+  })
+}
+
+function installTileObservers(wrap, tilesEl, tiles) {
+  tileAnim.wrap = wrap
+  tileAnim.el = tilesEl
+  tileAnim.tiles = tiles
+  if (typeof MutationObserver === 'function') {
+    tileAnim.mo = new MutationObserver(() => { scheduleSyncInPlace() })
+    tileAnim.mo.observe(tilesEl, { childList: true, subtree: true, characterData: true })
+  }
+  if (typeof ResizeObserver === 'function') {
+    tileAnim.ro = new ResizeObserver(() => {
+      if (!tileAnim.wrap || !tileAnim.wrap.isConnected) return
+      const w = Math.round(tileAnim.wrap.getBoundingClientRect().width)
+      if (Math.abs(w - tileAnim.width) <= 1) return
+      tileAnim.width = w
+      if (tileAnim.animating) { tileAnim.dirty = true; return }
+      scheduleSyncInPlace()
+    })
+    tileAnim.ro.observe(wrap)
+  }
+}
+
+function attachDetailTiles(wrap, pending) {
+  const tilesEl = wrap.querySelector('.dt-tiles')
+  if (!tilesEl) return
+  const tiles = Array.from(tilesEl.querySelectorAll(':scope > .dt-tile'))
+  if (!tiles.length) return
+  const width = Math.round(wrap.getBoundingClientRect().width)
+  const hasPrev = !!pending.prev && tileAnim.key === pending.key
+    && Math.abs(width - tileAnim.width) <= 1
+    && tiles.every((t) => pending.prev[t.dataset.block] != null)
+  const reduced = prefersReducedMotion()
+  for (const t of tiles) t.style.transition = 'none'
+
+  if (!hasPrev || reduced) {
+    for (const t of tiles) t.style.height = ''
+    void tilesEl.offsetHeight
+    const heights = measureTiles(tiles)
+    for (const t of tiles) t.style.transition = ''
+    tileAnim.key = pending.key
+    tileAnim.heights = heights
+    tileAnim.width = width
+    installTileObservers(wrap, tilesEl, tiles)
+    return
+  }
+
+  // 同作品 / 同布局重绘：先量无 inline 高度时的目标行高，再恢复旧高度并过渡到目标
+  for (const t of tiles) t.style.height = ''
+  void tilesEl.offsetHeight
+  const target = measureTiles(tiles)
+  for (const t of tiles) {
+    const old = pending.prev[t.dataset.block]
+    t.style.height = old != null ? `${old}px` : ''
+  }
+  void tilesEl.offsetHeight
+  for (const t of tiles) t.style.transition = ''
+  let changed = false
+  for (const t of tiles) {
+    const id = t.dataset.block
+    const next = target[id]
+    const old = pending.prev[id]
+    if (next == null) continue
+    if (old == null || Math.abs(next - old) > 0.5) changed = true
+    t.style.height = `${next}px`
+  }
+  tileAnim.key = pending.key
+  tileAnim.heights = target
+  tileAnim.width = width
+  if (changed) {
+    tileAnim.animating = true
+    tileAnim.dirty = false
+    tileAnim.timer = setTimeout(() => finishTileAnimation(tilesEl, tiles), TILE_ANIM_MS + 50)
+  } else {
+    for (const t of tiles) t.style.height = ''
+  }
+  installTileObservers(wrap, tilesEl, tiles)
+}
+
+function scheduleTileAttach(pending, tries = 0) {
+  if (tileAnim.raf) { try { cancelAnimationFrame(tileAnim.raf) } catch { /* 忽略 */ } tileAnim.raf = 0 }
+  tileAnim.raf = requestAnimationFrame(() => {
+    tileAnim.raf = 0
+    const wrap = document.querySelector('#view .detail-page[data-view="detail"] .dt-tiles-wrap')
+      || document.querySelector('.detail-page[data-view="detail"] .dt-tiles-wrap')
+    if ((!wrap || !wrap.isConnected) && tries < 4) { scheduleTileAttach(pending, tries + 1); return }
+    if (!wrap || !wrap.isConnected) return
+    attachDetailTiles(wrap, pending)
+  })
+}
+
 export function detailView(route) {
   const key = keyOf(route)
   let st = C.detail[key]
   if (!st) {
+    teardownDetailTiles()
     loadDetail(route)
     return loadingView(route)
   }
-  if (st.loading && !st.data) return loadingView(route)
-  if (st.error) return errorView(route, st.error)
+  if (st.loading && !st.data) { teardownDetailTiles(); return loadingView(route) }
+  if (st.error) { teardownDetailTiles(); return errorView(route, st.error) }
   const d = st.data
   if (!d) {
+    teardownDetailTiles()
     loadDetail(route)
     return loadingView(route)
   }
+  teardownDetailTiles()
   hookDetailDl()
   refreshDetailDl(st, route)
   const ui = uiOf(key)
   const srcState = isOnlineDetail(d) ? ensureDetailSource(d, route, st) : null
   const layout = normalizeDetailLayout(S.settings && S.settings.detailLayout)
+  const sig = layout.filter((x) => x.on).map((x) => `${x.id}:${x.c}:${x.r}`).join('|')
+  const animKey = `${key}|${sig}`
+  const prev = tileAnim.key === animKey && tileAnim.heights ? tileAnim.heights : null
   const tiles = []
   for (const item of layout) {
     if (!item.on) continue
     let node = null
     if (item.id === 'hero') node = heroTile(item, d, route, srcState)
-    else if (item.id === 'online') node = onlineTile(item, d, srcState)
-    else if (item.id === 'local') node = localTile(item, d, route, st)
+    else if (item.id === 'media') node = mediaTile(item, d, route, st, srcState)
     else if (item.id === 'episodes') node = episodesTile(item, d, ui, st)
     else if (item.id === 'manage') node = manageTile(item, d, ui, srcState)
     else if (item.id === 'info') node = infoTile(item, d)
@@ -938,10 +1166,24 @@ export function detailView(route) {
     else if (item.id === 'relations') node = relationsTile(item, d, route)
     if (node) tiles.push(node)
   }
-  return h('div', { class: 'page detail-page', 'data-view': 'detail', 'data-state': 'ready', 'data-provider': d.provider, 'data-mode': d.mode, 'data-id': String(d.id) },
+  if (prev) {
+    for (const node of tiles) {
+      const h0 = prev[node.dataset.block]
+      if (h0 != null) node.style.height = `${h0}px`
+    }
+  }
+  const view = h('div', { class: 'page detail-page', 'data-view': 'detail', 'data-state': 'ready', 'data-provider': d.provider, 'data-mode': d.mode, 'data-id': String(d.id) },
     backLink(route),
     h('div', { class: 'dt-tiles-wrap' },
       tiles.length
         ? h('div', { class: 'dt-tiles', 'data-role': 'dt-tiles', 'data-cols': String(DETAIL_GRID_COLS) }, ...tiles)
         : h('div', { class: 'dt-tiles-empty', 'data-role': 'dt-tiles-empty' }, '所有详情页模块都已关闭，可到「设置 → 详情页 → 模块与顺序」重新开启。')))
+  if (tiles.length) {
+    scheduleTileAttach({ key: animKey, prev })
+  } else {
+    tileAnim.key = ''
+    tileAnim.heights = null
+    tileAnim.width = 0
+  }
+  return view
 }

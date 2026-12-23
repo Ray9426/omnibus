@@ -7,7 +7,7 @@ import { D, loadTrackers, friendlyError, loadShelf } from '../data.js'
 import { META_SOURCES, currentMeta, setMetaSource } from '../catalog.js'
 import { RECOMMENDED_REPOS } from '../sources.js'
 import {
-  DETAIL_GRID_COLS, DETAIL_MAX_ROWS,
+  DETAIL_GRID_COLS, DETAIL_MAX_ROWS, DETAIL_MIN_ROWS, DETAIL_MIN_HEIGHT, DETAIL_LAYOUT_VERSION, detailRowsPx,
   normalizeDetailLayout, detailDefaultLayout, detailBlockDef, moveDetailBlock, patchDetailBlock,
 } from '../detail-layout.js'
 
@@ -1103,14 +1103,14 @@ function aboutPage() {
     h('div', { class: 'set-hint' }, '源码、版本说明和问题反馈都在 GitHub；点右侧按钮会用系统默认浏览器打开。'))]
 }
 
-// ---- 详情页 → 模块与顺序（第十二轮）--------------------------------------------------------------------------------
-// 每行：拖拽手柄 + 块名（含最小占位）+ 说明 + 开关 + 列步进器（最小列–4）+ 行步进器（最小行–6）；底部「恢复默认」。
-// 全局一份布局（动画 / 漫画 / 小说共用），存 settings.detailLayout，回到详情页立即按新布局渲染。
+// ---- 详情页 → 模块与顺序（第十二轮；第十四轮：高度按内容自适应、最大行 1–6、在线 / 本地合并）---------------
+// 每行：拖拽手柄 + 块名（含最大高度）+ 说明 + 开关 + 列步进器（最小列–4）+ 行步进器（最大行 1–6）；底部「恢复默认」。
+// 全局一份布局（动画 / 漫画 / 小说共用），存 settings.detailLayout = { v: 2, items }，回到详情页立即按新布局渲染。
 let dlsDrag = { id: '', overId: '', where: '' }
 
 function detailLayoutPage() {
   const items = normalizeDetailLayout(S.settings && S.settings.detailLayout)
-  const persist = (next) => save({ detailLayout: next })
+  const persist = (next) => save({ detailLayout: { v: DETAIL_LAYOUT_VERSION, items: next } })
   const clearDropMarks = () => {
     if (typeof document === 'undefined') return
     for (const el of document.querySelectorAll('.dls-row.is-drop-before, .dls-row.is-drop-after')) el.classList.remove('is-drop-before', 'is-drop-after')
@@ -1126,14 +1126,14 @@ function detailLayoutPage() {
     const stepBtn = (kind, dir, disabled, cur, step) => h('button', {
       class: 'dls-step-btn', type: 'button', disabled: disabled ? true : null,
       'data-act': `dls-${kind === 'c' ? 'col' : 'row'}-${dir < 0 ? 'dec' : 'inc'}`, 'data-block-id': it.id,
-      'aria-label': `${def.name} ${kind === 'c' ? '列数' : '行数'}${dir < 0 ? '减一' : '加一'}`,
-      title: `${kind === 'c' ? '列' : '行'}${dir < 0 ? ' −1' : ' +1'}`,
+      'aria-label': `${def.name} ${kind === 'c' ? '列数' : '最大高度行数'}${dir < 0 ? '减一' : '加一'}`,
+      title: `${kind === 'c' ? '列' : '最大行'}${dir < 0 ? ' −1' : ' +1'}`,
       onclick: () => {
         if (disabled) return
         persist(patchDetailBlock(items, it.id, kind === 'c' ? { c: cur + dir * step } : { r: cur + dir * step }))
       },
     }, dir < 0 ? '−' : '+')
-    const stepper = (kind, label, value, min, max) => h('div', { class: 'dls-stepper dls-stepper-' + kind, 'data-kind': kind, title: `${label}：${value}（范围 ${min}–${max}）` },
+    const stepper = (kind, label, value, min, max) => h('div', { class: 'dls-stepper dls-stepper-' + kind, 'data-kind': kind, title: kind === 'c' ? `列：${value}（范围 ${min}–${max}）` : `最大高度：${value} 行 · ${detailRowsPx(value)}px（范围 ${min}–${max} 行）` },
       h('span', { class: 'dls-step-label' }, label),
       stepBtn(kind, -1, value <= min, value, 1),
       h('span', { class: 'dls-step-val', 'data-role': `dls-${kind}-val` }, String(value)),
@@ -1174,7 +1174,7 @@ function detailLayoutPage() {
     },
     h('span', { class: 'dls-handle', title: '按住拖动调整顺序', 'aria-hidden': 'true' }, icon('grip', 16)),
     h('div', { class: 'dls-main' },
-      h('div', { class: 'dls-name' }, def.name, h('span', { class: 'dls-min', 'data-role': 'dls-min' }, `最小 ${def.minC}×${def.minR}`)),
+      h('div', { class: 'dls-name' }, def.name, h('span', { class: 'dls-min', 'data-role': 'dls-min' }, `最大 ${it.r} 行 · ${detailRowsPx(it.r)}px`)),
       h('div', { class: 'dls-desc' }, def.desc)),
     h('button', {
       class: 'dls-switch' + (it.on ? ' is-on' : ''), type: 'button', role: 'switch',
@@ -1183,15 +1183,15 @@ function detailLayoutPage() {
       onclick: () => persist(patchDetailBlock(items, it.id, { on: !it.on })),
     }, h('span', { class: 'dls-switch-dot' })),
     stepper('c', '列', it.c, def.minC, DETAIL_GRID_COLS),
-    stepper('r', '行', it.r, def.minR, DETAIL_MAX_ROWS))
+    stepper('r', '行', it.r, DETAIL_MIN_ROWS, DETAIL_MAX_ROWS))
   }
 
   const onCount = items.filter((x) => x.on).length
   return [
     h('div', { class: 'card set-card dls-card', 'data-block': 'detail-layout' },
       h('div', { class: 'dls-head' },
-        h('div', { class: 'dls-hint' }, '拖动左侧手柄调整模块顺序；右侧开关控制是否显示；列 / 行决定模块在详情页网格里占多宽、多高。'),
-        h('div', { class: 'dls-hint-sub' }, `每行 180px、间距 16px，最多 ${DETAIL_GRID_COLS} 列等宽；每列不足 300px 时自动变为单列。超出的内容在块内滚动。全局一份布局，动画 / 漫画 / 小说共用；改完回到详情页立即生效。`)),
+        h('div', { class: 'dls-hint' }, '拖动左侧手柄调整模块顺序；右侧开关控制是否显示；列 / 行决定模块在详情页网格里占多宽、最多多高。'),
+        h('div', { class: 'dls-hint-sub' }, `最低 ${DETAIL_MIN_HEIGHT}px，按内容自动伸缩；行数决定最大高度（1–6 行，每行 180px、间距 16px），超出最大高度在块内滚动。最多 ${DETAIL_GRID_COLS} 列等宽，每列不足 300px 时自动变为单列。全局一份布局，动画 / 漫画 / 小说共用；改完回到详情页立即生效。`)),
       h('div', { class: 'dls-list', 'data-role': 'dls-list' }, ...items.map(makeRow)),
       h('div', { class: 'dls-foot' },
         h('span', { class: 'set-hint', 'data-role': 'dls-count' }, `当前显示 ${onCount} / ${items.length} 个模块`),
