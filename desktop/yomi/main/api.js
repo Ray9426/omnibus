@@ -36,7 +36,6 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
   const updates = createUpdates({ store, library, ext, push, notify, autoStart: autoUpdates, downloads })
   const cloud = cloudSync.create({ store, fetchImpl: syncFetch, openExternal, safeStorage, autoStart: autoSync })
   const opened = new Set() // files the user explicitly picked; media protocol may serve them
-  let lastScan = null
   const demoLists = {} // in-memory demo tracker lists so the tracking UI can be exercised offline
 
   const S = () => store.settings
@@ -326,11 +325,16 @@ function createApi({ store, zipUrl, proxyUrl, streamUrl = (u) => u, mediaUrl, di
     },
 
     // ---- local library ---------------------------------------------------------------------------------------
+    // 只读缓存：localHub.lastScan 每次扫描（启动 / 导入 / 增删文件夹 / 监听）后都会更新，
+    // 不用过去那份只由 library:scan 写入的旧缓存（否则本地变化后 library:get 仍是旧结果）。
     'library:scan': async () => {
-      lastScan = await localHub.scanNow({ reason: 'manual' })
-      return { ...lastScan, links: store.links }
+      const s = await localHub.scanNow({ reason: 'manual' })
+      return { ...s, links: store.links }
     },
-    'library:get': async () => (lastScan ? { ...lastScan, links: store.links } : h['library:scan']()),
+    'library:get': async () => {
+      const s = localHub.lastScan || (await h['library:scan']())
+      return { ...s, links: store.links }
+    },
     // ---- 本地文件（阶段 5）：文件夹 / 拖拽导入 / TXT / 自动监听 ----
     'local:scan': async () => localHub.scanNow({ reason: 'manual' }),
     'local:addFolder': (a) => localHub.addFolder(a),

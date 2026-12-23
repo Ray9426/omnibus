@@ -184,6 +184,58 @@ test('local + API：拖拽导入 / 文件夹 / 详情 / 页面 / TXT / EPUB / �
   api.shutdown()
 })
 
+test('local：manual 扫描无变化不再推送 ds:local；library:get 读到最新缓存（om:local 死循环修复）', async () => {
+  const storeDir = dirOf('api-local-loop')
+  const store = new Store(storeDir)
+  const events = []
+  const api = createApi({
+    store, dialogs: {}, fetchImpl: async () => { throw new Error('offline') }, autoSync: false, autoUpdates: false,
+    zipUrl: (file, entry) => `deepsync://zip/?p=${b64(file)}&e=${encodeURIComponent(entry)}`,
+    mediaUrl: (p) => `deepsync://media/?p=${b64(p)}`,
+    push: (channel, payload) => events.push({ channel, payload }),
+  })
+  try {
+    // 首次 library:get：无缓存 → 主进程扫一次（空库，不推送）
+    const g0 = (await api.call('library:get')).value
+    assert.equal(g0.manga.length, 0)
+    assert.equal(events.filter((e) => e.channel === 'ds:local').length, 0)
+    // 添加文件夹（manual 扫描结果有变化）→ 推送 1 次 ds:local
+    const folder = dirOf('loop-manga')
+    w(path.join(folder, '循环测试漫画 01.cbz'), makeZip([['1.png', PNG]]))
+    const add = await api.call('local:addFolder', { section: 'manga', path: folder })
+    assert.equal(add.ok, true)
+    assert.equal(add.value.manga.length, 1)
+    const addEv = events.filter((e) => e.channel === 'ds:local')
+    assert.equal(addEv.length, 1)
+    assert.equal(addEv[0].payload.reason, 'manual')
+    assert.equal(addEv[0].payload.changed, true)
+    // library:get 不重扫也拿到最新结果（localHub.lastScan，而不是只由 library:scan 写入的旧缓存）
+    const g1 = (await api.call('library:get')).value
+    assert.equal(g1.manga.length, 1)
+    assert.equal(g1.manga[0].files.length, 1)
+    // 无变化的 manual 扫描（local:scan / library:scan）不再推送 ds:local ——
+    // 否则渲染层收到 om:local 再发 local:scan 会死循环
+    events.length = 0
+    await api.call('local:scan')
+    await api.call('library:scan')
+    assert.equal(events.filter((e) => e.channel === 'ds:local').length, 0, '无变化的 manual 扫描不应推送 ds:local')
+    // 结果有变化（文件夹里新增一话）→ manual 扫描仍推送
+    w(path.join(folder, '循环测试漫画 02.cbz'), makeZip([['2.png', PNG]]))
+    const s2 = (await api.call('local:scan')).value
+    assert.equal(s2.manga[0].files.length, 2)
+    const pushed = events.filter((e) => e.channel === 'ds:local')
+    assert.equal(pushed.length, 1)
+    assert.equal(pushed[0].payload.reason, 'manual')
+    assert.equal(pushed[0].payload.changed, true)
+    // 再扫一次（无变化）不推送
+    events.length = 0
+    await api.call('local:scan')
+    assert.equal(events.filter((e) => e.channel === 'ds:local').length, 0)
+  } finally {
+    api.shutdown()
+  }
+})
+
 test('downloads: HLS / 直链视频 / 漫画 / 小说下载后可离线读取', async () => {
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1')

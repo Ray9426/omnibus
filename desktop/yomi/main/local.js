@@ -40,7 +40,9 @@ function createLocal({ store, scan, zipUrl, mediaUrl, isAllowed = () => true, on
     const changed = sig !== lastSig
     lastSig = sig
     lastScan = { ...res, links: store.links, folders: folders(), files: files() }
-    if (!stopped && (changed || reason === 'manual') && (!first || a.length || m.length || n.length)) {
+    // 只有结果真正变化才推送 ds:local：manual 扫描（重新扫描 / 添加、移除文件夹）的调用方直接拿返回值并自行刷新界面；
+    // 若无条件推送，渲染层响应 om:local 再触发 local:scan 就会形成死循环。
+    if (!stopped && changed && (!first || a.length || m.length || n.length)) {
       try { onChange({ reason, changed, counts: countsOf(res), at: Date.now() }) } catch { /* 忽略 */ }
     }
     return lastScan

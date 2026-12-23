@@ -140,6 +140,20 @@ async function loadLocalScan(force = false) {
   }
 }
 
+// 主进程推送 ds:local（本地文件夹监听 / 导入 / 增删文件夹）后，只读它已缓存的最新扫描结果。
+// 这里绝不能发 local:scan：local:scan（manual）会再推 ds:local → om:local → 又发 local:scan，
+// 形成 om:local ↔ local:scan 死循环（书架约 100 次/秒整页重渲染、点击被吞）。
+async function refreshLocalScan() {
+  if (lg.scanLoading) return
+  lg.scanLoading = true
+  try {
+    const r = await api('library:get')
+    if (r && Array.isArray(r.anime)) { lg.scan = r; lg.scanError = '' }
+  } catch { /* 保留上次结果 */ }
+  lg.scanLoading = false
+  if (S.route && S.route.name === 'settings' && S.route.settings && S.route.settings.l1 === 'local') requestRender()
+}
+
 let localHooked = false
 function hookLocalEvents() {
   if (localHooked || typeof window === 'undefined') return
@@ -152,7 +166,8 @@ function hookLocalEvents() {
   })
   window.addEventListener('om:local', () => {
     if (!lg.scanLoaded) return
-    api('settings:get').then((s) => { if (s) S.settings = s }).catch(() => {}).finally(() => loadLocalScan(true))
+    api('settings:get').then((s) => { if (s) S.settings = s }).catch(() => {})
+    refreshLocalScan()
   })
 }
 
