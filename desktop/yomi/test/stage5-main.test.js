@@ -289,7 +289,7 @@ test('downloads: HLS / 直链视频 / 漫画 / 小说下载后可离线读取', 
   // HLS 离线流
   const a = list.works.find((w) => w.mode === 'anime')
   assert.equal(a.done, 2)
-  assert.equal(a.id, dl.idFor('anime:bangumi-1'))
+  assert.equal(a.id, dl.idFor('anime:bangumi-1', 's'))
   const st0 = dl.stream({ id: a.id, index: 0 })
   assert.equal(st0.hls, true)
   assert.match(st0.url, /^deepsync:\/\/media\/\?p=/)

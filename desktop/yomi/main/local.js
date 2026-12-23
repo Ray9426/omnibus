@@ -57,12 +57,21 @@ function createLocal({ store, scan, zipUrl, mediaUrl, isAllowed = () => true, on
     return ((scan && scan[section]) || []).find((g) => String(g.id) === String(id)) || null
   }
 
+  // 第十二轮：本地扫描作品的「来源」= 文件上一级文件夹名（文件直接放在库根目录时就是库根目录名）；
+  // 漫画按文件夹收录时，那个文件夹本身就是章节目录，来源取它的上一级。
+  function sourceNameOf(section, g) {
+    const f = (g && g.files && g.files[0]) || null
+    if (!f || !f.path) return ''
+    // 取「上一级文件夹名」：文件 / 章节文件夹（漫画 kind==='dir'）的父目录名；文件直接放库根目录时自然就是库根目录名
+    return path.basename(path.dirname(String(f.path))) || ''
+  }
+
   async function detail(section, id) {
     if (!MODES.includes(section)) throw new Error('未知的本地作品类型')
     const s = await ensureScan()
     const g = findGroup(s, section, id)
     if (!g) throw new Error('这不是本地库里的作品，可能文件已经被移动或删除')
-    const base = { provider: 'local', id: g.id, mode: section, title: g.title, author: g.author || '', cover: '', local: true }
+    const base = { provider: 'local', id: g.id, mode: section, title: g.title, author: g.author || '', cover: '', local: true, sourceName: sourceNameOf(section, g) }
     if (section === 'anime') {
       const chapters = g.files.map((f, i) => ({ index: i, number: f.episode ?? i + 1, name: f.name, file: f.path, size: f.size || 0 }))
       return { ...base, total: chapters.length, chapters }

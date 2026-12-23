@@ -14,6 +14,17 @@ const CUSTOM_DIR_NAME = 'Omnibus-Downloads'
 const AUTO_RETRY_MAX = 2
 
 const safe = (s) => String(s || '').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'file'
+// 第十二轮：下载目录改为 <下载目录>\<源名>\<作品名>\ch-01\…，每段文件夹名单独净化：
+// 非法字符 \ / : * ? " < > | → _；首尾空格、句点 → _；Windows 保留名后补 _；空值用兜底名。
+const WIN_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+function safePathSeg(raw, fallback = '未命名') {
+  let s = String(raw == null ? '' : raw).replace(/[\\/:*?"<>|]/g, '_')
+  s = s.replace(/^[\s.]+/, '_').replace(/[\s.]+$/, '_')
+  s = s.slice(0, 80)
+  if (!s) s = fallback
+  if (WIN_RESERVED.test(s)) s += '_'
+  return s
+}
 const pad = (n, w = 4) => String(n).padStart(w, '0')
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const nowMs = (now) => now()
@@ -106,7 +117,8 @@ function chooseVideo(videos, preferred) {
 
 function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, push = () => {}, notify = () => false, autoStart = true, now = () => Date.now() }) {
   if (!store.settings) store.settings = {}
-  const idFor = (workKey) => 'd' + crypto.createHash('sha1').update(String(workKey)).digest('hex').slice(0, 10)
+  // 第十二轮：同一部作品可以从不同源各下一份，作品记录的 id 由 workKey + sourceId 共同决定；不带 sourceId 时保持旧算法
+  const idFor = (workKey, sourceId) => 'd' + crypto.createHash('sha1').update(sourceId ? `${workKey}|${sourceId}` : String(workKey)).digest('hex').slice(0, 10)
   const defaultRootOf = () => path.join(store.dir, 'downloads')
   const customDirOf = () => String((store.settings && store.settings.downloads && store.settings.downloads.dir) || '').trim()
   const settingsDownloads = () => (store.settings.downloads = { dir: '', concurrency: 2, notify: false, ...(store.settings.downloads || {}) })
@@ -128,9 +140,36 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
   const batch = { active: false, done: 0, failed: 0 }
   const keyOf = (id, index) => `${id}:${index}`
 
-  const workDir = (id) => path.join(root, id)
+  // 第十二轮：目录按 源名/作品名 存（记录里写相对路径 w.dir），章节目录 ch-01、ch-02…
+  const workDir = (id) => {
+    const w = works[id]
+    return path.join(root, (w && w.dir) ? w.dir : String(id))
+  }
   const absOf = (id, rel) => path.join(workDir(id), rel)
-  const chDirOf = (id, index) => absOf(id, `ch-${index}`)
+  const chDirOf = (id, index) => absOf(id, `ch-${pad(index + 1, 2)}`)
+  // 删作品目录时顺手把空的「来源」文件夹也收掉（里面还有别的作品就保留）
+  const rmdirQuiet = (dir) => { try { fs.rmdirSync(dir) } catch { /* 非空 / 不存在 */ } }
+  const removeWorkDir = (dir) => {
+    try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* 忽略 */ }
+    rmdirQuiet(path.dirname(dir))
+  }
+  // 同源下重名作品：第一个用原名，第二个起依次加 (2)、(3)…（Windows 下大小写不敏感，一并查重）
+  function allocWorkDir(sourceName, title, excludeId) {
+    const srcSeg = safePathSeg(sourceName, '未知来源')
+    const titleSeg = safePathSeg(title, '未命名')
+    const used = new Set()
+    for (const x of Object.values(works)) {
+      if (!x || x.id === excludeId || !x.dir) continue
+      used.add(String(x.dir).toLowerCase())
+    }
+    let dir = path.join(srcSeg, titleSeg)
+    if (!used.has(dir.toLowerCase())) return dir
+    for (let n = 2; n < 1000; n++) {
+      const cand = path.join(srcSeg, `${titleSeg} (${n})`)
+      if (!used.has(cand.toLowerCase())) return cand
+    }
+    return path.join(srcSeg, `${titleSeg} (${Date.now()})`)
+  }
 
   const emit = (ev) => { try { push('ds:download', ev) } catch { /* 忽略 */ } }
   const emitThrottled = (ev, ms = 300) => {
@@ -213,6 +252,9 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
       w.sourceId = w.sourceId || ''
       w.sourceName = w.sourceName || ''
       w.sourceMediaId = w.sourceMediaId || ''
+      // 第十二轮：目录按 <源名>\<作品名> 存放，记录里必须有相对目录 w.dir；旧版（直接 d<id> 目录）不迁移、不兼容
+      w.dir = String(w.dir || '').trim()
+      if (!w.dir) continue
       w.createdAt = Number(w.createdAt) || now()
       w.updatedAt = Number(w.updatedAt) || w.createdAt
       w.autoDownload = w.autoDownload === true
@@ -268,6 +310,13 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
   rebuildQueue()
   repairPlaylists()
 
+  // 最近一次下载完成的时间（本地来源切换按它倒序）
+  function lastDoneAtOf(w) {
+    let t = 0
+    for (const c of Object.values(w.chapters || {})) if (c.state === 'done') t = Math.max(t, Number(c.doneAt) || 0)
+    return t
+  }
+
   function summary(w) {
     const chapters = Object.values(w.chapters || {}).sort((a, b) => a.index - b.index)
     const done = chapters.filter((c) => c.state === 'done')
@@ -277,7 +326,8 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     return {
       id: w.id, mode: w.mode, workKey: w.workKey, title: w.title, cover: w.cover || '',
       sourceId: w.sourceId || '', sourceName: w.sourceName || '', sourceMediaId: w.sourceMediaId || '',
-      createdAt: w.createdAt || 0, updatedAt: w.updatedAt || 0,
+      dir: w.dir || '',
+      createdAt: w.createdAt || 0, updatedAt: w.updatedAt || 0, lastDoneAt: lastDoneAtOf(w),
       total: chapters.length, done: done.length, active: active.length, paused: paused.length, error: failed.length,
       size: done.reduce((n, c) => n + (c.size || 0), 0),
       autoDownload: w.autoDownload === true, autoKnown: Number(w.autoKnown) || 0,
@@ -741,6 +791,7 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     } finally {
       if (entry.cancelDelete && entry.cleanupDir) {
         try { fs.rmSync(entry.cleanupDir, { recursive: true, force: true }) } catch { /* 忽略 */ }
+        rmdirQuiet(path.dirname(entry.cleanupDir))
       }
       // 队列项如果还在（暂停 / 取消 / 删除），由 pause/cancel 负责移出；retry 由 catch 重新入队
       const k = keyOf(id, index)
@@ -837,12 +888,14 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
   }
 
   function ensureWork({ mode, workKey, title, cover, sourceId, sourceName, sourceMediaId }) {
-    const id = idFor(workKey)
+    const id = idFor(workKey, sourceId)
     let w = works[id]
     if (!w) {
+      const tTitle = String(title || '未命名')
       w = works[id] = {
-        id, mode, workKey: String(workKey), title: String(title || '未命名'), cover: cover || '',
+        id, mode, workKey: String(workKey), title: tTitle, cover: cover || '',
         sourceId: sourceId || '', sourceName: sourceName || '', sourceMediaId: sourceMediaId || '',
+        dir: allocWorkDir(sourceName || sourceId || '', tTitle, id),
         createdAt: now(), updatedAt: now(), autoDownload: false, autoKnown: 0, qualityPref: '', chapters: {},
       }
     } else {
@@ -859,8 +912,8 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     if (!['anime', 'manga', 'novel'].includes(mode)) throw new Error('未知的下载类型')
     if (!workKey || !title) throw new Error('缺少作品信息')
     if (!Array.isArray(chapters) || !chapters.length) throw new Error('没有要下载的章节')
-    const id = idFor(workKey)
     const w = ensureWork({ mode, workKey, title, cover, sourceId, sourceName, sourceMediaId })
+    const id = w.id
     if (qualityPref) w.qualityPref = String(qualityPref)
     const pref = qualityPref || w.qualityPref || ''
     if (!auto) resetBatchIfIdle()
@@ -874,10 +927,11 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
   }
 
   function autoEnqueue({ workKey, chapters = [], knownCount, detail = {} } = {}) {
-    const id = idFor(workKey)
-    const w = works[id]
+    const sid = detail && detail.sourceId ? String(detail.sourceId) : ''
+    let w = sid ? (works[idFor(workKey, sid)] || null) : null
+    if (!w) w = Object.values(works).find((x) => x.workKey === workKey && x.autoDownload === true) || null
     if (!w || !w.autoDownload) return 0
-    if (!w.sourceId && detail.sourceId) w.sourceId = detail.sourceId
+    if (!w.sourceId && sid) w.sourceId = sid
     if (detail.title) w.title = String(detail.title)
     if (detail.cover) w.cover = detail.cover
     if (Array.isArray(chapters) && chapters.length) {
@@ -887,7 +941,7 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
       w.updatedAt = now()
       persist()
       if (added) {
-        emit({ type: 'queued', id, count: added, autoDownload: true })
+        emit({ type: 'queued', id: w.id, count: added, autoDownload: true })
         pump()
       }
       return added
@@ -901,15 +955,16 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
 
   function autoSet({ workKey, mode, title, cover, sourceId, sourceName, sourceMediaId, enabled, knownCount } = {}) {
     if (!workKey) throw new Error('缺少作品信息')
-    const id = idFor(workKey)
-    let w = works[id]
+    const sid = sourceId ? String(sourceId) : ''
+    let w = works[idFor(workKey, sid)]
+    if (!w && !sid) w = Object.values(works).find((x) => x.workKey === workKey) || null
     if (!w) {
       if (!['anime', 'manga', 'novel'].includes(mode)) throw new Error('未知的下载类型')
-      w = ensureWork({ mode, workKey, title, cover, sourceId, sourceName, sourceMediaId })
+      w = ensureWork({ mode, workKey, title, cover, sourceId: sid, sourceName, sourceMediaId })
     } else {
       if (title) w.title = String(title)
       if (cover) w.cover = cover
-      if (sourceId) w.sourceId = sourceId
+      if (sid) w.sourceId = sid
       if (sourceName) w.sourceName = sourceName
       if (sourceMediaId) w.sourceMediaId = sourceMediaId
     }
@@ -920,15 +975,16 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     }
     w.updatedAt = now()
     persist()
-    emit({ type: 'auto', id, enabled: w.autoDownload })
+    emit({ type: 'auto', id: w.id, enabled: w.autoDownload })
     return summary(w)
   }
 
   function setAutoKnown(workKeyOrId, count) {
-    const id = works[workKeyOrId] ? workKeyOrId : idFor(workKeyOrId)
-    const w = works[id]
-    if (!w) return false
-    w.autoKnown = Math.max(0, Math.floor(Number(count) || 0))
+    const targets = works[workKeyOrId]
+      ? [works[workKeyOrId]]
+      : Object.values(works).filter((w) => w.workKey === workKeyOrId && w.autoDownload === true)
+    if (!targets.length) return false
+    for (const w of targets) w.autoKnown = Math.max(0, Math.floor(Number(count) || 0))
     persist()
     return true
   }
@@ -941,9 +997,24 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     }))
   }
 
-  function workByKey(workKey) {
-    const w = works[idFor(workKey)]
-    return w ? summary(w) : null
+// 第十二轮：一部作品可能有多个来源的下载记录 —— 按最近下载完成时间倒序返回（只算已有完成章节的记录）
+  function worksByKey(workKey) {
+    return Object.values(works)
+      .filter((w) => w.workKey === workKey && Object.values(w.chapters || {}).some((c) => c.state === 'done'))
+      .map(summary)
+      .sort((a, b) => (b.lastDoneAt || 0) - (a.lastDoneAt || 0) || (b.updatedAt || 0) - (a.updatedAt || 0))
+  }
+
+  // sourceId 传入时只找该来源的记录（下载弹窗按当前选中的源展示已下载章节）；不传则返回最近更新的那条
+  function workByKey(workKey, sourceId) {
+    const all = Object.values(works).filter((w) => w.workKey === workKey)
+    if (sourceId) {
+      const hit = all.find((w) => String(w.sourceId || '') === String(sourceId))
+      return hit ? summary(hit) : null
+    }
+    if (!all.length) return null
+    all.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    return summary(all[0])
   }
 
   function get(id) {
@@ -1084,6 +1155,7 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     const k = keyOf(id, index)
     const entry = running.get(k)
     const dir = chDirOf(id, index)
+    const wDir = workDir(id) // 删除记录前先拿到真实作品目录（<源名>\<作品名>），否则会退回旧的 root\<id>
     delete w.chapters[index]
     w.updatedAt = now()
     const removeWork = removeEmpty && Object.keys(w.chapters).length === 0 && !w.autoDownload
@@ -1091,10 +1163,12 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     if (entry) {
       entry.cancelDelete = true
       // 最后一个章节被取消 / 删除时连同作品目录一起清掉
-      entry.cleanupDir = removeWork ? workDir(id) : dir
+      entry.cleanupDir = removeWork ? wDir : dir
       entry.controller.abort()
+    } else if (removeWork) {
+      removeWorkDir(wDir)
     } else {
-      try { fs.rmSync(removeWork ? workDir(id) : dir, { recursive: true, force: true }) } catch { /* 忽略 */ }
+      try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* 忽略 */ }
     }
     persist()
     emit({ type: 'removed', id, index })
@@ -1125,7 +1199,7 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     queue = queue.filter((x) => x.id !== id)
     delete works[id]
     if (!hasRunning) {
-      try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* 忽略 */ }
+      removeWorkDir(dir)
     }
     persist()
     emit({ type: 'removed', id })
@@ -1202,9 +1276,11 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     const prevWorks = works
     try {
       for (const id of Object.keys(works)) {
-        const from = path.join(prevRoot, id)
+        const rel = path.normalize(works[id].dir || id)
+        const from = path.join(prevRoot, rel)
         if (!fs.existsSync(from)) continue
-        const to = path.join(newRoot, id)
+        const to = path.join(newRoot, rel)
+        try { fs.mkdirSync(path.dirname(to), { recursive: true }) } catch { /* 忽略 */ }
         let backup = ''
         if (fs.existsSync(to)) {
           backup = `${to}.omnibus-bak-${process.pid}-${Date.now()}`
@@ -1219,15 +1295,35 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
         }
         moved.push({ from, to, backup })
       }
-      // 合并目标目录已有作品（同 id 以本次迁移为准）
+      // 合并目标目录已有作品（同 id 以本次迁移为准）；目标里其它作品若与迁入作品重名目录，自动让位加 (2)
       const merged = { ...incoming }
       for (const [id, w] of Object.entries(works)) merged[id] = w
+      const seenDirs = new Set(Object.values(works).map((w) => String((w && w.dir) || '').toLowerCase()).filter(Boolean))
+      for (const w of Object.values(merged)) {
+        if (works[w.id] || !w.dir) continue
+        const d0 = String(w.dir)
+        if (!seenDirs.has(d0.toLowerCase())) { seenDirs.add(d0.toLowerCase()); continue }
+        const parts = d0.split(/[\\/]+/).filter(Boolean)
+        const title = parts.pop() || '未命名'
+        const src = parts.join(path.sep)
+        let n = 2
+        let cand = path.join(src, `${title} (${n})`)
+        while (seenDirs.has(cand.toLowerCase())) { n++; cand = path.join(src, `${title} (${n})`) }
+        const oldAbs = path.join(newRoot, d0)
+        const newAbs = path.join(newRoot, cand)
+        try {
+          if (fs.existsSync(oldAbs) && !fs.existsSync(newAbs)) { fs.mkdirSync(path.dirname(newAbs), { recursive: true }); moveEntry(oldAbs, newAbs) }
+        } catch { continue }
+        w.dir = cand
+        seenDirs.add(cand.toLowerCase())
+      }
       // 新索引落盘 + 配置切换成功后才删除旧索引；任何一步失败都能完整回滚
       atomicWrite(indexFileOf(newRoot), JSON.stringify({ version: 2, updatedAt: now(), works: merged }))
       patchStore({ downloads: { ...prevSettings, dir: newRoot } })
       root = newRoot
       works = merged
       try { fs.rmSync(indexFileOf(prevRoot), { force: true }) } catch { /* 忽略 */ }
+      for (const m of moved) rmdirQuiet(path.dirname(m.from))
       try { fs.rmdirSync(prevRoot) } catch { /* 旧目录非空就保留，避免误删其它文件 */ }
       persist()
       for (const b of backups) {
@@ -1238,6 +1334,7 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
       for (const m of moved.reverse()) {
         if (fs.existsSync(m.from)) { try { fs.rmSync(m.from, { recursive: true, force: true }) } catch { /* 忽略 */ } }
         try { if (fs.existsSync(m.to)) moveEntry(m.to, m.from) } catch { /* 尽力回滚 */ }
+        rmdirQuiet(path.dirname(m.to))
       }
       for (const b of backups.reverse()) {
         try {
@@ -1289,6 +1386,7 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     return {
       provider: 'offline', id, mode: w.mode, title: w.title, cover: w.cover || '',
       workKey: w.workKey || '', sourceId: w.sourceId || '', sourceName: w.sourceName || '',
+      lastDoneAt: lastDoneAtOf(w),
       total: done.length,
       chapters: done.map((c) => ({ index: c.index, sourceIndex: c.index, name: c.name || `第 ${c.index + 1} 项`, number: c.index + 1, quality: c.quality || '' })),
     }
@@ -1300,12 +1398,12 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     const c = w.chapters[Number(index)]
     if (!c || c.state !== 'done') throw new Error('这一项还没有下载完成')
     if (c.kind === 'hls') {
-      const file = absOf(id, `ch-${c.index}/${c.file || 'index.m3u8'}`)
+      const file = path.join(chDirOf(id, c.index), c.file || 'index.m3u8')
       if (!fs.existsSync(file)) throw new Error('离线播放列表文件丢失')
       return { url: mediaUrl(file), hls: true, subtitles: [] }
     }
     if (c.kind === 'video') {
-      const file = absOf(id, `ch-${c.index}/${c.file}`)
+      const file = path.join(chDirOf(id, c.index), c.file)
       if (!fs.existsSync(file)) throw new Error('离线视频文件丢失')
       return { url: mediaUrl(file), hls: false, subtitles: [] }
     }
@@ -1317,7 +1415,7 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     if (!w) throw new Error('这个离线下载不存在')
     const c = w.chapters[Number(index)]
     if (!c || c.state !== 'done' || c.kind !== 'manga') throw new Error('这一话还没有缓存完成')
-    return (c.pages || []).map((p) => mediaUrl(absOf(id, `ch-${c.index}/${p}`)))
+    return (c.pages || []).map((p) => mediaUrl(path.join(chDirOf(id, c.index), p)))
   }
 
   function chapterText({ id, index }) {
@@ -1325,7 +1423,7 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
     if (!w) throw new Error('这个离线下载不存在')
     const c = w.chapters[Number(index)]
     if (!c || c.state !== 'done' || c.kind !== 'novel') throw new Error('这一章还没有缓存完成')
-    return { html: fs.readFileSync(absOf(id, `ch-${c.index}/${c.htmlFile || 'chapter.html'}`), 'utf8') }
+    return { html: fs.readFileSync(path.join(chDirOf(id, c.index), c.htmlFile || 'chapter.html'), 'utf8') }
   }
 
   function shutdown() {
@@ -1348,7 +1446,7 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
   }
 
   return {
-    start, autoEnqueue, autoSet, setAutoKnown, autoWorks, workByKey,
+    start, autoEnqueue, autoSet, setAutoKnown, autoWorks, workByKey, worksByKey,
     get, list, detail, stream, pages, chapterText,
     pause, resume, retry, pauseAll, resumeAll, retryAllFailed, cancel, remove, clear,
     changeDir, setConcurrency, shutdown, idFor,
@@ -1359,4 +1457,4 @@ function createDownloads({ store, ext, fetchImpl = globalThis.fetch, mediaUrl, p
   }
 }
 
-module.exports = { createDownloads, videoLabel, videoRank, chooseVideo, CUSTOM_DIR_NAME, AUTO_RETRY_MAX }
+module.exports = { createDownloads, videoLabel, videoRank, chooseVideo, CUSTOM_DIR_NAME, AUTO_RETRY_MAX, safePathSeg }

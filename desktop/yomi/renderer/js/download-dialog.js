@@ -225,7 +225,8 @@ export function openDownloadDialog(opts = {}) {
       // 首次刷新尝试取已有记录
     }
     try {
-      const s = await api('dl:workGet', { workKey })
+      // 第十二轮：同一部作品不同来源各有独立下载记录，弹窗按当前选中的源取对应记录
+      const s = await api('dl:workGet', { workKey, sourceId: state.sourceId || '' })
       if (closed) return
       state.summary = s && s.chapters && s.chapters.length >= 0 && (s.total > 0 || s.autoDownload) ? s : null
       state.workId = state.summary ? state.summary.id : ''
@@ -386,6 +387,8 @@ export function openDownloadDialog(opts = {}) {
     elEndSel.value = String(state.rangeEnd)
   }
   function afterSourceReady() {
+    // 源变了 / 首次解析完源：重新按当前源取下载记录（已下载标记跟随源）
+    refreshWork()
     resetChapterRange()
     state.qualityOptions = []
     state.qualityError = ''

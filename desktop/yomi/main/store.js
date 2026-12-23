@@ -34,6 +34,8 @@ const DEFAULTS = {
   mode: 'anime', // anime | manga | novel
   demo: false,
   hiddenCarousels: [], // keys of HomeCarousel rows that are switched off
+  // 第十二轮：详情页模块化布局（顺序 / 开关 / 列×行占用）；null 表示用默认布局，渲染层 detail-layout.js 统一补齐与校验
+  detailLayout: null,
   libraryPaths: { anime: [], manga: [], novel: [] },
   localFiles: { anime: [], manga: [], novel: [] }, // 拖拽导入的单个文件（原地引用，不复制）
   updates: { auto: true, intervalMin: 30, notify: true }, // 追更检查：后台定时 + Windows 通知

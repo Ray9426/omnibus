@@ -1,5 +1,5 @@
-// 作品详情页：简介 / 评分 / 信息 / 角色 / 制作 / 关联条目 / 章节 / 短评
-// + 书架管理区（状态、进度、评分、书签、分类、连载状态、R18、更新频率、语言、移出书架）。
+// 作品详情页（第十二轮：模块化磁贴网格）
+// 11 个模块按「设置 → 详情页 → 模块与顺序」里的顺序 / 开关 / 列×行占位排成网格：每块定宽定高、超出块内滚动、空数据保留纯文字占位。
 // 支持三种来源：目录源（Bangumi / AniList / MAL）、本地导入（provider=local）、离线下载（provider=offline）。
 import { h, S, api, toast, requestRender, go, backInChain } from '../core.js'
 import { icon } from '../icons.js'
@@ -8,22 +8,24 @@ import { C, metaName, fmtScore, fmtCount, modeLabel, unitOf, workOf, workCard, w
 import { mediaOfDetail } from '../sources.js'
 import { openDownloadDialog, offlineHref } from '../download-dialog.js'
 import {
-  ensureDetailSource, isOnlineDetail, detailPlayLabel, sourceRowNode, sourceDirNode,
-  sourceStandaloneBlock, detailSourceContext,
+  ensureDetailSource, isOnlineDetail, detailPlayLabel, sourceRowNode, sourceDirNode, detailSourceContext,
 } from '../detail-source.js'
-import { registerAutoLoad, resetAutoLoadBlock } from '../autoload.js'
 import { toggleAvatarPreview } from '../avatar-preview.js'
+import { normalizeDetailLayout, detailBlockDef, DETAIL_GRID_COLS } from '../detail-layout.js'
 import {
   ORIGIN_LABEL, FREQ_OPTIONS, PUB_OPTIONS, PUB_LABEL, LANG_OPTIONS, LANG_LABEL,
   shelfCategories, saveShelfCategories, newCategoryId, shelfFieldsFromDetail,
 } from '../shelf-common.js'
 
-// 每个详情页的临时界面状态：展开与否、已展开了哪些章节简介、删除二次确认
-const UI = {} // key → { summary, chars, staff, eps, openEps:Set, delConfirm }
+// 每个详情页的临时界面状态：每集简介展开集合、移出库二次确认（展开全部已取消，全部全量渲染 + 块内滚动）
+const UI = {} // key → { openEps:Set, delConfirm }
 function uiOf(key) {
-  if (!UI[key]) UI[key] = { summary: false, chars: false, staff: false, eps: false, openEps: new Set(), delConfirm: false }
+  if (!UI[key]) UI[key] = { openEps: new Set(), delConfirm: false }
   return UI[key]
 }
+
+// 「本地下载」块选中的下载来源（记录 id）：本次运行内切过就记住，下次打开直接沿用；重启后回到最近下载完成的那个源
+const LOCAL_PICK = new Map() // workKey → dl work id
 
 const keyOf = (route) => `${route.section}|${route.provider}|${route.id}`
 
@@ -147,16 +149,26 @@ async function downloadFromDetail(d, srcState) {
 
 let detailDlHooked = false
 let detailDlTimer = 0
+// 拉这部作品全部来源的下载记录（按最近下载完成时间倒序），详情页「本地下载」块与「放送表」的已下载标记都用它
 function refreshDetailDl(st, route, force = false) {
-  if (!st || !st.data || route.provider === 'local' || route.provider === 'offline') return
-  const libItem = findLib(route)
-  if (!libItem) { if (st.dlWork) { st.dlWork = null; if (force) requestRender() } return }
-  if (!force && st.dlWorkKey === libItem.key && st.dlWork !== undefined) return
-  st.dlWorkKey = libItem.key
-  api('dl:workGet', { workKey: libItem.key }).then((w) => {
-    const before = JSON.stringify(st.dlWork || null)
-    const after = JSON.stringify(w || null)
-    st.dlWork = w || null
+  if (!st || !st.data) return
+  const d = st.data
+  let workKey = ''
+  if (route.provider === 'local') workKey = ''
+  else if (route.provider === 'offline') workKey = String(d.workKey || '')
+  else { const libItem = findLib(route); workKey = libItem ? libItem.key : '' }
+  if (!workKey) {
+    if (st.dlWorks && st.dlWorks.length) { st.dlWorks = []; st.dlWork = null; if (force) requestRender() }
+    return
+  }
+  if (!force && st.dlWorksKey === workKey && st.dlWorks !== undefined) return
+  st.dlWorksKey = workKey
+  api('dl:worksByKey', { workKey }).then((list) => {
+    const arr = Array.isArray(list) ? list : []
+    const before = JSON.stringify(st.dlWorks || [])
+    const after = JSON.stringify(arr)
+    st.dlWorks = arr
+    st.dlWork = (route.provider === 'offline' ? arr.find((w) => w.id === route.id) : null) || arr[0] || null
     if (before !== after && S.route && S.route.name === 'work' && keyOf(S.route) === keyOf(route)) requestRender()
   }).catch(() => {})
 }
@@ -250,7 +262,37 @@ function errorView(route, message) {
         h('a', { class: 'btn btn-ghost btn-sm', href: `#/${route.section}/home` }, '回库'))))
 }
 
-function heroBlock(d, route, srcState) {
+// ---------------------------------------------------------------------------------------------------------------
+// 磁贴骨架
+// ---------------------------------------------------------------------------------------------------------------
+
+// 一个模块 = 一张定宽定高卡片：列×行 由设置决定（grid-column / grid-row span），内容超出在 .dt-tile-body 内滚动
+function tileOf(item, opts, ...children) {
+  const def = detailBlockDef(item.id) || { name: item.id }
+  const o = opts || {}
+  const head = o.bare ? null : h('div', { class: 'dt-tile-head' },
+    h('h2', { class: 'dt-tile-title' }, o.title || def.name),
+    o.note ? h('span', { class: 'dt-tile-note', 'data-role': 'tile-note' }, o.note) : null)
+  return h('section', {
+    class: 'dt-tile card dt-tile-' + item.id + (o.cls ? ' ' + o.cls : ''),
+    'data-block': item.id, 'data-cols': String(item.c), 'data-rows': String(item.r),
+    style: { gridColumn: `span ${item.c}`, gridRow: `span ${item.r}` },
+  }, head, h('div', Object.assign({
+    class: 'dt-tile-body' + (o.bodyCls ? ' ' + o.bodyCls : ''),
+    'data-role': 'tile-body',
+  }, o.bodyProps || {}), ...children))
+}
+
+// 空数据占位：灰色纯文字、无按钮
+function emptyNode(text) {
+  return h('div', { class: 'dt-tile-empty', 'data-role': 'tile-empty' }, text)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 1. 封面与标题
+// ---------------------------------------------------------------------------------------------------------------
+
+function heroTile(item, d, route, srcState) {
   const libItem = libraryMatch(d)
   const added = !!libItem
   const localish = d.provider === 'local' || d.provider === 'offline'
@@ -293,38 +335,183 @@ function heroBlock(d, route, srcState) {
     d.cover ? h('img', { src: d.cover, alt: '', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null,
     heroInShelf ? addedBadge() : null)
   bindWorkLongPress(heroCover, heroWork)
-  return h('section', { class: 'card dt-hero' },
-    heroCover,
-    h('div', { class: 'dt-info' },
-      h('div', { class: 'dt-kicker' }, kicker),
-      h('h1', { class: 'dt-title' }, d.title),
-      d.titleAlt && d.titleAlt.length ? h('div', { class: 'dt-alt' }, d.titleAlt.join(' / ')) : null,
-      h('div', { class: 'dt-score-row' },
-        d.score != null
-          ? [h('span', { class: 'dt-score' }, fmtScore(d.score)), h('span', { class: 'dt-score-max' }, '/ 10')]
-          : h('span', { class: 'dt-score-none' }, '暂无评分'),
-        ...scoreBits),
-      d.tags && d.tags.length
-        ? h('div', { class: 'dt-tags' }, ...d.tags.slice(0, 14).map((t) => h('span', { class: 'dt-tag' }, t.count ? `${t.name} ${fmtCount(t.count)}` : t.name)))
-        : null,
-      d.local && d.author ? h('div', { class: 'dt-alt' }, `作者：${d.author}`) : null,
-      actions,
-      d.note ? h('div', { class: 'notice dt-note' }, icon('info', 16), h('span', null, d.note)) : null))
+
+  return tileOf(item, { bare: true, cls: 'dt-tile-hero', bodyCls: 'dt-hero-body' },
+    h('div', { class: 'dt-hero-row' },
+      heroCover,
+      h('div', { class: 'dt-info' },
+        h('div', { class: 'dt-kicker' }, kicker),
+        h('h1', { class: 'dt-title' }, d.title),
+        d.titleAlt && d.titleAlt.length ? h('div', { class: 'dt-alt' }, d.titleAlt.join(' / ')) : null,
+        h('div', { class: 'dt-score-row' },
+          d.score != null
+            ? [h('span', { class: 'dt-score' }, fmtScore(d.score)), h('span', { class: 'dt-score-max' }, '/ 10')]
+            : h('span', { class: 'dt-score-none' }, '暂无评分'),
+          ...scoreBits),
+        d.local && d.author ? h('div', { class: 'dt-alt' }, `作者：${d.author}`) : null,
+        actions,
+        d.note ? h('div', { class: 'notice dt-note' }, icon('info', 16), h('span', null, d.note)) : null)))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// 书架管理区
+// 2. 简介与标签（题材标签从封面区 / 库管理移到这里；不再截断，全量渲染 + 块内滚动）
 // ---------------------------------------------------------------------------------------------------------------
 
-function manageBlock(d, ui, detailSt, srcState) {
+function summaryTile(item, d) {
+  const text = (d.summary || '').trim()
+  const tags = Array.isArray(d.tags) ? d.tags : []
+  if (!text && !tags.length) return tileOf(item, null, emptyNode('暂无简介'))
+  return tileOf(item, null,
+    text ? h('p', { class: 'dt-summary', 'data-role': 'summary-text' }, text) : null,
+    tags.length
+      ? h('div', { class: 'dt-tags dt-summary-tags', 'data-role': 'summary-tags' }, ...tags.map((t) => h('span', { class: 'dt-tag' }, t.count ? `${t.name} ${fmtCount(t.count)}` : (t.name || String(t)))))
+      : null)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 3. 在线内容源（所有在线作品都显示，含已入库：源切换行 + 该源章节列表）
+// ---------------------------------------------------------------------------------------------------------------
+
+function onlineTile(item, d, srcState) {
+  if (!srcState) {
+    return tileOf(item, null, emptyNode(d.provider === 'local' ? '本地导入的作品没有在线内容源' : '离线下载的作品没有在线内容源'))
+  }
+  return tileOf(item, { bodyCls: 'dt-tile-body-flush' }, sourceRowNode(srcState), sourceDirNode(srcState))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 4. 本地下载（下载来源切换 + 已下载章节；本地扫描作品显示文件夹来源与本地章节）
+// ---------------------------------------------------------------------------------------------------------------
+
+function offlineRecordsOf(d, st) {
+  let arr = st && Array.isArray(st.dlWorks) ? st.dlWorks.slice() : []
+  if (!arr.length && st && st.dlWork) arr = [st.dlWork]
+  if (d.provider === 'offline' && !arr.some((w) => w.id === d.id)) {
+    arr.unshift({
+      id: d.id, mode: d.mode, workKey: d.workKey || '', title: d.title, cover: d.cover || '',
+      sourceId: d.sourceId || '', sourceName: d.sourceName || '', dir: '', lastDoneAt: d.lastDoneAt || 0,
+      total: (d.chapters || []).length, done: (d.chapters || []).length, active: 0, paused: 0, error: 0,
+      chapters: (d.chapters || []).map((c) => ({ index: c.index, name: c.name, state: 'done', quality: c.quality || '' })),
+    })
+  }
+  return arr.filter((w) => (w.chapters || []).some((c) => c.state === 'done'))
+}
+
+function localTile(item, d, route, st) {
+  const unit = unitLabel(d.mode)
+  const act = route.section === 'anime' ? 'watch' : 'read'
+  if (d.provider === 'local') {
+    const all = Array.isArray(d.chapters) ? d.chapters : []
+    const srcName = d.sourceName || '本地文件'
+    const note = `来源：${srcName} · 共 ${Number(d.total) || all.length} ${unit}`
+    if (!all.length) return tileOf(item, { note }, emptyNode('没有扫描到本地章节文件'))
+    const pRoute = `#/${route.section}/${act}/local/${encodeURIComponent(d.id)}`
+    return tileOf(item, { note },
+      h('div', { class: 'dt-lsrc-row' },
+        h('span', { class: 'dt-lsrc-chip is-active is-static', 'data-act': 'local-src-current', 'data-role': 'local-source', title: srcName },
+          icon('folder', 13), h('span', { class: 'dt-lsrc-name' }, srcName))),
+      h('div', { class: 'dt-eps' }, ...all.map((c, i) => {
+        const idx = c.index != null && Number.isFinite(Number(c.index)) ? Number(c.index) : i
+        const no = c.number != null ? c.number : (idx + 1 || i + 1)
+        return h('a', { class: 'dt-ep-row dt-ep-link', href: `${pRoute}/${idx}`, 'data-act': 'open-local-chapter', 'data-ep': String(no), title: c.name || '' },
+          h('span', { class: 'dt-ep-no' }, String(no).padStart(2, '0')),
+          h('span', { class: 'dt-ep-title' }, c.name || c.title || `第 ${i + 1} ${unit}`),
+          c.file ? h('span', { class: 'dt-ep-date' }, String(c.file).split(/[\\/]/).pop()) : null)
+      })),
+      h('div', { class: 'dt-tile-foot' },
+        h('a', { class: 'btn btn-accent btn-sm', href: pRoute, 'data-act': 'open-local-play' },
+          icon('play', 15), h('span', null, route.section === 'anime' ? '打开播放页' : '打开阅读页'))))
+  }
+
+  const records = offlineRecordsOf(d, st)
+  if (!records.length) return tileOf(item, null, emptyNode('还没有下载'))
+  const workKey = d.workKey || (records[0] && records[0].workKey) || ('id:' + d.id)
+  const picked = LOCAL_PICK.get(workKey)
+  const sel = records.find((w) => w.id === picked) || records[0]
+  const doneChaps = (sel.chapters || []).filter((c) => c.state === 'done').sort((a, b) => Number(a.index) - Number(b.index))
+  const note = `已下载 ${doneChaps.length} ${unit}`
+  const chips = h('div', { class: 'dt-lsrc-row', role: 'tablist', 'aria-label': '下载来源' },
+    ...records.map((w) => {
+      const n = (w.chapters || []).filter((c) => c.state === 'done').length
+      return h('button', {
+        class: 'dt-lsrc-chip' + (w.id === sel.id ? ' is-active' : ''), type: 'button', role: 'tab',
+        'aria-selected': w.id === sel.id ? 'true' : 'false',
+        'data-act': 'local-src', 'data-work-id': w.id, 'data-source-id': w.sourceId || '',
+        title: `下载来源：${w.sourceName || '未知来源'}`,
+        onclick: () => { if (LOCAL_PICK.get(workKey) !== w.id) { LOCAL_PICK.set(workKey, w.id); requestRender() } },
+      }, icon('folder', 13),
+      h('span', { class: 'dt-lsrc-name' }, w.sourceName || '未知来源'),
+      h('span', { class: 'dt-lsrc-count' }, `${n} ${unit}`))
+    }))
+  return tileOf(item, { note },
+    chips,
+    h('div', { class: 'dt-eps dt-local-eps' }, ...doneChaps.map((c) => {
+      const idx = Number(c.index)
+      return h('a', {
+        class: 'dt-ep-row dt-ep-link', href: offlineHref(d.mode, sel.id, idx),
+        'data-act': 'open-offline-chapter', 'data-ep': String(idx + 1), title: c.name || '',
+      },
+      h('span', { class: 'dt-ep-no' }, String(idx + 1).padStart(2, '0')),
+      h('span', { class: 'dt-ep-title' }, c.name || `第 ${idx + 1} ${unit}`),
+      c.quality ? h('span', { class: 'dt-ep-quality' }, `清晰度 ${c.quality}`) : null,
+      h('span', { class: 'dt-ep-dl is-static', 'data-role': 'offline-chapter-badge' }, '离线可用'))
+    })),
+    h('div', { class: 'dt-tile-foot' },
+      h('a', { class: 'btn btn-accent btn-sm', href: offlineHref(d.mode, sel.id), 'data-act': 'open-local-play' },
+        icon('play', 15), h('span', null, route.section === 'anime' ? '离线播放页' : '离线阅读页'))))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 5. 放送表（Bangumi eps 单独成块；全量渲染，不再「展开全部」）
+// ---------------------------------------------------------------------------------------------------------------
+
+function episodesTile(item, d, ui, st) {
+  const all = d.episodes || []
+  if (!all.length) return tileOf(item, null, emptyNode('暂无放送表'))
+  const total = d.episodeTotal || all.length
+  const doneWork = new Map() // 章节序号 → 对应下载记录 id（多来源时取最近下载完成的那个源）
+  for (const w of (st && st.dlWorks) || []) {
+    for (const c of w.chapters || []) if (c.state === 'done' && !doneWork.has(Number(c.index))) doneWork.set(Number(c.index), w.id)
+  }
+  if (!doneWork.size && st && st.dlWork) {
+    for (const c of st.dlWork.chapters || []) if (c.state === 'done' && !doneWork.has(Number(c.index))) doneWork.set(Number(c.index), st.dlWork.id)
+  }
+  return tileOf(item, { title: '放送表', note: `共 ${total} ${unitLabel(d.mode)}` },
+    h('div', { class: 'dt-eps' }, ...all.map((e) => {
+      const hasDesc = !!e.desc
+      const showDesc = hasDesc && ui.openEps.has(e.id)
+      const dlIdx = Number(e.sort) - 1
+      const dlWorkId = doneWork.get(dlIdx) || ''
+      const offline = dlWorkId && Number.isFinite(dlIdx) ? offlineHref(d.mode, dlWorkId, dlIdx) : ''
+      return h('div', { class: 'dt-ep' + (showDesc ? ' is-open' : '') + (offline ? ' is-downloaded' : ''), 'data-ep': String(e.sort), 'data-downloaded': offline ? '1' : '0' },
+        h('button', {
+          class: 'dt-ep-row', type: 'button', disabled: !hasDesc && !offline,
+          onclick: () => {
+            if (hasDesc) { if (showDesc) ui.openEps.delete(e.id); else ui.openEps.add(e.id); requestRender(); return }
+            if (offline) go(offline)
+          },
+        },
+        h('span', { class: 'dt-ep-no' }, String(e.sort).padStart(2, '0')),
+        h('span', { class: 'dt-ep-title' }, e.title, e.titleAlt ? h('span', { class: 'dt-ep-alt' }, `　${e.titleAlt}`) : null),
+        offline ? h('a', { class: 'dt-ep-dl', href: offline, 'data-role': 'episode-downloaded', title: '已下载，点击离线观看', onclick: (ev) => ev.stopPropagation() }, '已下载') : null,
+        h('span', { class: 'dt-ep-date' }, e.airDate || ''),
+        hasDesc ? h('span', { class: 'dt-ep-caret' }, showDesc ? '▾' : '▸') : null),
+        showDesc ? h('div', { class: 'dt-ep-desc' }, e.desc) : null)
+    })))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 6. 库管理（状态 / 进度步进（仅本地·离线）/ 评分 / 书签 / R18 / 分类 / 4 项元信息 / 移出库；内容源与题材标签已移出）
+// ---------------------------------------------------------------------------------------------------------------
+
+function manageTile(item, d, ui, srcState) {
   const libItem = libraryMatch(d)
-  if (!libItem) return null
+  if (!libItem) return tileOf(item, null, emptyNode('尚未加入库'))
   const section = d.mode
   const key = libItem.key
   const origin = libItem.origin || 'tracker'
   const allCats = shelfCategories(section)
   const selectedCats = Array.isArray(libItem.categories) ? libItem.categories : []
-  const autoTags = Array.isArray(libItem.tags) ? libItem.tags : []
   const canRemove = origin === 'tracker'
 
   const applyMeta = async (patch, okMsg) => {
@@ -469,29 +656,17 @@ function manageBlock(d, ui, detailSt, srcState) {
       ? '本地导入的作品由「设置 → 本地管理」管理：移除文件夹或取消导入后会从库消失。'
       : '离线下载的作品由「设置 → 本地管理」管理：清理离线缓存后会从库消失。')
 
-  return h('section', { class: 'dt-sec mg-block', 'data-block': 'manage' },
-    h('div', { class: 'dt-h2-row' },
-      h('h2', { class: 'dt-h2' }, '库管理'),
-      h('span', { class: 'dt-h2-note' }, `来源：${ORIGIN_LABEL[origin] || '在线收藏'} · 点选即保存`)),
-    h('div', { class: 'mg-row' },
-      h('div', { class: 'mg-label' }, '状态'), statusSeg),
+  return tileOf(item, { note: `来源：${ORIGIN_LABEL[origin] || '在线收藏'} · 点选即保存`, cls: 'dt-tile-manage' },
+    h('div', { class: 'mg-row' }, h('div', { class: 'mg-label' }, '状态'), statusSeg),
     legacyProgRow,
-    srcState
-      ? h('div', { class: 'mg-row ds-row-wrap' },
-        h('div', { class: 'mg-label' }, '内容源'), sourceRowNode(srcState))
-      : null,
-    srcState ? sourceDirNode(srcState) : null,
     h('div', { class: 'mg-row' },
       h('div', { class: 'mg-label' }, '评分'),
       h('div', { class: 'mg-inline' }, scoreInput, h('span', { class: 'sh-tip' }, '0–10 分，留空为未评')),
       h('div', { class: 'mg-inline mg-toggles' }, bookmarkBtn, r18Btn)),
     h('div', { class: 'mg-row mg-row-col' },
-      h('div', { class: 'mg-label' }, '分类与题材标签'),
+      h('div', { class: 'mg-label' }, '分类'),
       h('div', { class: 'mg-cats' },
-        catChips.length ? catChips : h('span', { class: 'sh-tip' }, '还没有手动分类，可在下面新建；也可到库漏斗菜单 → 筛选 → 分类里管理。'),
-        autoTags.length ? h('div', { class: 'mg-autotags' },
-          h('span', { class: 'sh-sub' }, '自动标签'),
-          ...autoTags.slice(0, 20).map((t) => h('span', { class: 'mg-autotag' }, String(t)))) : null),
+        catChips.length ? catChips : h('span', { class: 'sh-tip' }, '还没有手动分类，可在下面新建；也可到库漏斗菜单 → 筛选 → 分类里管理。')),
       h('div', { class: 'mg-newcat' },
         newCatInput = h('input', { class: 'input', type: 'text', placeholder: '新建分类并归入，如「周末看」', maxlength: '30', onkeydown: (e) => { if (e.key === 'Enter') addNewCat() } }),
         h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'new-cat', onclick: addNewCat }, icon('plus', 14), h('span', null, '新建并归入')))),
@@ -499,27 +674,16 @@ function manageBlock(d, ui, detailSt, srcState) {
     removeBlock)
 }
 
-function summaryBlock(d, ui) {
-  const text = (d.summary || '').trim()
-  if (!text) return null
-  const long = text.length > 170 || text.split('\n').length > 4
-  const open = !!ui.summary
-  return h('section', { class: 'dt-sec' },
-    h('h2', { class: 'dt-h2' }, '简介'),
-    h('p', { class: 'dt-summary' + (long && !open ? ' is-clamp' : '') }, text),
-    long
-      ? h('button', { class: 'dt-more-btn', type: 'button', 'data-act': 'toggle-summary', onclick: () => { ui.summary = !open; requestRender() } }, open ? '收起' : '展开全部')
-      : null)
-}
+// ---------------------------------------------------------------------------------------------------------------
+// 7. 信息 / 8. 角色 / 9. 制作人员 / 10. 短评 / 11. 关联条目
+// ---------------------------------------------------------------------------------------------------------------
 
-function infoBlock(d) {
+function infoTile(item, d) {
   const list = d.info || []
-  if (!list.length) return null
-  return h('section', { class: 'dt-sec' },
-    h('h2', { class: 'dt-h2' }, '信息'),
-    h('dl', { class: 'dt-grid' }, ...list.map((x) => h('div', { class: 'dt-kv' },
-      h('dt', null, x.label),
-      h('dd', null, x.value)))))
+  if (!list.length) return tileOf(item, null, emptyNode('暂无信息'))
+  return tileOf(item, null, h('dl', { class: 'dt-grid' }, ...list.map((x) => h('div', { class: 'dt-kv' },
+    h('dt', null, x.label),
+    h('dd', null, x.value)))))
 }
 
 function avatarButton(item, kind, cv) {
@@ -534,52 +698,78 @@ function avatarButton(item, kind, cv) {
   item.image ? h('img', { src: item.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null)
 }
 
-function charsBlock(d, ui) {
+function charsTile(item, d) {
   const all = d.characters || []
-  if (!all.length) return null
-  const limit = 12
-  const open = !!ui.chars
-  const list = open ? all : all.slice(0, limit)
+  if (!all.length) return tileOf(item, null, emptyNode('暂无角色'))
   const total = d.characterTotal || all.length
-  return h('section', { class: 'dt-sec' },
-    h('div', { class: 'dt-h2-row' },
-      h('h2', { class: 'dt-h2' }, '角色'),
-      h('span', { class: 'dt-h2-note' }, `共 ${total} 位${total > all.length ? `，展示前 ${all.length} 位` : ''}`)),
-    h('div', { class: 'dt-chars' }, ...list.map((c) => h('div', { class: 'dt-char' },
+  return tileOf(item, { note: `共 ${total} 位${total > all.length ? `，展示前 ${all.length} 位` : ''}` },
+    h('div', { class: 'dt-chars' }, ...all.map((c) => h('div', { class: 'dt-char' },
       avatarButton(c, 'character', c.actors && c.actors.length ? `CV ${c.actors.map((a) => a.name).join(' / ')}` : ''),
       h('div', { class: 'dt-char-meta' },
         h('div', { class: 'dt-char-name' }, c.name),
         c.relation ? h('span', { class: 'dt-char-role' }, c.relation) : null,
-        c.actors && c.actors.length ? h('div', { class: 'dt-char-cv' }, `CV ${c.actors.map((a) => a.name).join(' / ')}`) : null)))),
-    all.length > limit
-      ? h('button', { class: 'dt-more-btn', type: 'button', 'data-act': 'toggle-chars', onclick: () => { ui.chars = !open; requestRender() } }, open ? '收起' : `展开全部 ${all.length} 位`)
-      : null)
+        c.actors && c.actors.length ? h('div', { class: 'dt-char-cv' }, `CV ${c.actors.map((a) => a.name).join(' / ')}`) : null)))))
 }
 
-function staffBlock(d, ui) {
+function staffTile(item, d) {
   const all = d.staff || []
-  if (!all.length) return null
-  const limit = 12
-  const open = !!ui.staff
-  const list = open ? all : all.slice(0, limit)
+  if (!all.length) return tileOf(item, null, emptyNode('暂无制作人员'))
   const total = d.staffTotal || all.length
-  return h('section', { class: 'dt-sec' },
-    h('div', { class: 'dt-h2-row' },
-      h('h2', { class: 'dt-h2' }, '制作人员'),
-      h('span', { class: 'dt-h2-note' }, `共 ${total} 人${total > all.length ? `，展示前 ${all.length} 人` : ''}`)),
-    h('div', { class: 'dt-chars dt-staff-cards', 'data-staff-grid': '' }, ...list.map((p) => h('div', { class: 'dt-char' },
+  return tileOf(item, { note: `共 ${total} 人${total > all.length ? `，展示前 ${all.length} 人` : ''}` },
+    h('div', { class: 'dt-chars dt-staff-cards', 'data-staff-grid': '' }, ...all.map((p) => h('div', { class: 'dt-char' },
       avatarButton(p, 'staff', ''),
       h('div', { class: 'dt-char-meta' },
         h('div', { class: 'dt-char-name' }, p.name),
-        p.relation ? h('span', { class: 'dt-char-role' }, p.relation) : null)))),
-    all.length > limit
-      ? h('button', { class: 'dt-more-btn', type: 'button', 'data-act': 'toggle-staff', onclick: () => { ui.staff = !open; requestRender() } }, open ? '收起' : `展开全部 ${all.length} 人`)
-      : null)
+        p.relation ? h('span', { class: 'dt-char-role' }, p.relation) : null)))))
 }
 
-function relationsBlock(d, route) {
+function commentsTile(item, d, route) {
+  const c = d.comments
+  if (!c || (!(c.items && c.items.length) && !c.note)) return tileOf(item, null, emptyNode('暂无短评'))
+  const list = c.items || []
+  const note = c.note ? '' : `来自 Bangumi 网页版${c.totalPages ? ` · 共 ${c.totalPages} 页` : ''} · 已加载 ${list.length} 条`
+  // 块内滚到底是自动加载下一页；内容不够长时用底部「加载更多短评」按钮兜底
+  const onBodyScroll = (e) => {
+    const el = e.currentTarget
+    if (!el || !c) return
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120 && c.hasMore && !c.loadingMore && !c.moreError) loadMoreComments(route, d)
+  }
+  return tileOf(item, {
+    note,
+    bodyProps: { onscroll: onBodyScroll, 'data-scroll-key': 'comments' },
+  },
+  c.note ? h('p', { class: 'dt-muted' }, c.note) : null,
+  list.length
+    ? h('div', { class: 'dt-comments' }, ...list.map((x) => h('article', { class: 'dt-comment' },
+      h('div', { class: 'dt-c-avatar' },
+        h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(x.user || '?').slice(0, 1)),
+        x.avatar ? h('img', { src: x.avatar, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null),
+      h('div', { class: 'dt-c-main' },
+        h('div', { class: 'dt-c-head' },
+          h('span', { class: 'dt-c-user' }, x.user || '匿名'),
+          x.stars ? h('span', { class: 'dt-c-stars', title: `${x.stars} / 10` }, '★', h('span', null, ` ${x.stars}`)) : null,
+          x.status ? h('span', { class: 'dt-c-status' }, x.status) : null,
+          h('span', { class: 'dt-c-time' }, (x.time || '').replace(/^\s+/, ''))),
+        h('p', { class: 'dt-c-text' }, x.text)))))
+    : null,
+  c.moreError
+    ? h('div', { class: 'dc-more is-error', 'data-auto-load': 'error' },
+      h('button', {
+        class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'more-retry',
+        onclick: () => { c.moreError = ''; loadMoreComments(route, d) },
+      }, '重试'))
+    : (c.loadingMore
+      ? h('div', { class: 'dc-more is-loading', 'data-auto-load': 'loading' },
+        h('span', { class: 'dc-spinner', role: 'status', 'aria-label': '正在加载更多短评' }))
+      : (c.hasMore
+        ? h('div', { class: 'dc-more', 'data-role': 'comments-more' },
+          h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'more-load', onclick: () => loadMoreComments(route, d) }, '加载更多短评'))
+        : null)))
+}
+
+function relationsTile(item, d, route) {
   const list = d.relations || []
-  if (!list.length) return null
+  if (!list.length) return tileOf(item, null, emptyNode('暂无关联条目'))
   const cards = list.map((r) => {
     const mode = r.mode === 'anime' ? 'anime' : r.mode === 'nav' ? 'anime' : (r.mode === 'novel' ? 'novel' : (route.section === 'novel' ? 'novel' : 'manga'))
     const provider = r.provider || d.provider
@@ -587,124 +777,7 @@ function relationsBlock(d, route) {
   })
   const grid = workGridNode(...cards)
   grid.classList.add('dt-rels')
-  return h('section', { class: 'dt-sec' },
-    h('h2', { class: 'dt-h2' }, '关联条目'),
-    grid)
-}
-
-function episodesBlock(d, ui, dlWork) {
-  const all = d.episodes || []
-  if (!all.length) return null
-  const limit = 8
-  const open = !!ui.eps
-  const list = open ? all : all.slice(0, limit)
-  const total = d.episodeTotal || all.length
-  const doneMap = new Map()
-  for (const c of (dlWork && dlWork.chapters) || []) if (c.state === 'done') doneMap.set(Number(c.index), c)
-  const onlineDlId = dlWork && dlWork.id
-  return h('section', { class: 'dt-sec' },
-    h('div', { class: 'dt-h2-row' },
-      h('h2', { class: 'dt-h2' }, '章节'),
-      h('span', { class: 'dt-h2-note' }, `共 ${total} ${unitLabel(d.mode)}${total > all.length ? `，展示前 ${all.length} ${unitLabel(d.mode)}` : ''}`)),
-    h('div', { class: 'dt-eps' }, ...list.map((e) => {
-      const hasDesc = !!e.desc
-      const showDesc = hasDesc && ui.openEps.has(e.id)
-      const dlIdx = Number(e.sort) - 1
-      const dl = doneMap.get(dlIdx)
-      const offline = dl && onlineDlId && Number.isFinite(dlIdx) ? offlineHref(d.mode, onlineDlId, dlIdx) : ''
-      return h('div', { class: 'dt-ep' + (showDesc ? ' is-open' : '') + (dl ? ' is-downloaded' : ''), 'data-ep': String(e.sort), 'data-downloaded': dl ? '1' : '0' },
-        h('button', {
-          class: 'dt-ep-row', type: 'button', disabled: !hasDesc && !offline,
-          onclick: () => {
-            if (hasDesc) { if (showDesc) ui.openEps.delete(e.id); else ui.openEps.add(e.id); requestRender(); return }
-            if (offline) go(offline)
-          },
-        },
-        h('span', { class: 'dt-ep-no' }, String(e.sort).padStart(2, '0')),
-        h('span', { class: 'dt-ep-title' }, e.title, e.titleAlt ? h('span', { class: 'dt-ep-alt' }, `　${e.titleAlt}`) : null),
-        dl ? h('a', { class: 'dt-ep-dl', href: offline, 'data-role': 'episode-downloaded', title: '已下载，点击离线观看', onclick: (ev) => ev.stopPropagation() }, '已下载') : null,
-        h('span', { class: 'dt-ep-date' }, e.airDate || ''),
-        hasDesc ? h('span', { class: 'dt-ep-caret' }, showDesc ? '▾' : '▸') : null),
-        showDesc ? h('div', { class: 'dt-ep-desc' }, e.desc) : null)
-    })),
-    all.length > limit
-      ? h('button', { class: 'dt-more-btn', type: 'button', 'data-act': 'toggle-eps', onclick: () => { ui.eps = !open; requestRender() } }, open ? '收起' : `展开全部 ${all.length} ${unitLabel(d.mode)}`)
-      : null)
-}
-
-// 本地导入 / 离线下载的章节文件列表
-function sourceChaptersBlock(d, route, ui) {
-  if (d.provider !== 'local' && d.provider !== 'offline') return null
-  const all = Array.isArray(d.chapters) ? d.chapters : []
-  const limit = 12
-  const open = !!ui.eps
-  const list = open ? all : all.slice(0, limit)
-  const modeWord = d.provider === 'local' ? '本地文件' : '已缓存章节'
-  const pRoute = `#/${route.section}/${route.section === 'anime' ? 'watch' : 'read'}/${d.provider}/${encodeURIComponent(d.id)}`
-  return h('section', { class: 'dt-sec', 'data-block': 'source-chapters' },
-    h('div', { class: 'dt-h2-row' },
-      h('h2', { class: 'dt-h2' }, '章节'),
-      h('span', { class: 'dt-h2-note' }, `${modeWord} · 共 ${Number(d.total) || all.length} ${unitLabel(d.mode)}`)),
-    all.length
-      ? h('div', { class: 'dt-eps' }, ...list.map((c, i) => {
-        const offIdx = c.index != null ? c.index : c.sourceIndex
-        const href = d.provider === 'offline' ? offlineHref(route.section, d.id, offIdx != null ? offIdx : i) : ''
-        const no = c.number != null ? c.number : (Number(offIdx) + 1 || i + 1)
-        const inner = [
-          h('span', { class: 'dt-ep-no' }, String(no).padStart(2, '0')),
-          h('span', { class: 'dt-ep-title' }, c.name || c.title || `第 ${i + 1} ${unitLabel(route.section)}`),
-          c.quality ? h('span', { class: 'dt-ep-quality' }, `清晰度 ${c.quality}`) : null,
-          d.provider === 'offline' ? h('span', { class: 'dt-ep-dl is-static', 'data-role': 'offline-chapter-badge' }, '离线可用') : null,
-          h('span', { class: 'dt-ep-date' }, c.file ? String(c.file).split(/[\\/]/).pop() : ''),
-        ]
-        return h('div', { class: 'dt-ep' + (d.provider === 'offline' ? ' is-downloaded' : ''), 'data-ep': String(no) },
-          href
-            ? h('a', { class: 'dt-ep-row dt-ep-link', href, 'data-act': 'open-offline-chapter' }, ...inner)
-            : h('div', { class: 'dt-ep-row is-static' }, ...inner))
-      }))
-      : h('p', { class: 'dt-muted' }, d.provider === 'local' ? '没有扫描到可用的章节文件。' : '还没有已缓存完成的章节。'),
-    all.length > limit
-      ? h('button', { class: 'dt-more-btn', type: 'button', 'data-act': 'toggle-eps', onclick: () => { ui.eps = !open; requestRender() } }, open ? '收起' : `展开全部 ${all.length} 个文件`)
-      : null,
-    h('div', { class: 'dt-actions', style: { marginTop: '10px' } },
-      h('a', { class: 'btn btn-accent btn-sm', href: pRoute, 'data-act': 'open-local-play' },
-        icon('play', 15), h('span', null, route.section === 'anime' ? '打开播放页' : '打开阅读页'))))
-}
-
-function commentsBlock(d, route) {
-  const c = d.comments
-  if (!c || (!(c.items && c.items.length) && !c.note)) return null
-  const list = c.items || []
-  return h('section', { class: 'dt-sec' },
-    h('div', { class: 'dt-h2-row' },
-      h('h2', { class: 'dt-h2' }, '短评'),
-      h('span', { class: 'dt-h2-note' }, c.note ? '' : `来自 Bangumi 网页版${c.totalPages ? ` · 共 ${c.totalPages} 页` : ''} · 已加载 ${list.length} 条`)),
-    c.note ? h('p', { class: 'dt-muted' }, c.note) : null,
-    list.length
-      ? h('div', { class: 'dt-comments' }, ...list.map((x) => h('article', { class: 'dt-comment' },
-        h('div', { class: 'dt-c-avatar' },
-          h('span', { class: 'wk-letter', 'aria-hidden': 'true' }, String(x.user || '?').slice(0, 1)),
-          x.avatar ? h('img', { src: x.avatar, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => { e.target.style.display = 'none' } }) : null),
-        h('div', { class: 'dt-c-main' },
-          h('div', { class: 'dt-c-head' },
-            h('span', { class: 'dt-c-user' }, x.user || '匿名'),
-            x.stars ? h('span', { class: 'dt-c-stars', title: `${x.stars} / 10` }, '★', h('span', null, ` ${x.stars}`)) : null,
-            x.status ? h('span', { class: 'dt-c-status' }, x.status) : null,
-            h('span', { class: 'dt-c-time' }, (x.time || '').replace(/^\s+/, ''))),
-          h('p', { class: 'dt-c-text' }, x.text)))))
-      : null,
-    c.hasMore || c.moreError || c.loadingMore
-      ? (c.moreError
-        ? h('div', { class: 'dc-more is-error', 'data-auto-load': 'error' },
-          h('button', {
-            class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'more-retry',
-            onclick: () => { c.moreError = ''; resetAutoLoadBlock(); loadMoreComments(route, d) },
-          }, '重试'))
-        : (c.loadingMore
-          ? h('div', { class: 'dc-more is-loading', 'data-auto-load': 'loading' },
-            h('span', { class: 'dc-spinner', role: 'status', 'aria-label': '正在加载更多短评' }))
-          : null))
-      : null)
+  return tileOf(item, null, grid)
 }
 
 export function detailView(route) {
@@ -725,25 +798,28 @@ export function detailView(route) {
   refreshDetailDl(st, route)
   const ui = uiOf(key)
   const srcState = isOnlineDetail(d) ? ensureDetailSource(d, route, st) : null
-  const c = d.comments
-  registerAutoLoad(`work:${route.section}:${route.provider}:${route.id}`, {
-    hasMore: () => !!(c && c.hasMore),
-    isLoading: () => !!(c && c.loadingMore),
-    hasError: () => !!(c && c.moreError),
-    itemCount: () => (c && c.items ? c.items.length : 0),
-    load: () => loadMoreComments(route, d),
-  })
+  const layout = normalizeDetailLayout(S.settings && S.settings.detailLayout)
+  const tiles = []
+  for (const item of layout) {
+    if (!item.on) continue
+    let node = null
+    if (item.id === 'hero') node = heroTile(item, d, route, srcState)
+    else if (item.id === 'summary') node = summaryTile(item, d)
+    else if (item.id === 'online') node = onlineTile(item, d, srcState)
+    else if (item.id === 'local') node = localTile(item, d, route, st)
+    else if (item.id === 'episodes') node = episodesTile(item, d, ui, st)
+    else if (item.id === 'manage') node = manageTile(item, d, ui, srcState)
+    else if (item.id === 'info') node = infoTile(item, d)
+    else if (item.id === 'chars') node = charsTile(item, d)
+    else if (item.id === 'staff') node = staffTile(item, d)
+    else if (item.id === 'comments') node = commentsTile(item, d, route)
+    else if (item.id === 'relations') node = relationsTile(item, d, route)
+    if (node) tiles.push(node)
+  }
   return h('div', { class: 'page detail-page', 'data-view': 'detail', 'data-state': 'ready', 'data-provider': d.provider, 'data-mode': d.mode, 'data-id': String(d.id) },
     backLink(route),
-    heroBlock(d, route, srcState),
-    manageBlock(d, ui, st, srcState),
-    !libraryMatch(d) && srcState ? sourceStandaloneBlock(d, route, srcState) : null,
-    summaryBlock(d, ui),
-    infoBlock(d),
-    charsBlock(d, ui),
-    staffBlock(d, ui),
-    relationsBlock(d, route),
-    sourceChaptersBlock(d, route, ui),
-    episodesBlock(d, ui, st.dlWork),
-    commentsBlock(d, route))
+    h('div', { class: 'dt-tiles-wrap' },
+      tiles.length
+        ? h('div', { class: 'dt-tiles', 'data-role': 'dt-tiles', 'data-cols': String(DETAIL_GRID_COLS) }, ...tiles)
+        : h('div', { class: 'dt-tiles-empty', 'data-role': 'dt-tiles-empty' }, '所有详情页模块都已关闭，可到「设置 → 详情页 → 模块与顺序」重新开启。')))
 }

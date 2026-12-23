@@ -74,12 +74,13 @@ test('r9 直链 Range 续传 + 已完成章节不重复入队', async () => {
   try {
     const store = { dir: dirOf('range'), settings: {} }
     const ext = { videos: async () => [{ title: '1080P', url: `${srv.base}/r.mp4` }, { title: '720P', url: `${srv.base}/r.mp4` }] }
-    // 预置半截文件，触发 Range 续传
+    // 预置半截文件，触发 Range 续传（第十二轮：目录为 <源名>\<作品名>\ch-01\…，id 按 workKey|sourceId 计算）
     const workKey = 'anime:range-1'
     const storeDir = path.join(store.dir, 'downloads')
-    const idProbe = require('crypto').createHash('sha1').update(workKey).digest('hex').slice(0, 10)
-    fs.mkdirSync(path.join(storeDir, 'd' + idProbe, 'ch-0'), { recursive: true })
-    fs.writeFileSync(path.join(storeDir, 'd' + idProbe, 'ch-0', 'video.mp4.part'), 'ABC')
+    const idProbe = require('crypto').createHash('sha1').update(workKey + '|s').digest('hex').slice(0, 10)
+    const workDirProbe = path.join(storeDir, 's', '续传')
+    fs.mkdirSync(path.join(workDirProbe, 'ch-01'), { recursive: true })
+    fs.writeFileSync(path.join(workDirProbe, 'ch-01', 'video.mp4.part'), 'ABC')
     const dl = createDownloads({ store, ext, fetchImpl: globalThis.fetch, mediaUrl: mmediaUrl })
     dl.start({ mode: 'anime', workKey, title: '续传', sourceId: 's', chapters: [{ index: 0, name: '第 1 集', chapter: {} }], qualityPref: '720P' })
     const done = await waitFor(() => {
@@ -88,7 +89,9 @@ test('r9 直链 Range 续传 + 已完成章节不重复入队', async () => {
     }, 'range done')
     assert.deepEqual(ranges, ['bytes=3-'])
     assert.equal(done.chapters[0].quality, '720P')
-    const file = path.join(storeDir, 'd' + idProbe, 'ch-0', 'video.mp4')
+    assert.equal(done.id, 'd' + idProbe, 'id 按 workKey|sourceId 计算')
+    assert.equal(done.dir, path.join('s', '续传'))
+    const file = path.join(workDirProbe, 'ch-01', 'video.mp4')
     assert.equal(fs.readFileSync(file, 'utf8'), 'ABCDEF')
     // 已下载章节再次加入会被去重，不入队
     const again = dl.start({ mode: 'anime', workKey, title: '续传', sourceId: 's', chapters: [{ index: 0, name: '第 1 集', chapter: {} }] })
@@ -153,7 +156,7 @@ test('r9 全局队列并发 1–4 可调 + 暂停/继续 + 取消清理临时目
     // 暂停 → 保持暂停 → 继续完成
     dl.setConcurrency(1)
     dl.start({ mode: 'anime', workKey: 'anime:q3', title: '暂停', sourceId: 's', chapters: [{ index: 0, name: 'f.mp4', chapter: {} }] })
-    const id3 = dl.idFor('anime:q3')
+    const id3 = dl.idFor('anime:q3', 's')
     await waitFor(() => { const w = dl.get(id3); return w && w.chapters[0].state === 'downloading' ? w : null }, 'q3 downloading')
     assert.equal(dl.pause(id3, 0), true)
     await waitFor(() => { const w = dl.get(id3); return w && w.chapters[0].state === 'paused' && dl.queue.length === 0 ? w : null }, 'q3 paused')
@@ -176,11 +179,11 @@ test('r9 全局队列并发 1–4 可调 + 暂停/继续 + 取消清理临时目
 
     // 取消：任务中断，临时目录清理，作品无剩余章节时移除
     dl.start({ mode: 'anime', workKey: 'anime:hang', title: '取消', sourceId: 's', chapters: [{ index: 0, name: 'hang.mp4', chapter: {} }] })
-    const idH = dl.idFor('anime:hang')
+    const idH = dl.idFor('anime:hang', 's')
     await waitFor(() => { const w = dl.get(idH); return w && w.chapters[0].state === 'downloading' ? w : null }, 'hang downloading')
     assert.equal(dl.cancel(idH, 0), true)
     assert.equal(dl.get(idH), null)
-    await waitFor(() => !fs.existsSync(path.join(dl.root, idH)), 'hang dir cleaned')
+    await waitFor(() => !fs.existsSync(path.join(dl.root, 's', '取消')), 'hang dir cleaned')
     dl.shutdown()
   } finally { await srv.close() }
 })
@@ -222,7 +225,7 @@ test('r9 失败自动重试 2 次；仍失败标红保留；手动重试可恢�
     assert.equal(wb.chapters[0].progress, 0)
     // 修复后手动重试 → 成功
     badFixed = true
-    const idB = dl.idFor('anime:bad')
+    const idB = dl.idFor('anime:bad', 's')
     assert.equal(dl.retry(idB, 0), true)
     const wb2 = await waitFor(() => { const w = dl.get(idB); return w && w.done === 1 ? w : null }, 'bad retried done')
     assert.equal(wb2.error, 0)
@@ -242,31 +245,34 @@ test('r9 目录迁移：自定义目录建 Omnibus-Downloads、合并旧索引�
     const dl = createDownloads({ store, ext, fetchImpl: globalThis.fetch, mediaUrl: mmediaUrl })
     dl.start({ mode: 'anime', workKey: 'anime:m1', title: '迁移测试', sourceId: 's', chapters: [{ index: 0, name: '第 1 集', chapter: {} }] })
     await waitFor(() => { const w = dl.workByKey('anime:m1'); return w && w.done === 1 ? w : null }, 'm1 done')
-    const id = dl.idFor('anime:m1')
+    const id = dl.idFor('anime:m1', 's')
     const oldRoot = dl.root
-    const oldFile = path.join(oldRoot, id, 'ch-0', 'video.mp4')
+    const oldWorkDir = path.join(oldRoot, 's', '迁移测试')
+    const oldFile = path.join(oldWorkDir, 'ch-01', 'video.mp4')
     assert.equal(fs.readFileSync(oldFile, 'utf8'), 'DATA')
+    assert.equal(dl.get(id).dir, path.join('s', '迁移测试'))
 
     // 拒绝选择当前下载目录的子目录
     await assert.rejects(() => dl.changeDir(oldRoot), /不能选择当前下载目录的子目录/)
     assert.equal(dl.root, oldRoot)
 
-    // 目标目录已有其它作品索引 → 迁移后合并
+    // 目标目录已有其它作品索引 → 迁移后合并（旧记录必须带 dir，无 dir 的会被忽略）
     const base = dirOf('move-target')
     const newRoot = path.join(base, 'Omnibus-Downloads')
-    fs.mkdirSync(path.join(newRoot, 'dold', 'ch-0'), { recursive: true })
-    fs.writeFileSync(path.join(newRoot, 'dold', 'ch-0', 'video.mp4'), 'OLD')
+    const oldTargetDir = path.join(newRoot, 's', '旧目录作品')
+    fs.mkdirSync(path.join(oldTargetDir, 'ch-01'), { recursive: true })
+    fs.writeFileSync(path.join(oldTargetDir, 'ch-01', 'video.mp4'), 'OLD')
     fs.writeFileSync(path.join(newRoot, 'index.json'), JSON.stringify({
       version: 2, updatedAt: 1, works: {
-        dold: { id: 'dold', mode: 'anime', workKey: 'anime:old', title: '旧目录作品', sourceId: 's', createdAt: 1, updatedAt: 1, chapters: { 0: { index: 0, name: '第 1 集', state: 'done', kind: 'video', file: 'video.mp4', size: 3, progress: 1 } } },
+        dold: { id: 'dold', mode: 'anime', workKey: 'anime:old', title: '旧目录作品', sourceId: 's', dir: path.join('s', '旧目录作品'), createdAt: 1, updatedAt: 1, chapters: { 0: { index: 0, name: '第 1 集', state: 'done', kind: 'video', file: 'video.mp4', size: 3, progress: 1 } } },
       },
     }))
     const list = await dl.changeDir(base)
     assert.equal(dl.root, newRoot)
     assert.equal(store.settings.downloads.dir, newRoot)
     assert.deepEqual(list.works.map((w) => w.id).sort(), [id, 'dold'].sort())
-    assert.equal(fs.readFileSync(path.join(newRoot, id, 'ch-0', 'video.mp4'), 'utf8'), 'DATA')
-    assert.equal(fs.readFileSync(path.join(newRoot, 'dold', 'ch-0', 'video.mp4'), 'utf8'), 'OLD')
+    assert.equal(fs.readFileSync(path.join(newRoot, 's', '迁移测试', 'ch-01', 'video.mp4'), 'utf8'), 'DATA')
+    assert.equal(fs.readFileSync(path.join(oldTargetDir, 'ch-01', 'video.mp4'), 'utf8'), 'OLD')
     assert.equal(fs.existsSync(path.join(oldRoot, 'index.json')), false)
     assert.equal(dl.stream({ id, index: 0 }).hls, false)
     // 选中本身就叫 Omnibus-Downloads 的目录 → 直接使用，不嵌套
@@ -279,7 +285,7 @@ test('r9 目录迁移：自定义目录建 Omnibus-Downloads、合并旧索引�
     const dl2 = createDownloads({ store: store2, ext, fetchImpl: globalThis.fetch, mediaUrl: mmediaUrl })
     dl2.start({ mode: 'anime', workKey: 'anime:m2', title: '回滚测试', sourceId: 's', chapters: [{ index: 0, name: '第 1 集', chapter: {} }] })
     await waitFor(() => { const w = dl2.workByKey('anime:m2'); return w && w.done === 1 ? w : null }, 'm2 done')
-    const id2 = dl2.idFor('anime:m2')
+    const id2 = dl2.idFor('anime:m2', 's')
     const oldRoot2 = dl2.root
     const badBase = dirOf('move-bad-target')
     const badRoot = path.join(badBase, 'Omnibus-Downloads')
@@ -289,8 +295,8 @@ test('r9 目录迁移：自定义目录建 Omnibus-Downloads、合并旧索引�
     assert.equal(dl2.root, oldRoot2)
     assert.equal(store2.settings.downloads.dir, prevDir)
     assert.equal(dl2.workByKey('anime:m2').done, 1)
-    assert.equal(fs.readFileSync(path.join(oldRoot2, id2, 'ch-0', 'video.mp4'), 'utf8'), 'DATA')
-    assert.equal(fs.existsSync(path.join(badRoot, id2)), false, '失败后目标目录不应残留作品目录')
+    assert.equal(fs.readFileSync(path.join(oldRoot2, 's', '回滚测试', 'ch-01', 'video.mp4'), 'utf8'), 'DATA')
+    assert.equal(fs.existsSync(path.join(badRoot, 's')), false, '失败后目标目录不应残留来源 / 作品目录')
     dl.shutdown()
     dl2.shutdown()
   } finally { await srv.close() }
@@ -346,23 +352,31 @@ test('r9 自动下载新集并入更新检查 + 去重 + 清空保留自动下�
   } finally { await srv.close() }
 })
 
-test('r9 旧版 v1 索引兼容：downloading 归为 pending 并重启自动续传；shutdown 不改变手动暂停', async () => {
+test('r12 旧版记录无 dir 不再兼容：加载时直接丢弃、不续传；带 dir 的记录保留', async () => {
+  let hits = 0
   const srv = await serve((req, res) => {
+    hits++
     res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': 3 })
     res.end('OLD')
   })
   try {
     const dir = dirOf('v1')
     const root = path.join(dir, 'downloads')
-    fs.mkdirSync(root, { recursive: true })
     const id = require('crypto').createHash('sha1').update('anime:v1').digest('hex').slice(0, 10)
+    fs.mkdirSync(path.join(root, 'd' + id, 'ch-0'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'd' + id, 'ch-0', 'video.mp4'), 'OLD')
     fs.writeFileSync(path.join(root, 'index.json'), JSON.stringify({
-      version: 1, updatedAt: 1, works: {
+      version: 2, updatedAt: 1, works: {
         ['d' + id]: {
           id: 'd' + id, mode: 'anime', workKey: 'anime:v1', title: '旧版动画', sourceId: 's', sourceName: '旧源',
           createdAt: 1, updatedAt: 1, chapters: {
             0: { index: 0, name: '第 1 集', sourceChapter: { name: 'ep1' }, state: 'downloading', progress: 0.4 },
-            1: { index: 1, name: '第 2 集', sourceChapter: { name: 'ep2' }, state: 'paused', progress: 0.2 },
+          },
+        },
+        dkeep: {
+          id: 'dkeep', mode: 'anime', workKey: 'anime:v2', title: '新版动画', sourceId: 's', sourceName: '旧源',
+          dir: path.join('旧源', '新版动画'), createdAt: 1, updatedAt: 1, chapters: {
+            0: { index: 0, name: '第 1 集', sourceChapter: { name: 'ep1' }, state: 'paused', progress: 0.2 },
           },
         },
       },
@@ -370,19 +384,106 @@ test('r9 旧版 v1 索引兼容：downloading 归为 pending 并重启自动续�
     const store = { dir, settings: {} }
     const ext = { videos: async () => [{ title: '默认', url: `${srv.base}/v.mp4` }] }
     const dl = createDownloads({ store, ext, fetchImpl: globalThis.fetch, mediaUrl: mmediaUrl })
-    // 第 1 集重启后自动续传完成；第 2 集保持手动暂停
-    await waitFor(() => { const w = dl.get('d' + id); return w && w.chapters[0].state === 'done' ? w : null }, 'v1 resume')
-    const w = dl.get('d' + id)
-    assert.equal(w.chapters[0].state, 'done')
-    assert.equal(w.chapters[1].state, 'paused')
-    const saved = JSON.parse(fs.readFileSync(path.join(root, 'index.json'), 'utf8'))
-    assert.equal(saved.version, 2)
-    // 暂停状态下 shutdown / 重新加载仍为 paused
+    assert.equal(dl.get('d' + id), null, '无 dir 的旧记录应被丢弃')
+    assert.equal(dl.workByKey('anime:v1'), null)
+    assert.equal(dl.get('dkeep').dir, path.join('旧源', '新版动画'))
+    assert.equal(dl.get('dkeep').chapters[0].state, 'paused', '手动暂停状态保持不变')
+    await new Promise((r) => setTimeout(r, 350))
+    assert.equal(hits, 0, '被丢弃的旧记录不应触发续传请求')
     dl.shutdown()
-    const dl2 = createDownloads({ store, ext, fetchImpl: globalThis.fetch, mediaUrl: mmediaUrl, autoStart: false })
-    assert.equal(dl2.get('d' + id).chapters[1].state, 'paused')
-    const idx = JSON.parse(fs.readFileSync(path.join(root, 'index.json'), 'utf8'))
-    assert.equal(idx.works['d' + id].chapters[1].state, 'paused')
-    dl2.shutdown()
   } finally { await srv.close() }
+})
+
+test('r12 safePathSeg：非法字符 / 首尾空格句点 / 保留名 / 空值 / 长度', () => {
+  const { safePathSeg } = require('../main/downloads')
+  assert.equal(safePathSeg('a\\b/c:d*e?f"g<h>i|j'), 'a_b_c_d_e_f_g_h_i_j')
+  assert.equal(safePathSeg('  名称. '), '_名称_')
+  assert.equal(safePathSeg('...'), '_')
+  assert.equal(safePathSeg('CON'), 'CON_')
+  assert.equal(safePathSeg('lpt1'), 'lpt1_')
+  assert.equal(safePathSeg(''), '未命名')
+  assert.equal(safePathSeg('   '), '_')
+  assert.equal(safePathSeg('x'.repeat(100)).length, 80)
+})
+
+test('r12 多来源下载：<源名>\<作品名>\ch-01 落盘、同源重名 (2)、worksByKey 倒序、按来源取记录', async () => {
+  const srv = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': 2 })
+    res.end('OK')
+  })
+  try {
+    const store = { dir: dirOf('r12-multi'), settings: {} }
+    const ext = { videos: async ({ episode }) => [{ title: '1080P', url: `${srv.base}/${encodeURIComponent(episode.name)}` }] }
+    let t = 1000
+    const dl = createDownloads({ store, ext, fetchImpl: globalThis.fetch, mediaUrl: mmediaUrl, now: () => (t += 1000) })
+    const workKey = 'anime:multi-1'
+    dl.start({ mode: 'anime', workKey, title: '同名:作品?', sourceId: 'sA', sourceName: '源站 A', chapters: [{ index: 0, name: '第 1 集', chapter: {} }] })
+    const a = await waitFor(() => { const w = dl.workByKey(workKey, 'sA'); return w && w.done === 1 ? w : null }, 'A done')
+    assert.equal(a.dir, path.join('源站 A', '同名_作品_'))
+    assert.ok(fs.existsSync(path.join(dl.root, '源站 A', '同名_作品_', 'ch-01', 'video.mp4')))
+    dl.start({ mode: 'anime', workKey, title: '另一标题', sourceId: 'sB', sourceName: '源站 B', chapters: [{ index: 0, name: '第 1 集', chapter: {} }] })
+    const b = await waitFor(() => { const w = dl.workByKey(workKey, 'sB'); return w && w.done === 1 ? w : null }, 'B done')
+    assert.notEqual(a.id, b.id, '同作品不同来源各自独立记录')
+    assert.equal(b.dir, path.join('源站 B', '另一标题'))
+    // 同源下重名作品 → 第二个加 (2)
+    dl.start({ mode: 'anime', workKey: 'anime:multi-2', title: '同名:作品?', sourceId: 'sA', sourceName: '源站 A', chapters: [{ index: 0, name: '第 1 集', chapter: {} }] })
+    const c = await waitFor(() => { const w = dl.workByKey('anime:multi-2', 'sA'); return w && w.done === 1 ? w : null }, 'C done')
+    assert.equal(c.dir, path.join('源站 A', '同名_作品_ (2)'))
+    // worksByKey：两条记录按最后完成时间倒序（sB 更晚）
+    const all = dl.worksByKey(workKey)
+    assert.deepEqual(all.map((x) => x.sourceId), ['sB', 'sA'])
+    assert.ok(all[0].lastDoneAt >= all[1].lastDoneAt)
+    assert.equal(all[0].dir, path.join('源站 B', '另一标题'))
+    assert.equal(all[0].chapters[0].state, 'done')
+    // 不带 sourceId 取最近更新那条；带 sourceId 精确取
+    assert.equal(dl.workByKey(workKey).sourceId, 'sB')
+    assert.equal(dl.workByKey(workKey, 'sA').sourceId, 'sA')
+    assert.equal(dl.workByKey(workKey, 'nope'), null)
+    // 没下完任何章节的作品不进 worksByKey
+    assert.deepEqual(dl.worksByKey('anime:none'), [])
+    dl.shutdown()
+  } finally { await srv.close() }
+})
+
+test('r12 detail-layout：默认 11 块、归一化边界、拖拽移动、开关与恢复默认', async () => {
+  const { pathToFileURL } = require('node:url')
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'js', 'detail-layout.js'), 'utf8')
+  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'omni-dl-')), 'detail-layout.mjs')
+  fs.writeFileSync(tmp, src)
+  const m = await import(pathToFileURL(tmp).href)
+  assert.equal(m.DETAIL_GRID_COLS, 4)
+  assert.equal(m.DETAIL_MAX_ROWS, 6)
+  const def = m.detailDefaultLayout()
+  assert.deepEqual(def.map((x) => x.id), ['hero', 'summary', 'online', 'local', 'episodes', 'manage', 'info', 'chars', 'staff', 'comments', 'relations'])
+  assert.ok(def.every((x) => x.on === true))
+  assert.equal(m.DETAIL_BLOCKS.length, 11)
+  assert.equal(def[0].c, 4); assert.equal(def[0].r, 2)
+  // 未知 / 重复丢弃，缺的按默认顺序补末尾；越界夹到该块合法范围
+  const norm = m.normalizeDetailLayout([
+    { id: 'info', on: false, c: 99, r: 0 },
+    { id: 'info', on: true, c: 1, r: 1 },
+    { id: 'nope', c: 1, r: 1 },
+    { id: 'hero', on: true, c: 1, r: 9 },
+  ])
+  assert.equal(norm.length, 11)
+  assert.deepEqual(norm[0], { id: 'info', on: false, c: 4, r: 1 })
+  assert.deepEqual(norm[1], { id: 'hero', on: true, c: 4, r: 6 })
+  assert.deepEqual(norm.slice(2).map((x) => x.id), ['summary', 'online', 'local', 'episodes', 'manage', 'chars', 'staff', 'comments', 'relations'])
+  assert.deepEqual(m.normalizeDetailLayout(null), def, 'null 回到默认布局')
+  assert.deepEqual(m.normalizeDetailLayout({ items: [{ id: 'hero', on: true, c: 4, r: 2 }] }).map((x) => x.id), def.map((x) => x.id))
+  // 拖拽：hero 拖到 info 后面
+  const moved = m.moveDetailBlock(def, 'hero', 'info', 'after')
+  assert.deepEqual(moved.map((x) => x.id).slice(0, 8), ['summary', 'online', 'local', 'episodes', 'manage', 'info', 'hero', 'chars'])
+  assert.equal(def[0].id, 'hero', '不修改原数组')
+  assert.equal(m.moveDetailBlock(def, 'hero', 'hero', 'before'), def, '拖到自己身上原样返回')
+  const before = m.moveDetailBlock(def, 'relations', 'summary', 'before')
+  assert.equal(before[1].id, 'relations')
+  // 开关 / 占位
+  const off = m.patchDetailBlock(def, 'comments', { on: false })
+  assert.equal(off.find((x) => x.id === 'comments').on, false)
+  assert.equal(def.find((x) => x.id === 'comments').on, true, '不修改原数组')
+  const clamped = m.patchDetailBlock(def, 'hero', { c: 3, r: 99 })
+  assert.equal(clamped[0].c, 4, 'hero 最小 4 列夹回')
+  assert.equal(clamped[0].r, 6, '行上限 6')
+  assert.equal(m.patchDetailBlock(def, 'nope', { on: false }), def)
 })

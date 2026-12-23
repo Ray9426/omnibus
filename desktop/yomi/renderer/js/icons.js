@@ -15,6 +15,8 @@ const PATHS = {
   group: '<rect x="3.5" y="4.5" width="7" height="6" rx="1.4"/><rect x="13.5" y="4.5" width="7" height="6" rx="1.4"/><rect x="3.5" y="13.5" width="7" height="6" rx="1.4"/><rect x="13.5" y="13.5" width="7" height="6" rx="1.4"/>',
   grid: '<rect x="4" y="4" width="6.2" height="6.2" rx="1.2"/><rect x="13.8" y="4" width="6.2" height="6.2" rx="1.2"/><rect x="4" y="13.8" width="6.2" height="6.2" rx="1.2"/><rect x="13.8" y="13.8" width="6.2" height="6.2" rx="1.2"/>',
   layers: '<path d="m12 3.8 8.5 4.4-8.5 4.4L3.5 8.2z"/><path d="m4.5 12 7.5 3.9 7.5-3.9"/><path d="m4.5 15.7 7.5 3.9 7.5-3.9"/>',
+  layout: '<rect x="3.5" y="4" width="17" height="16" rx="2.2"/><path d="M3.5 9.2h17"/><path d="M10.4 9.2V20"/><path d="M10.4 14.4h10.1"/>',
+  grip: '<circle cx="9" cy="6.5" r="1.15" fill="currentColor" stroke="none"/><circle cx="15" cy="6.5" r="1.15" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.15" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.15" fill="currentColor" stroke="none"/><circle cx="9" cy="17.5" r="1.15" fill="currentColor" stroke="none"/><circle cx="15" cy="17.5" r="1.15" fill="currentColor" stroke="none"/>',
   edit: '<path d="M4 20h4.2l10-10a2.2 2.2 0 0 0-3.1-3.1l-10 10z"/><path d="m13.8 8.2 2 2"/>',
   bookmarkFill: '<path d="M6.5 4.2h11v16.2L12 16.7l-5.5 3.7z" fill="currentColor" stroke="none"/>',
   discover: '<circle cx="12" cy="12" r="8.5"/><path d="m15.4 8.6-1.9 4.9-4.9 1.9 1.9-4.9z"/>',

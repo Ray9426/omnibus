@@ -246,14 +246,22 @@ function paintLoadingText(s) {
   if (el) el.textContent = s.loadingText
 }
 
+function filledRecords(detailState) {
+  if (!detailState) return []
+  if (Array.isArray(detailState.dlWorks) && detailState.dlWorks.length) return detailState.dlWorks
+  return detailState.dlWork ? [detailState.dlWork] : []
+}
+
 function fillDir(s) {
   const el = s.dirEl
   if (!el) return
   el.replaceChildren()
   if (!(s.phase === 'ready' && s.resolved) || !s.chapters.length) return
-  const dlw = s.detailState && s.detailState.dlWork
+  // 第十二轮：同一部作品可能从不同源各下了一份，任一来源已下载的章节都标「已下载」
   const doneMap = new Map()
-  for (const c of (dlw && dlw.chapters) || []) if (c.state === 'done') doneMap.set(Number(c.index), c)
+  for (const w of filledRecords(s.detailState)) {
+    for (const c of (w.chapters || [])) if (c.state === 'done' && !doneMap.has(Number(c.index))) doneMap.set(Number(c.index), { workId: w.id, chapter: c })
+  }
   const list = h('div', {
     class: 'ds-dir', role: 'list', 'data-role': 'ds-dir', tabindex: '0',
     onscroll: (e) => { s.dirScrollTop = e.target.scrollTop },
@@ -264,6 +272,7 @@ function fillDir(s) {
     return h('button', {
       class: 'ds-dir-item' + (current ? ' is-current' : '') + (watched ? ' is-watched' : '') + (dl ? ' is-downloaded' : ''),
       type: 'button', role: 'listitem', 'data-ds-chapter': String(i), 'data-index': String(i),
+      'data-downloaded': dl ? '1' : '0',
       title: chapterLabel(c),
       onclick: () => pickChapter(s, i, !!dl),
     },
@@ -333,9 +342,10 @@ async function pickChapter(s, idx, downloaded) {
   paint(s)
   syncProgress(s)
   closePanel(s)
-  if (downloaded && s.detailState && s.detailState.dlWork && s.detailState.dlWork.id) {
-    go(offlineHref(s.d.mode, s.detailState.dlWork.id, idx))
-    return
+  if (downloaded) {
+    // 哪个来源的记录里有这一集的完成章节就去哪份离线播放 / 阅读
+    const rec = filledRecords(s.detailState).find((w) => (w.chapters || []).some((c) => c.state === 'done' && Number(c.index) === idx))
+    if (rec && rec.id) { go(offlineHref(s.d.mode, rec.id, idx)); return }
   }
   const act = s.d.mode === 'anime' ? 'watch' : 'read'
   const base = `#/${s.d.mode}/${act}/${s.d.provider}/${encodeURIComponent(s.d.id)}`

@@ -6,19 +6,27 @@ import { MODES, applyTheme, normalizeTheme, resolvedMode } from '../theme.js'
 import { D, loadTrackers, friendlyError, loadShelf } from '../data.js'
 import { META_SOURCES, currentMeta, setMetaSource } from '../catalog.js'
 import { RECOMMENDED_REPOS } from '../sources.js'
+import {
+  DETAIL_GRID_COLS, DETAIL_MAX_ROWS,
+  normalizeDetailLayout, detailDefaultLayout, detailBlockDef, moveDetailBlock, patchDetailBlock,
+} from '../detail-layout.js'
 
 const TYPE_LABEL = { anime: '动画', manga: '漫画', novel: '小说' }
 const PROJECT_URL = 'https://github.com/Ray9426/omnibus'
 const NAV_MEM_KEY = 'om.settingsNav'
 const DEFAULT_NAV = { l1: 'appearance' }
 
-// 一级 8 类 / 二级 19 块（顺序即侧栏与页内分块顺序）；一级页 hash：#/settings/<l1>，旧深链 #/settings/<l1>/<l2> 定位到对应块
+// 一级 9 类 / 二级 20 块（顺序即侧栏与页内分块顺序）；一级页 hash：#/settings/<l1>，旧深链 #/settings/<l1>/<l2> 定位到对应块
 // 2026-12-22 第六轮：原独立「离线下载」一级并入「本地管理」，本地文件夹与离线下载都在这一页
+// 2026-12-23 第十二轮：新增「详情页」一级 → 模块与顺序（拖拽排序 / 开关 / 列×行占位）
 export const SETTINGS_NAV = [
   { id: 'appearance', label: '外观与主题', icon: 'sun', subs: [
     { id: 'color-mode', label: '颜色模式', sub: '浅色、深色都做了，默认浅色，也可以跟随系统；点一下立刻生效并记住。' },
     { id: 'light-theme', label: '浅色主题', sub: '浅色模式下使用的主题；打勾的那一套就是当前生效的浅色主题。' },
     { id: 'dark-theme', label: '深色主题', sub: '深色模式下使用的主题；打勾的那一套就是当前生效的深色主题。' },
+  ] },
+  { id: 'detail', label: '详情页', icon: 'layout', subs: [
+    { id: 'modules', label: '模块与顺序', sub: '拖动调整详情页各模块的先后顺序，开关控制显示与否，列 / 行决定每块占多大；超出的内容在块内滚动。' },
   ] },
   { id: 'metadata', label: '元数据与数据源', icon: 'layers', subs: [
     { id: 'source', label: '数据源选择', sub: '发现页、搜索页和作品详情从哪一家取数据，点一下立刻生效。' },
@@ -1095,11 +1103,111 @@ function aboutPage() {
     h('div', { class: 'set-hint' }, '源码、版本说明和问题反馈都在 GitHub；点右侧按钮会用系统默认浏览器打开。'))]
 }
 
+// ---- 详情页 → 模块与顺序（第十二轮）--------------------------------------------------------------------------------
+// 每行：拖拽手柄 + 块名（含最小占位）+ 说明 + 开关 + 列步进器（最小列–4）+ 行步进器（最小行–6）；底部「恢复默认」。
+// 全局一份布局（动画 / 漫画 / 小说共用），存 settings.detailLayout，回到详情页立即按新布局渲染。
+let dlsDrag = { id: '', overId: '', where: '' }
+
+function detailLayoutPage() {
+  const items = normalizeDetailLayout(S.settings && S.settings.detailLayout)
+  const persist = (next) => save({ detailLayout: next })
+  const clearDropMarks = () => {
+    if (typeof document === 'undefined') return
+    for (const el of document.querySelectorAll('.dls-row.is-drop-before, .dls-row.is-drop-after')) el.classList.remove('is-drop-before', 'is-drop-after')
+  }
+  const endDrag = () => {
+    dlsDrag = { id: '', overId: '', where: '' }
+    if (typeof document === 'undefined') return
+    for (const el of document.querySelectorAll('.dls-row.is-dragging, .dls-row.is-drop-before, .dls-row.is-drop-after')) el.classList.remove('is-dragging', 'is-drop-before', 'is-drop-after')
+  }
+
+  const makeRow = (it) => {
+    const def = detailBlockDef(it.id)
+    const stepBtn = (kind, dir, disabled, cur, step) => h('button', {
+      class: 'dls-step-btn', type: 'button', disabled: disabled ? true : null,
+      'data-act': `dls-${kind === 'c' ? 'col' : 'row'}-${dir < 0 ? 'dec' : 'inc'}`, 'data-block-id': it.id,
+      'aria-label': `${def.name} ${kind === 'c' ? '列数' : '行数'}${dir < 0 ? '减一' : '加一'}`,
+      title: `${kind === 'c' ? '列' : '行'}${dir < 0 ? ' −1' : ' +1'}`,
+      onclick: () => {
+        if (disabled) return
+        persist(patchDetailBlock(items, it.id, kind === 'c' ? { c: cur + dir * step } : { r: cur + dir * step }))
+      },
+    }, dir < 0 ? '−' : '+')
+    const stepper = (kind, label, value, min, max) => h('div', { class: 'dls-stepper dls-stepper-' + kind, 'data-kind': kind, title: `${label}：${value}（范围 ${min}–${max}）` },
+      h('span', { class: 'dls-step-label' }, label),
+      stepBtn(kind, -1, value <= min, value, 1),
+      h('span', { class: 'dls-step-val', 'data-role': `dls-${kind}-val` }, String(value)),
+      stepBtn(kind, 1, value >= max, value, 1))
+    return h('div', {
+      class: 'dls-row' + (it.on ? '' : ' is-off'), draggable: 'true',
+      'data-block-id': it.id, 'data-on': it.on ? '1' : '0',
+      ondragstart: (e) => {
+        dlsDrag = { id: it.id, overId: '', where: '' }
+        try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', it.id) } catch { /* 忽略 */ }
+        e.currentTarget.classList.add('is-dragging')
+      },
+      ondragover: (e) => {
+        if (!dlsDrag.id) return
+        e.preventDefault()
+        try { e.dataTransfer.dropEffect = 'move' } catch { /* 忽略 */ }
+        const r = e.currentTarget.getBoundingClientRect()
+        const where = e.clientY < r.top + r.height / 2 ? 'before' : 'after'
+        clearDropMarks()
+        e.currentTarget.classList.add(where === 'before' ? 'is-drop-before' : 'is-drop-after')
+        dlsDrag.overId = it.id
+        dlsDrag.where = where
+      },
+      ondragleave: (e) => {
+        if (e.currentTarget.contains(e.relatedTarget)) return
+        e.currentTarget.classList.remove('is-drop-before', 'is-drop-after')
+      },
+      ondrop: (e) => {
+        e.preventDefault()
+        const dragId = dlsDrag.id
+        const r = e.currentTarget.getBoundingClientRect()
+        const where = e.clientY < r.top + r.height / 2 ? 'before' : 'after'
+        endDrag()
+        if (!dragId || dragId === it.id) return
+        persist(moveDetailBlock(items, dragId, it.id, where))
+      },
+      ondragend: () => { endDrag() },
+    },
+    h('span', { class: 'dls-handle', title: '按住拖动调整顺序', 'aria-hidden': 'true' }, icon('grip', 16)),
+    h('div', { class: 'dls-main' },
+      h('div', { class: 'dls-name' }, def.name, h('span', { class: 'dls-min', 'data-role': 'dls-min' }, `最小 ${def.minC}×${def.minR}`)),
+      h('div', { class: 'dls-desc' }, def.desc)),
+    h('button', {
+      class: 'dls-switch' + (it.on ? ' is-on' : ''), type: 'button', role: 'switch',
+      'aria-checked': it.on ? 'true' : 'false', 'aria-label': `${def.name} 显示开关`,
+      'data-act': 'dls-toggle', 'data-block-id': it.id, title: it.on ? '点击关闭该模块' : '点击开启该模块',
+      onclick: () => persist(patchDetailBlock(items, it.id, { on: !it.on })),
+    }, h('span', { class: 'dls-switch-dot' })),
+    stepper('c', '列', it.c, def.minC, DETAIL_GRID_COLS),
+    stepper('r', '行', it.r, def.minR, DETAIL_MAX_ROWS))
+  }
+
+  const onCount = items.filter((x) => x.on).length
+  return [
+    h('div', { class: 'card set-card dls-card', 'data-block': 'detail-layout' },
+      h('div', { class: 'dls-head' },
+        h('div', { class: 'dls-hint' }, '拖动左侧手柄调整模块顺序；右侧开关控制是否显示；列 / 行决定模块在详情页网格里占多宽、多高。'),
+        h('div', { class: 'dls-hint-sub' }, `每行 180px、间距 16px，最多 ${DETAIL_GRID_COLS} 列等宽；每列不足 300px 时自动变为单列。超出的内容在块内滚动。全局一份布局，动画 / 漫画 / 小说共用；改完回到详情页立即生效。`)),
+      h('div', { class: 'dls-list', 'data-role': 'dls-list' }, ...items.map(makeRow)),
+      h('div', { class: 'dls-foot' },
+        h('span', { class: 'set-hint', 'data-role': 'dls-count' }, `当前显示 ${onCount} / ${items.length} 个模块`),
+        h('button', {
+          class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'dls-reset',
+          onclick: () => { persist(detailDefaultLayout()); toast('已恢复默认详情页布局') },
+        }, icon('refresh', 14), h('span', null, '恢复默认')))),
+  ]
+}
+
 function pageNodes(l1, l2, accepted) {
   if (l1 === 'appearance') {
     const pages = appearancePages()
     return pages[l2] || []
   }
+  if (l1 === 'detail') return detailLayoutPage()
   if (l1 === 'metadata') return metadataPage()
   if (l1 === 'trackers') return l2 === 'source' ? trackerSourcePage() : trackerProviderPage(l2)
   if (l1 === 'extensions') {

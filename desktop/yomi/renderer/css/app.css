@@ -614,6 +614,81 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; }
 .dt-c-time { margin-left: auto; }
 .dt-c-text { margin: 0; font-size: 13.5px; line-height: 1.7; color: var(--text-2); white-space: pre-line; word-break: break-word; }
 
+/* 第十二轮：详情页模块化磁贴网格（11 个模块；列×行占位，1 行 = 180px、间距 16px；每列 <300px 即内容区 <1248px 自动单列） */
+.dt-tiles-wrap { container-type: inline-size; }
+.dt-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 180px; gap: 16px; grid-auto-flow: row dense; align-items: stretch; }
+.dt-tiles-empty { padding: 38px 20px; text-align: center; font-size: 13.5px; color: var(--text-3); border: 1px dashed var(--border); border-radius: 16px; }
+@container (max-width: 1247.5px) {
+  .dt-tiles { grid-template-columns: minmax(0, 1fr); }
+  .dt-tiles > .dt-tile { grid-column: 1 / -1 !important; }
+}
+.dt-tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: 14px 16px; border-radius: 16px; }
+.dt-tile-head { flex: none; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.dt-tile-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.005em; }
+.dt-tile-note { font-size: 12px; color: var(--text-3); }
+.dt-tile-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding-right: 2px; }
+.dt-tile-body-flush { display: flex; flex-direction: column; overflow: hidden; padding-right: 0; }
+.dt-tile-empty { min-height: 48px; font-size: 13px; color: var(--text-3); display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 4px; }
+.dt-tile-foot { flex: none; display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+/* 1. 封面与标题磁贴 */
+.dt-tile-hero { padding: 18px 20px; }
+.dt-hero-body { display: flex; flex-direction: column; }
+.dt-hero-row { display: flex; gap: 24px; align-items: flex-start; }
+
+/* 2. 简介与标签磁贴：标签从封面区移到这里，另起一行跟在简介后面 */
+.dt-summary-tags { margin-top: 12px; }
+
+/* 3. 在线内容源磁贴：源切换行固定、章节列表占满剩余高度并在块内滚动 */
+.dt-tile-body-flush > .ds-row { flex: none; }
+.dt-tile-body-flush > .ds-dir-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 8px; }
+.dt-tile-body-flush .ds-dir { height: auto; max-height: none; flex: 1; min-height: 0; }
+
+/* 4. 本地下载磁贴：下载来源切换 chips + 已下载章节列表 */
+.dt-lsrc-row { flex: none; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.dt-lsrc-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.dt-lsrc-chip .ico { flex: none; color: var(--text-3); }
+.dt-lsrc-chip:hover:not(.is-static) { border-color: var(--accent); color: var(--accent); }
+.dt-lsrc-chip.is-active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); color: var(--accent); }
+.dt-lsrc-chip.is-active .ico { color: var(--accent); }
+.dt-lsrc-chip.is-static { cursor: default; }
+.dt-lsrc-name { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-lsrc-count { flex: none; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.dt-lsrc-chip.is-active .dt-lsrc-count { color: var(--accent); }
+
+/* 5. 放送表磁贴：取消「展开全部」后全部行都在块内滚动 */
+.dt-tile-episodes .dt-eps { margin-top: -2px; }
+
+/* 设置 · 详情页 → 模块与顺序 */
+.dls-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.dls-head { display: flex; flex-direction: column; gap: 4px; }
+.dls-hint { font-size: 13px; color: var(--text-2); line-height: 1.6; }
+.dls-hint-sub { font-size: 12px; color: var(--text-3); line-height: 1.6; }
+.dls-list { display: flex; flex-direction: column; gap: 6px; }
+.dls-row { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 9px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); transition: border-color .12s, box-shadow .12s, opacity .12s; }
+.dls-row.is-off { opacity: .62; }
+.dls-row.is-dragging { opacity: .45; }
+.dls-row.is-drop-before { box-shadow: 0 -3px 0 0 var(--accent); border-color: var(--accent); }
+.dls-row.is-drop-after { box-shadow: 0 3px 0 0 var(--accent); border-color: var(--accent); }
+.dls-handle { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 32px; border-radius: 7px; color: var(--text-3); cursor: grab; }
+.dls-handle:hover { background: var(--surface-2); color: var(--text); }
+.dls-row:active .dls-handle { cursor: grabbing; }
+.dls-main { flex: 1; min-width: 180px; }
+.dls-name { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; }
+.dls-min { font-size: 11px; font-weight: 600; color: var(--text-3); padding: 0 6px; border-radius: 999px; background: var(--surface-2); }
+.dls-desc { margin-top: 2px; font-size: 12px; color: var(--text-3); line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dls-switch { flex: none; position: relative; width: 38px; height: 22px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); cursor: pointer; padding: 0; transition: background .14s, border-color .14s; }
+.dls-switch-dot { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform .14s; }
+.dls-switch.is-on { background: var(--accent); border-color: var(--accent); }
+.dls-switch.is-on .dls-switch-dot { transform: translateX(16px); }
+.dls-stepper { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 9px; background: var(--surface-2); }
+.dls-step-label { font-size: 11.5px; font-weight: 600; color: var(--text-3); padding: 0 4px 0 6px; }
+.dls-step-btn { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: var(--surface); color: var(--text); font-size: 15px; font-weight: 700; line-height: 1; cursor: pointer; }
+.dls-step-btn:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.dls-step-btn:disabled { opacity: .35; cursor: default; }
+.dls-step-val { min-width: 18px; text-align: center; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dls-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 2px; }
+
 /* 设置 · 元数据与数据源 */
 .meta-item { display: block; width: 100%; text-align: left; cursor: pointer; background: var(--bg); transition: border-color .14s, box-shadow .14s; }
 .meta-item:hover { border-color: var(--border-strong); }
