@@ -57,7 +57,7 @@ export function parseRangeExpr(raw, total) {
     const b = m[2] != null ? Number(m[2]) : a
     if (!Number.isFinite(a) || !Number.isFinite(b) || a < 1 || b < 1) throw new Error('序号必须是正整数')
     if (b < a) throw new Error(`范围「${tok}」起点大于终点`)
-    if (b > total) throw new Error(`范围「${tok}」超出总${unitWord('anime') === '集' ? '集数' : '章节数'}（共 ${total}）`)
+    if (b > total) throw new Error(`范围「${tok}」超出总数（共 ${total} 项）`)
     for (let i = a; i <= b; i++) out.add(i - 1)
   }
   if (!out.size) throw new Error('没有解析出任何章节')
@@ -100,6 +100,7 @@ export function openDownloadDialog(opts = {}) {
     endSel: 1,
     expr: '',
     note: '',
+    sourceError: '',
     exprError: '',
     starting: false,
     rangeStart: 1,
@@ -126,7 +127,7 @@ export function openDownloadDialog(opts = {}) {
   const elNote = h('div', { class: 'dlg-note', 'data-role': 'dlg-note' })
   const elExprInput = h('input', {
     class: 'input dlg-expr', type: 'text', placeholder: '范围表达式，如 1-12,15,20-24', 'data-role': 'dlg-expr', value: '',
-    oninput: (e) => { state.expr = e.target.value; state.exprError = ''; paintNote() },
+    oninput: (e) => { state.expr = e.target.value; state.exprError = ''; state.sourceError = ''; paintNote() },
     onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); applyExpr() } },
   })
   const elStartSel = h('select', { class: 'input dlg-range-sel', 'data-role': 'dlg-range-start', 'aria-label': '起始' })
@@ -316,9 +317,12 @@ export function openDownloadDialog(opts = {}) {
   }
   async function pickSource(src) {
     if (!src || !src.id) return
+    const prevSourceId = state.sourceId
+    const prevSourceMediaId = state.sourceMediaId
     state.sourceOpen = false
     state.loading = true
     state.error = ''
+    state.sourceError = ''
     renderSourcePanel()
     renderAll()
     try {
@@ -335,6 +339,8 @@ export function openDownloadDialog(opts = {}) {
       const ed = await api('ext:detail', { sourceId: src.id, media: { title: workTitle, url: mediaId, cover } })
       const chapters = (normalizeExtDetail(ed).chapters) || []
       if (!chapters.length) throw new Error(`「${sourceName}」没有返回章节`)
+      const changed = prevSourceId !== src.id || prevSourceMediaId !== mediaId
+      if (changed) { state.summary = null; state.workId = '' }
       setSource(src.id, sourceName, mediaId)
       state.chapters = chapters
       state.selected = new Set()
@@ -345,17 +351,17 @@ export function openDownloadDialog(opts = {}) {
       state.startSel = 1
       state.endSel = chapters.length
       state.note = ''
+      state.sourceError = ''
       await saveLink()
       state.loading = false
       afterSourceReady()
-      if (state.summary && state.summary.chapters) {
-        // 换源后已下载的旧源章节仍可用，但新源按新序号展示
-      }
       toast(`已切换源：${sourceName}`)
     } catch (e) {
       state.loading = false
-      state.error = `换源失败：${(e && e.message) || e}`
+      state.sourceError = `换源失败：${(e && e.message) || e}`
+      state.error = state.sourceError
       renderAll()
+      toast(state.sourceError)
     }
   }
   function renderSourcePanel() {
@@ -501,6 +507,7 @@ export function openDownloadDialog(opts = {}) {
       onchange: (e) => {
         if (e.target.checked) state.selected.add(i)
         else state.selected.delete(i)
+        state.sourceError = ''
         paintSelCount()
         paintFoot()
       },
@@ -543,9 +550,10 @@ export function openDownloadDialog(opts = {}) {
     return n
   }
   function paintNote() {
-    const msg = state.exprError || state.note || ''
+    const sourceErr = state.chapters.length ? state.sourceError : ''
+    const msg = state.exprError || state.note || sourceErr || ''
     elNote.textContent = msg
-    elNote.classList.toggle('is-error', !!state.exprError)
+    elNote.classList.toggle('is-error', !!(state.exprError || (!state.note && sourceErr)))
   }
   function paintFoot() {
     const done = doneSet()
@@ -567,6 +575,7 @@ export function openDownloadDialog(opts = {}) {
     const done = doneSet()
     state.selected = new Set(indices.filter((i) => i >= 0 && i < state.chapters.length && !done.has(i)))
     state.note = ''
+    state.sourceError = ''
     state.exprError = ''
     renderChapterList()
     paintFoot()
@@ -606,6 +615,7 @@ export function openDownloadDialog(opts = {}) {
   function applyRangeSel() {
     const n = state.chapters.length
     if (!n) return
+    state.sourceError = ''
     let a = Math.max(1, Math.min(n, Number(elStartSel.value) || 1))
     let b = Math.max(1, Math.min(n, Number(elEndSel.value) || n))
     if (b < a) [a, b] = [b, a]
@@ -619,6 +629,7 @@ export function openDownloadDialog(opts = {}) {
     const n = state.chapters.length
     if (!n) return
     state.expr = elExprInput.value
+    state.sourceError = ''
     try {
       const picked = parseRangeExpr(state.expr, n)
       state.exprError = ''

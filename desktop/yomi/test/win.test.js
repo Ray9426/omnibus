@@ -69,7 +69,7 @@ test('jumpListModel lists the five newest titles and always offers the fixed tas
   const m = H.jumpListModel(hist)
   assert.equal(m.recent.length, 5)
   assert.equal(m.recent[0].route, '/anime/work/bangumi/8')
-  assert.deepEqual(m.tasks.map((t) => t.route), ['/anime/home', '/anime/local', '/settings'])
+  assert.deepEqual(m.tasks.map((t) => t.route), ['/anime/home', '/downloads', '/settings'])
   assert.deepEqual(H.jumpListModel(null).recent, [])
 })
 

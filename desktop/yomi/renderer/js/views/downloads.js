@@ -18,6 +18,7 @@ const pg = {
   error: '',
   loading: false,
   loaded: false,
+  stale: false,
   filter: 'all',
   expanded: new Set(),
   busy: '',
@@ -30,7 +31,7 @@ function hookEvents() {
   if (hooked || typeof window === 'undefined') return
   hooked = true
   window.addEventListener('om:dl', () => {
-    if (!S.route || S.route.name !== 'downloads') return
+    if (!S.route || S.route.name !== 'downloads') { pg.stale = true; return }
     clearTimeout(refreshTimer)
     refreshTimer = setTimeout(() => { refreshList(true) }, 160)
   })
@@ -38,6 +39,7 @@ function hookEvents() {
 
 async function refreshList(quiet = false) {
   if (pg.loading && !quiet) return
+  pg.stale = false
   pg.loading = true
   if (!quiet) requestRender()
   try {
@@ -227,7 +229,7 @@ function workCard(w) {
 
 export function downloadsView() {
   hookEvents()
-  if (!pg.loaded && !pg.loading) refreshList(false)
+  if ((!pg.loaded && !pg.loading) || (pg.stale && !pg.loading)) refreshList(false)
   const data = pg.data || { works: [], usageBytes: 0, root: '', activeCount: 0 }
   const works = (data.works || []).slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   const counts = {

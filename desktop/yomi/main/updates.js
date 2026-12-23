@@ -125,9 +125,15 @@ function createUpdates({ store, library, ext, push = () => {}, notify = () => fa
       checked++
       const prev = data.works[item.key]
       const autoKnown = autoConf ? Math.max(0, Number(autoConf.autoKnown) || 0) : null
-      const oldKnown = autoConf
-        ? (prev ? Math.max(Number(prev.known) || 0, autoKnown) : autoKnown)
-        : (prev ? Number(prev.known) || 0 : count)
+      // 换源后旧源的章节数不能继续当新源基线：同一来源沿用旧基线，换源后以新源当前章节数重建基线
+      const sameSource = !!prev
+        && String(prev.sourceId || '') === String(link.sourceId)
+        && String(prev.sourceMediaId || link.mediaId) === String(link.mediaId)
+      const oldKnown = prev
+        ? (sameSource
+          ? (autoConf ? Math.max(Number(prev.known) || 0, autoKnown) : Number(prev.known) || 0)
+          : count)
+        : (autoConf ? autoKnown : count)
       const base = {
         key: item.key, mode: item.mode, title: (detail && detail.title) || item.title || '',
         cover: (detail && detail.cover) || item.cover || '', src: item.src || '', mediaId: item.mediaId || '',

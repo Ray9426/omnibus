@@ -425,6 +425,28 @@ async function boot() {
     if (DS.win.onUpdate) DS.win.onUpdate((ev) => {
       if (ev && ev.type === 'downloaded') toast(`新版本 ${ev.version || ''} 已下载，下次启动会自动安装`)
     })
+    if (DS.win.onOpenFile) DS.win.onOpenFile(async (file) => {
+      const p = file && typeof file === 'object' ? file.path : (typeof file === 'string' ? file : '')
+      if (!p) return
+      const kind = file && typeof file === 'object' ? file.kind : ''
+      const section = kind === 'comic' ? 'manga' : kind === 'epub' ? 'novel' : S.section
+      try {
+        const r = await api('local:import', { paths: [p], section })
+        const n = (r.imported || []).length
+        const sk = (r.skipped || []).length
+        if (n) {
+          toast(`已导入到${SECTIONS[section].label}本地库${sk ? `（跳过 ${sk} 项）` : ''}`)
+          await loadShelf().catch(() => {})
+          const target = `#/${section}/home`
+          if (location.hash === target) render()
+          else go(target)
+        } else {
+          toast((r.skipped && r.skipped[0] && r.skipped[0].reason) || '没有可导入的内容（支持 CBZ / EPUB）')
+        }
+      } catch (err) {
+        toast(`导入失败：${(err && err.message) || '未知错误'}`)
+      }
+    })
     if (DS.win.ready) { try { DS.win.ready() } catch { /* 忽略 */ } }
   }
 

@@ -32,7 +32,10 @@ export function detailBlockDef(id) {
   return BY_ID.get(id) || null
 }
 
-const clampInt = (v, a, b) => Math.max(a, Math.min(b, Math.round(Number(v))))
+const clampInt = (v, a, b, fallback = a) => {
+  const n = Math.round(Number(v))
+  return Number.isFinite(n) ? Math.max(a, Math.min(b, n)) : fallback
+}
 
 export function detailDefaultLayout() {
   return DETAIL_BLOCKS.map((b) => ({ id: b.id, on: true, c: b.defC, r: b.defR }))
@@ -52,8 +55,8 @@ function normalizeCurrent(src) {
     out.push({
       id,
       on: obj.on !== false,
-      c: clampInt(obj.c != null ? obj.c : def.defC, def.minC, DETAIL_GRID_COLS),
-      r: clampInt(obj.r != null ? obj.r : def.defR, DETAIL_MIN_ROWS, DETAIL_MAX_ROWS),
+      c: clampInt(obj.c != null ? obj.c : def.defC, def.minC, DETAIL_GRID_COLS, def.defC),
+      r: clampInt(obj.r != null ? obj.r : def.defR, DETAIL_MIN_ROWS, DETAIL_MAX_ROWS, def.defR),
     })
   }
   for (const def of DETAIL_BLOCKS) {
@@ -86,7 +89,7 @@ function normalizeLegacy(src) {
     out.push({
       id,
       on: obj.on !== false,
-      c: clampInt(obj.c != null ? obj.c : def.defC, def.minC, DETAIL_GRID_COLS),
+      c: clampInt(obj.c != null ? obj.c : def.defC, def.minC, DETAIL_GRID_COLS, def.defC),
       r: 2,
     })
   }
@@ -136,8 +139,8 @@ export function patchDetailBlock(items, id, patch) {
     if (x.id !== id) return x
     const next = { ...x }
     if (patch.on != null) next.on = !!patch.on
-    if (patch.c != null) next.c = clampInt(patch.c, def.minC, DETAIL_GRID_COLS)
-    if (patch.r != null) next.r = clampInt(patch.r, def.minR, DETAIL_MAX_ROWS)
+    if (patch.c != null) next.c = clampInt(patch.c, def.minC, DETAIL_GRID_COLS, x.c != null ? x.c : def.defC)
+    if (patch.r != null) next.r = clampInt(patch.r, def.minR, DETAIL_MAX_ROWS, x.r != null ? x.r : def.defR)
     return next
   })
 }

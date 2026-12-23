@@ -174,7 +174,6 @@ async function startRead(st, force = false) {
     st.elTitle.textContent = d.title || '未命名'
     st.item = await ensureLibraryItem(d)
     if (!st.item) throw new Error('无法建立本地库记录')
-    if (st.route.provider !== 'local' && st.route.provider !== 'offline') refreshDlWork(st)
     if (st.route.provider === 'local' || st.route.provider === 'offline') {
       const local = st.route.provider === 'local'
       const res = { sourceId: st.route.provider, sourceName: local ? '本地文件' : '离线缓存', sourceLang: '', detail: d, matched: st.route.provider }
@@ -198,8 +197,11 @@ async function startRead(st, force = false) {
 }
 
 function applyResolved(st, res, { initial = false } = {}) {
+  const prevSourceId = st.resolved && st.resolved.sourceId
   st.resolved = res
   st.chapters = res.detail.chapters || []
+  if (prevSourceId && prevSourceId !== res.sourceId) st.dlWork = null
+  if (st.route.provider !== 'local') refreshDlWork(st)
   st.elSub.textContent = `${res.sourceName}${res.sourceLang ? ` · ${res.sourceLang}` : ''} · 共 ${st.chapters.length} ${st.isNovel ? '章' : '话'}`
   if (!st.chapters.length) {
     st.errTitle = '这个源里没有章节'
@@ -244,13 +246,27 @@ function applyResolved(st, res, { initial = false } = {}) {
 }
 
 // ---- 目录 -----------------------------------------------------------------------------------------------------------------
+// 章节序号：在线 / 本地按列表位置；离线按下载记录里的原始章号（部分下载时不显示成 1、2…）
+function chNo(st, i) {
+  const c = st.chapters && st.chapters[i]
+  if (st.route.provider === 'offline' && c) {
+    const n = Number(c.number)
+    if (Number.isFinite(n) && n > 0) return n
+    return Number(c.sourceIndex != null ? c.sourceIndex : i) + 1
+  }
+  return i + 1
+}
+function dlIndexOf(st, i) {
+  const c = st.chapters && st.chapters[i]
+  return st.route.provider === 'offline' && c && c.sourceIndex != null ? Number(c.sourceIndex) : i
+}
 function tocEntries(st) {
   const all = st.chapters || []
   const q = String(st.tocQuery || '').trim().toLowerCase()
   if (q) {
     const hits = []
     for (let i = 0; i < all.length; i++) {
-      const label = `${i + 1} ${chapterLabel(all[i])}`.toLowerCase()
+      const label = `${chNo(st, i)} ${chapterLabel(all[i])}`.toLowerCase()
       if (label.includes(q)) hits.push(i)
       if (hits.length >= 300) break
     }
@@ -268,9 +284,22 @@ function dlInfoOf(st, idx) {
   return list.find((c) => Number(c.index) === Number(idx)) || null
 }
 async function refreshDlWork(st) {
-  if (!st.item || !st.item.key) return
+  if (st.route.provider === 'offline') {
+    try {
+      const w = await api('dl:get', { id: st.route.id })
+      if (st.destroyed) return
+      const prevKey = JSON.stringify(st.dlWork ? st.dlWork.chapters : null)
+      st.dlWork = w
+      const nextKey = JSON.stringify(w ? w.chapters : null)
+      if (prevKey !== nextKey && st.chapters && st.chapters.length) renderToc(st)
+    } catch { /* 忽略 */ }
+    return
+  }
+  if (!st.item || !st.item.key || !st.resolved) return
+  const sourceId = st.resolved.sourceId || ''
+  if (!sourceId) return
   try {
-    const w = await api('dl:workGet', { workKey: st.item.key })
+    const w = await api('dl:workGet', { workKey: st.item.key, sourceId })
     if (st.destroyed) return
     const prevKey = JSON.stringify(st.dlWork ? st.dlWork.chapters : null)
     st.dlWork = w
@@ -290,15 +319,16 @@ function renderToc(st) {
   if (!idxs.length) st.tocList.append(h('div', { class: 'rd-toc-note' }, '没有匹配的章节'))
   const online = st.route.provider !== 'local' && st.route.provider !== 'offline'
   for (const i of idxs) {
-    const dl = dlInfoOf(st, i)
-    const done = !!(dl && dl.state === 'done')
+    const dlIdx = dlIndexOf(st, i)
+    const dl = online ? dlInfoOf(st, dlIdx) : null
+    const done = online && !!(dl && dl.state === 'done')
     const b = h('button', {
       class: 'rd-toc-item' + (i === st.currentCh ? ' is-active' : '') + (done ? ' is-downloaded' : ''), type: 'button', 'data-ch': String(i), title: chapterLabel(st.chapters[i]),
       onclick: () => {
-        if (done && online && st.dlWork && st.dlWork.id) { go(offlineHref(st.route.section, st.dlWork.id, i)); return }
+        if (done && st.dlWork && st.dlWork.id) { go(offlineHref(st.route.section, st.dlWork.id, dlIdx)); return }
         openChapter(st, i, { fromUser: true }); if (!st.isNovel && st.tocOpen) toggleToc(st)
       },
-    }, h('span', { class: 'rd-toc-no' }, String(i + 1)), h('span', { class: 'rd-toc-name' }, chapterLabel(st.chapters[i])),
+    }, h('span', { class: 'rd-toc-no' }, String(chNo(st, i))), h('span', { class: 'rd-toc-name' }, chapterLabel(st.chapters[i])),
     done ? h('span', { class: 'rd-toc-dl', 'data-role': 'chapter-downloaded', title: '已下载，点击离线阅读' }, '已下载') : null)
     st.tocList.append(b)
   }
@@ -350,16 +380,17 @@ async function openChapter(st, idx, { page = 0, pct = 0, fromResume = false, fro
   st.novelPct = 0
   st.pages = []
   st.lastCue = null
-  resetDlForChapter(st)
   noteChapterOpened(st, idx)
   if (st.resumeTimer) { clearTimeout(st.resumeTimer); st.resumeTimer = 0 }
   const c = st.chapters[idx]
   const unit = st.isNovel ? '章' : '话'
+  const no = chNo(st, idx)
+  const posText = st.route.provider === 'offline' ? `第 ${no} ${unit}` : `第 ${no} / ${st.chapters.length} ${unit}`
   st.elTitle.textContent = `${st.detail.title || st.item.title}`
-  st.elSub.textContent = `${st.resolved.sourceName}${st.resolved.sourceLang ? ` · ${st.resolved.sourceLang}` : ''} · 第 ${idx + 1} / ${st.chapters.length} ${unit} · ${chapterLabel(c)}`
+  st.elSub.textContent = `${st.resolved.sourceName}${st.resolved.sourceLang ? ` · ${st.resolved.sourceLang}` : ''} · ${posText} · ${chapterLabel(c)}`
   st.root.dataset.chapter = String(idx)
   st.content.replaceChildren()
-  setCenter(st, 'loading', `正在加载第 ${idx + 1} ${unit}…`)
+  setCenter(st, 'loading', `正在加载第 ${no} ${unit}…`)
   syncTopButtons(st)
   renderToc(st)
   try {
@@ -416,7 +447,7 @@ function renderManga(st, urls, startPage, { fromResume = false } = {}) {
     h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'next-page', onclick: () => flipPage(st, 1) }, h('span', null, '下一页'), icon('right', 15)))
 
   st.endBar = h('div', { class: 'rd-end' },
-    h('span', { class: 'rd-end-text' }, `第 ${st.currentCh + 1} ${'话'} 读完`),
+    h('span', { class: 'rd-end-text' }, `第 ${chNo(st, st.currentCh)} ${'话'} 读完`),
     h('div', { class: 'rd-end-actions' },
       h('button', { class: 'btn btn-soft btn-sm', type: 'button', 'data-act': 'end-prev', onclick: () => stepChapter(st, -1) }, '上一话'),
       st.currentCh + 1 < st.chapters.length
@@ -534,7 +565,7 @@ function renderNovelPrefs(st) {
   box.replaceChildren(
     h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '字号'), mk('A−', 'sm', () => { np.size = clamp(np.size - 1, 14, 28); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) }), h('span', { class: 'rd-pref-val' }, `${np.size}px`), mk('A+', 'lg', () => { np.size = clamp(np.size + 1, 14, 28); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) })),
     h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '行距'), mk('紧', 'tighter', () => { np.line = clamp(Math.round((np.line - 0.1) * 10) / 10, 1.4, 2.6); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) }), h('span', { class: 'rd-pref-val' }, String(np.line)), mk('松', 'looser', () => { np.line = clamp(Math.round((np.line + 0.1) * 10) / 10, 1.4, 2.6); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) })),
-    h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '版心'), mk('窄', 'narrow', () => { const cur = np.width || Math.round(st.novelBody?.clientWidth || 720); np.width = Math.max(520, cur - 60); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) }), h('span', { class: 'rd-pref-val' }, np.width > 0 ? `${np.width}px` : '铺满'), mk('宽', 'wide', () => { const cur = np.width || Math.round(st.novelBody?.clientWidth || 720); np.width = cur + 60; saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) })),
+    h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '版心'), mk('窄', 'narrow', () => { const cur = Math.min(4000, Math.max(520, np.width || Math.round(st.novelBody?.clientWidth || 720))); np.width = Math.min(4000, Math.max(520, cur - 60)); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) }), h('span', { class: 'rd-pref-val' }, np.width > 0 ? `${np.width}px` : '铺满'), mk('宽', 'wide', () => { const cur = Math.min(4000, Math.max(520, np.width || Math.round(st.novelBody?.clientWidth || 720))); np.width = Math.min(4000, cur + 60); saveReaderPrefs(st); applyNovelStyle(st); renderNovelPrefs(st) })),
     h('div', { class: 'rd-pref-row' }, h('span', { class: 'rd-pref-label' }, '底色'), h('div', { class: 'seg', role: 'group', 'aria-label': '阅读底色' }, ...themeBtns)))
 }
 
@@ -621,7 +652,7 @@ function renderNovel(st, html, { pct = 0, fromResume = false } = {}) {
     if (max > 2 && pct > 0) {
       scroll.scrollTop = pct * max
       if (st.chPctEl) st.chPctEl.textContent = `已读 ${Math.round(pct * 100)}%`
-      if (fromResume && pct > 0.02) toast(`已回到上次阅读位置（第 ${st.currentCh + 1} 章 · ${Math.round(pct * 100)}%）`)
+      if (fromResume && pct > 0.02) toast(`已回到上次阅读位置（第 ${chNo(st, st.currentCh)} 章 · ${Math.round(pct * 100)}%）`)
     }
     if (max <= 2 && fromResume) { /* 短章无滚动：停在顶部即可，点下一章记进度 */ }
     saveResume(st, true)
@@ -712,7 +743,6 @@ async function pickSrcModalResult(st, r) {
     if (st.destroyed) return
     closeSrcModal(st)
     toast(`已换到「${src.name}」，并记住这个源`)
-    st.currentCh = -1
     applyResolved(st, res, { initial: false })
   } catch (e) {
     s.busy = false; s.error = `换源失败：${friendlyError(e)}`
@@ -721,22 +751,6 @@ async function pickSrcModalResult(st, r) {
 }
 
 // ---- 离线缓存当前话 / 章（阶段 5） -----------------------------------------------------------------------------------------
-function setDlButton(st, mode, pct = 0) {
-  const b = st.btnDl
-  if (!b) return
-  b.disabled = mode !== 'idle'
-  const verb = st.isNovel ? '缓存本章' : '缓存本话'
-  const label = mode === 'done' ? '已缓存 ✓' : mode === 'error' ? '缓存失败，重试' : mode === 'busy' ? `缓存中 ${pct || 0}%` : verb
-  b.replaceChildren(icon(mode === 'done' ? 'check' : 'download', 15), h('span', null, label))
-  b.classList.toggle('is-done', mode === 'done')
-}
-function resetDlForChapter(st) {
-  if (!st.btnDl) return
-  st.dlId = 0
-  st.dlIndex = -1
-  st.dlState = ''
-  setDlButton(st, 'idle')
-}
 function downloadCurrent(st) {
   if (st.localish || !st.item || st.currentCh < 0 || !st.chapters || !st.chapters.length) return
   const idx = st.currentCh
@@ -748,25 +762,6 @@ function downloadCurrent(st) {
     media: mediaOfDetail(st.detail || { title: st.detail.title || st.item.title, id: st.route.id, provider: st.route.provider }),
     progress: Number(st.item.progress) || 0,
   })
-}
-function bindDlEvents(st) {
-  if (st.onDl) window.removeEventListener('om:dl', st.onDl)
-  st.onDl = (e) => {
-    const ev = e.detail || {}
-    if (st.destroyed || ev.id !== st.dlId || ev.index !== st.dlIndex) return
-    if (ev.type !== 'progress') return
-    if (ev.state === 'downloading') { st.dlState = 'downloading'; setDlButton(st, 'busy', Math.round((ev.progress || 0) * 100)) }
-    else if (ev.state === 'done') {
-      st.dlState = 'done'
-      setDlButton(st, 'done')
-      toast(st.isNovel ? `第 ${st.dlIndex + 1} 章已缓存，断网也能读` : `第 ${st.dlIndex + 1} 话已缓存，断网也能读`)
-    } else if (ev.state === 'error') {
-      st.dlState = 'error'
-      setDlButton(st, 'error')
-      toast(`缓存失败：${ev.error || '未知错误'}`)
-    }
-  }
-  window.addEventListener('om:dl', st.onDl)
 }
 
 // ---- 键盘 -----------------------------------------------------------------------------------------------------------------
@@ -831,7 +826,6 @@ export function disposeRead() {
   for (const st of READ.values()) {
     st.destroyed = true
     window.removeEventListener('keydown', st.onKey)
-    window.removeEventListener('om:dl', st.onDl)
     if (st.onDlWork) window.removeEventListener('om:dl', st.onDlWork)
     try { saveResume(st, true) } catch { /* 忽略 */ }
   }

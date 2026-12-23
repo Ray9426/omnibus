@@ -352,6 +352,39 @@ test('r9 自动下载新集并入更新检查 + 去重 + 清空保留自动下�
   } finally { await srv.close() }
 })
 
+test('r16 换源后更新检查按新源重建基线，不把新源已有章节误报为更新', async () => {
+  const dir = dirOf('r16-switch')
+  const store = new Store(dir)
+  const library = new Library({ dir })
+  const counts = { s1: 3, s2: 5 }
+  const ext = {
+    detail: async ({ sourceId }) => ({
+      title: '换源番',
+      chapters: Array.from({ length: counts[sourceId] || 0 }, (_, i) => ({ name: `第 ${i + 1} 集`, url: `u://${sourceId}/${i + 1}` })),
+    }),
+  }
+  const key = 'anime:bangumi-9001'
+  library.save({ key, mode: 'anime', src: 'bangumi', mediaId: '9001', title: '换源番', status: 'current' })
+  store.links = { ['src:' + key]: 'ext:s1:/m1' }
+  const up = createUpdates({ store, library, ext, autoStart: false })
+  const r0 = await up.check({ manual: true })
+  assert.equal(r0.updated, 0, '首次检查只建基线')
+  assert.equal(up.works()[key].known, 3)
+  assert.equal(up.works()[key].sourceId, 's1')
+  // 换到新源，新源已有 5 集：不应把第 4、5 集当成「更新」
+  store.links['src:' + key] = 'ext:s2:/m2'
+  const r1 = await up.check({ manual: true })
+  assert.equal(r1.updated, 0, '换源不误报')
+  assert.equal(up.works()[key].known, 5)
+  assert.equal(up.works()[key].sourceId, 's2')
+  // 新源真正新增第 6 集 → 正常报告
+  counts.s2 = 6
+  const r2 = await up.check({ manual: true })
+  assert.equal(r2.updated, 1)
+  assert.deepEqual(r2.items[0].newChapters, ['第 6 集'])
+  assert.equal(up.works()[key].known, 6)
+})
+
 test('r12 旧版记录无 dir 不再兼容：加载时直接丢弃、不续传；带 dir 的记录保留', async () => {
   let hits = 0
   const srv = await serve((req, res) => {
@@ -500,6 +533,17 @@ test('r15 detail-layout：8 块（已移除放送表）、高度自适应行数 
   assert.equal(custom.length, 8)
   assert.deepEqual(m.patchDetailBlock(def, 'media', { c: 9, r: 0 }).find((x) => x.id === 'media'), { id: 'media', on: true, c: 4, r: 1 })
   assert.deepEqual(m.patchDetailBlock(def, 'episodes', { on: false }), def, '已移除块无法 patch')
+  // 0.6.0：c / r 为非数字脏数据时回退默认值，不再产生 NaN
+  const dirty = m.normalizeDetailLayout({ v: 3, items: [
+    { id: 'hero', on: true, c: 'abc', r: 'x' },
+    { id: 'media', c: null, r: {} },
+  ] })
+  assert.deepEqual(dirty[0], { id: 'hero', on: true, c: 4, r: 2 })
+  assert.deepEqual(dirty[1], { id: 'media', on: true, c: 4, r: 2 })
+  assert.ok(dirty.every((x) => Number.isFinite(x.c) && Number.isFinite(x.r)))
+  const dirtyLegacy = m.normalizeDetailLayout([{ id: 'info', c: 'bad', r: 4 }])
+  assert.equal(dirtyLegacy[0].c, 2)
+  assert.equal(dirtyLegacy[0].r, 2)
 
   // 第十四轮 v2 格式 { v: 2, items }：保留顺序 / 开关 / 列宽 / 最大行，仅丢弃 episodes 并补齐缺块
   const v2 = m.normalizeDetailLayout({ v: 2, items: [

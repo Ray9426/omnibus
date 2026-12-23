@@ -657,7 +657,8 @@ function manageTile(item, d, ui, srcState) {
   const total = Number(libItem.total) || 0
   const progress = Number(libItem.progress) || 0
   const applyProgress = async (next) => {
-    const val = Math.max(0, Math.floor(Number(next) || 0))
+    let val = Math.max(0, Math.floor(Number(next) || 0))
+    if (total > 0) val = Math.min(total, val)
     try {
       const saved = await api('lib:progress', { key, progress: val })
       if (saved) mergeDItem(saved)

@@ -79,7 +79,7 @@ function jumpListModel(history, max = 5) {
     .map((h) => ({ title: String(h.title).slice(0, 60), description: h.label ? `${h.label}` : `打开 ${h.title}`.slice(0, 80), route: routeFor(h) }))
   const tasks = [
     { title: '首页', description: '打开 Omnibus-W 首页', route: '/anime/home' },
-    { title: '本地与离线', description: '本地文件与离线缓存', route: '/anime/local' },
+    { title: '下载', description: '下载队列与离线内容', route: '/downloads' },
     { title: '设置', description: '外观、扩展与播放设置', route: '/settings' },
   ]
   return { recent, tasks }

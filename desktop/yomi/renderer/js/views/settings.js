@@ -908,18 +908,27 @@ function themeCard(t, active, onPick) {
 }
 
 // 保存设置并立刻套用主题；IPC 失败时也先在界面上生效
+function mergeSettings(base, extra) {
+  if (extra === null || typeof extra !== 'object') return extra
+  if (Array.isArray(extra)) return extra.slice()
+  const out = base && typeof base === 'object' && !Array.isArray(base) ? { ...base } : {}
+  for (const k of Object.keys(extra)) out[k] = mergeSettings(out[k], extra[k])
+  return out
+}
+
 async function save(patch) {
   let next
   try {
     next = await api('settings:set', patch)
   } catch {
     const prev = S.settings || {}
-    next = { ...prev, ...patch, theme: { ...(prev.theme || {}), ...(patch.theme || {}) } }
+    next = mergeSettings(prev, patch)
     toast('设置未能保存到磁盘，本次仅临时生效')
   }
+  const hasThemePatch = !!(patch && (patch.colorMode != null || patch.theme != null))
   S.settings = next
-  applyTheme(next)
-  requestRender()
+  if (hasThemePatch) applyTheme(next)
+  else requestRender()
 }
 
 async function setActive(provider) {

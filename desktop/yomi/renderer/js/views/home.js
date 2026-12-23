@@ -65,6 +65,29 @@ function applyView(section, next) {
   requestRender()
 }
 
+// 删除 / 隐藏分类后，清掉筛选和分组里已经失效的 token，避免残留筛选把整个库筛空
+async function pruneInvalidCategorySelection(section, view) {
+  const decorated = decorateSection(section, view)
+  const validFilter = new Set(filterCategoryTokens(section, decorated, view).map((c) => c.token))
+  const validGroup = new Set(groupValuesFor(section, decorated, view).map((v) => v.value))
+  let changed = false
+  const curF = Array.isArray(view.filters && view.filters.categories) ? view.filters.categories : []
+  const nextF = curF.filter((t) => validFilter.has(t))
+  if (nextF.length !== curF.length) {
+    view.filters.categories = nextF
+    changed = true
+  }
+  if (view.group === 'category' && Array.isArray(view.groupSel)) {
+    const nextG = view.groupSel.filter((t) => validGroup.has(t))
+    if (nextG.length !== view.groupSel.length) {
+      view.groupSel = nextG
+      changed = true
+    }
+  }
+  if (changed) await saveShelfView(section, view).catch(() => {})
+  return changed
+}
+
 function updateDItem(key, patch) {
   const item = (D.items || []).find((x) => x.key === key)
   if (item) Object.assign(item, patch)
@@ -349,18 +372,17 @@ function cardNode(section, d, view, idx, ui) {
   }
 
   const progPct = pctOf(d.progress, d.knownTotal)
-  cover.append(
-    h('div', { class: 'sh-cover-foot' },
-      h('div', { class: 'sh-title', title: d.title }, d.title),
-      catsEl,
-      progPct ? h('div', { class: 'sh-prog' }, h('span', { style: { width: `${progPct}%` } })) : null),
-    disp.continueBtn && pRoute
-      ? h('button', {
-        class: 'sh-cont', type: 'button', title: section === 'anime' ? '继续观看' : '继续阅读',
-        'data-act': 'continue', 'aria-label': section === 'anime' ? `继续观看 ${d.title}` : `继续阅读 ${d.title}`,
-        onclick: (e) => { e.stopPropagation(); go(pRoute) },
-      }, icon(section === 'anime' ? 'play' : 'book', 17))
-      : null)
+  cover.append(h('div', { class: 'sh-cover-foot' },
+    h('div', { class: 'sh-title', title: d.title }, d.title),
+    catsEl,
+    progPct ? h('div', { class: 'sh-prog' }, h('span', { style: { width: `${progPct}%` } })) : null))
+  if (disp.continueBtn && pRoute) {
+    cover.append(h('button', {
+      class: 'sh-cont', type: 'button', title: section === 'anime' ? '继续观看' : '继续阅读',
+      'data-act': 'continue', 'aria-label': section === 'anime' ? `继续观看 ${d.title}` : `继续阅读 ${d.title}`,
+      onclick: (e) => { e.stopPropagation(); go(pRoute) },
+    }, icon(section === 'anime' ? 'play' : 'book', 17)))
+  }
 
   const updText = d.newChapters.length
     ? `更新到第 ${d.upd.chapterCount} ${unitLabel(section)}（新增 ${d.newChapters.length}）`
@@ -686,9 +708,10 @@ function filterTab(section, view, ui, all) {
         h('label', { class: 'sh-cat-hide', title: '隐藏后不出现在分组标签和封面分类标签里' },
           h('input', {
             type: 'checkbox', checked: c.hidden ? true : null,
-            onchange: (e) => {
+            onchange: async (e) => {
               const next = allCats.map((x) => (x.id === c.id ? { ...x, hidden: e.target.checked } : x))
-              saveShelfCategories(section, next).catch(() => {})
+              await saveShelfCategories(section, next).catch(() => {})
+              await pruneInvalidCategorySelection(section, view)
               requestRender()
             },
           }),
@@ -702,6 +725,7 @@ function filterTab(section, view, ui, all) {
             await saveShelfCategories(section, next).catch(() => {})
             try { await api('shelf:categoryDelete', { mode: section, id: c.id }) } catch { /* 忽略 */ }
             await loadShelf().catch(() => {})
+            await pruneInvalidCategorySelection(section, view)
             ui.catDel = ''
             toast(`已删除分类「${c.name}」`)
             requestRender()
@@ -924,6 +948,7 @@ function contextMenuNode(section, view, ui) {
     onclick: (e) => e.stopPropagation(),
   })
 
+  const addToCard = (...nodes) => { for (const n of nodes) { if (n != null && n !== false) card.append(n) } }
   if (ctx.sub === 'cats') {
     const selected = Array.isArray(item.categories) ? item.categories : []
     card.append(
@@ -953,7 +978,7 @@ function contextMenuNode(section, view, ui) {
     onclick: (e) => { e.stopPropagation(); fn() },
   }, icon(ic, 16), h('span', null, label))
 
-  card.append(
+  addToCard(
     h('div', { class: 'sh-ctx-head', title: d.title }, d.title),
     addItem('info', '查看详情', () => { ui.ctx = null; go(detailHref(d)) }),
     pRoute ? addItem(section === 'anime' ? 'play' : 'book', section === 'anime' ? '继续观看' : '继续阅读', () => { ui.ctx = null; go(pRoute) }) : null,
@@ -1003,11 +1028,19 @@ function contextMenuNode(section, view, ui) {
 async function bumpItem(section, ui, d) {
   try {
     const cur = (D.items || []).find((x) => x.key === d.key) || d.item
-    const next = await api('lib:progress', { key: d.key, progress: (Number(cur.progress) || 0) + 1 })
+    const curVal = Math.max(0, Number(cur.progress) || 0)
+    const total = Number(cur.total) || 0
+    if (total > 0 && curVal >= total) {
+      toast(`已经是最后一${unitLabel(section)}了`)
+      requestRender()
+      return
+    }
+    const val = total > 0 ? Math.min(total, curVal + 1) : curVal + 1
+    const next = await api('lib:progress', { key: d.key, progress: val })
     await loadShelf()
     toast(next && next.status === 'completed'
       ? `已完成「${d.title}」`
-      : `已记录：${d.title} 第 ${(next && next.progress) || (Number(cur.progress) || 0) + 1} ${unitLabel(section)}`)
+      : `已记录：${d.title} 第 ${(next && next.progress) || val} ${unitLabel(section)}`)
   } catch (e) {
     toast(`保存失败：${friendlyError(e)}`)
   }
