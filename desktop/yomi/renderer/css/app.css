@@ -614,7 +614,7 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; }
 .dt-c-time { margin-left: auto; }
 .dt-c-text { margin: 0; font-size: 13.5px; line-height: 1.7; color: var(--text-2); white-space: pre-line; word-break: break-word; }
 
-/* 第十四轮：详情页模块化磁贴网格（9 个模块；宽度列占位，高度按内容自适应、最低 120px、最多按行数换算；每列 <300px 即内容区 <1248px 自动单列） */
+/* 第十五轮：详情页模块化磁贴网格（8 个模块，已移除放送表；宽度列占位，高度按内容自适应、最低 120px、最多按行数换算；每列 <300px 即内容区 <1248px 自动单列） */
 .dt-tiles-wrap { container-type: inline-size; }
 .dt-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; grid-auto-flow: row dense; align-items: stretch; }
 .dt-tiles-empty { padding: 38px 20px; text-align: center; font-size: 13.5px; color: var(--text-3); border: 1px dashed var(--border); border-radius: 16px; }
@@ -685,9 +685,6 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; }
 .dt-lsrc-name { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dt-lsrc-count { flex: none; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .dt-lsrc-chip.is-active .dt-lsrc-count { color: var(--accent); }
-
-/* 5. 放送表磁贴：取消「展开全部」后全部行都在块内滚动 */
-.dt-tile-episodes .dt-eps { margin-top: -2px; }
 
 /* 设置 · 详情页 → 模块与顺序 */
 .dls-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }

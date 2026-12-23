@@ -1,12 +1,12 @@
-// 第十四轮：在线内容源与本地下载合并为「在线 / 本地」左右双栏块，共 9 个模块；
-// 高度改为按内容自适应：最低 120px，最高由「行」决定（1 行 = 180px、间距 16px，k 行 = 196k − 16 px），超出在块内滚动。
+// 第十五轮：移除「放送表」模块，共 8 个模块；在线内容源与本地下载为「在线 / 本地」左右双栏块。
+// 高度按内容自适应：最低 120px，最高由「行」决定（1 行 = 180px、间距 16px，k 行 = 196k − 16 px），超出在块内滚动。
 // 宽度仍为列 × 行网格：最多 4 列等宽；每列不足 300px（内容区 < 1248px）时整页自动变单列。
 
 export const DETAIL_GRID_COLS = 4
 export const DETAIL_MAX_ROWS = 6
 export const DETAIL_MIN_ROWS = 1
 export const DETAIL_MIN_HEIGHT = 120
-export const DETAIL_LAYOUT_VERSION = 2
+export const DETAIL_LAYOUT_VERSION = 3
 
 // 第 k 行的卡片最大高度（px）：1→180、2→376、3→572、4→768、5→964、6→1160
 export function detailRowsPx(rows) {
@@ -14,11 +14,10 @@ export function detailRowsPx(rows) {
   return 196 * r - 16
 }
 
-// 顺序即默认顺序：hero、online+local 合并块、放送表、库管理、信息、角色、制作人员、短评、关联条目
+// 顺序即默认顺序：hero、online+local 合并块、库管理、信息、角色、制作人员、短评、关联条目
 export const DETAIL_BLOCKS = [
   { id: 'hero', name: '封面与标题', desc: '封面、标题与原名、评分行、简介与标签、库状态切换、开始阅读 / 下载 / 入库按钮', minC: 4, defC: 4, minR: 1, defR: 2 },
   { id: 'media', name: '在线 / 本地', desc: '左栏在线内容源切换与章节列表，右栏下载 / 本地来源切换与章节列表', minC: 2, defC: 4, minR: 1, defR: 2 },
-  { id: 'episodes', name: '放送表', desc: 'Bangumi 放送表与每集播出信息', minC: 2, defC: 2, minR: 1, defR: 2 },
   { id: 'manage', name: '库管理', desc: '进度步进、评分、书签、R18、分类与 4 项元信息', minC: 2, defC: 2, minR: 1, defR: 2 },
   { id: 'info', name: '信息', desc: '作品资料表', minC: 1, defC: 2, minR: 1, defR: 2 },
   { id: 'chars', name: '角色', desc: '角色与声优，全量展示', minC: 2, defC: 2, minR: 1, defR: 2 },
@@ -64,7 +63,7 @@ function normalizeCurrent(src) {
   return out
 }
 
-// 旧存档（第十三轮及以前的数组 / 无版本 {items}）：保留顺序 / 开关 / 列宽，所有块行数重置为 2；
+// 旧存档（第十三轮及以前的数组 / 无版本 {items}）：保留顺序 / 开关 / 列宽，移除放送表，所有块行数重置为 2；
 // online 与 local 合并为 media，位置取靠前的一个，任一开启则新块开启，列数固定 4。
 function normalizeLegacy(src) {
   const seen = new Set()
@@ -103,10 +102,12 @@ function normalizeLegacy(src) {
 }
 
 // 把磁盘 / 设置里的原始值整理成完整合法的布局：
-// - 当前格式 { v: 2, items }：未知 id 丢弃、缺的块按默认顺序补在末尾、越界占位夹回合法范围；
-// - 旧格式：一次性迁移（合并 online+local、行数全部重置 2、列宽保留）。
+// - 当前格式 { v: 3, items }：未知 id（含已移除的 episodes）丢弃、缺的块按默认顺序补在末尾、越界占位夹回合法范围；
+// - 第十四轮 v2 格式 { v: 2, items }：保留顺序 / 开关 / 列宽 / 最大行，仅丢弃 episodes 并补齐缺块；
+// - 更早格式：一次性迁移（合并 online+local、移除 episodes、行数全部重置 2、列宽保留）。
 export function normalizeDetailLayout(raw) {
   if (isCurrentFormat(raw)) return normalizeCurrent(raw.items)
+  if (raw && typeof raw === 'object' && raw.v === 2 && Array.isArray(raw.items)) return normalizeCurrent(raw.items)
   if (Array.isArray(raw)) return normalizeLegacy(raw)
   if (raw && Array.isArray(raw.items)) return normalizeLegacy(raw.items)
   return detailDefaultLayout()

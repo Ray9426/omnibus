@@ -1,5 +1,5 @@
-// 作品详情页（第十二轮：模块化磁贴网格）
-// 11 个模块按「设置 → 详情页 → 模块与顺序」里的顺序 / 开关 / 列×行占位排成网格：每块定宽定高、超出块内滚动、空数据保留纯文字占位。
+// 作品详情页（第十五轮：模块化磁贴网格，8 个模块，已移除放送表）
+// 8 个模块按「设置 → 详情页 → 模块与顺序」里的顺序 / 开关 / 列×行占位排成网格：宽度列占位、高度按内容自适应、超出块内滚动、空数据保留纯文字占位。
 // 支持三种来源：目录源（Bangumi / AniList / MAL）、本地导入（provider=local）、离线下载（provider=offline）。
 import { h, S, api, toast, requestRender, go, backInChain } from '../core.js'
 import { icon } from '../icons.js'
@@ -17,10 +17,10 @@ import {
   shelfCategories, saveShelfCategories, newCategoryId, shelfFieldsFromDetail,
 } from '../shelf-common.js'
 
-// 每个详情页的临时界面状态：每集简介展开集合、移出库二次确认（展开全部已取消，全部全量渲染 + 块内滚动）
-const UI = {} // key → { openEps:Set, delConfirm }
+// 每个详情页的临时界面状态：移出库二次确认
+const UI = {} // key → { delConfirm }
 function uiOf(key) {
-  if (!UI[key]) UI[key] = { openEps: new Set(), delConfirm: false }
+  if (!UI[key]) UI[key] = { delConfirm: false }
   return UI[key]
 }
 
@@ -149,7 +149,7 @@ async function downloadFromDetail(d, srcState) {
 
 let detailDlHooked = false
 let detailDlTimer = 0
-// 拉这部作品全部来源的下载记录（按最近下载完成时间倒序），详情页「本地下载」块与「放送表」的已下载标记都用它
+// 拉这部作品全部来源的下载记录（按最近下载完成时间倒序），详情页「在线 / 本地」块的本地栏用它
 function refreshDetailDl(st, route, force = false) {
   if (!st || !st.data) return
   const d = st.data
@@ -615,45 +615,6 @@ function mediaTile(item, d, route, st, srcState) {
     h('div', { class: 'dt-media-col dt-media-col-local' },
       mediaHeadNode('本地', localNote),
       localBody))
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// 5. 放送表（Bangumi eps 单独成块；全量渲染，不再「展开全部」）
-// ---------------------------------------------------------------------------------------------------------------
-
-function episodesTile(item, d, ui, st) {
-  const all = d.episodes || []
-  if (!all.length) return tileOf(item, null, emptyNode('暂无放送表'))
-  const total = d.episodeTotal || all.length
-  const doneWork = new Map() // 章节序号 → 对应下载记录 id（多来源时取最近下载完成的那个源）
-  for (const w of (st && st.dlWorks) || []) {
-    for (const c of w.chapters || []) if (c.state === 'done' && !doneWork.has(Number(c.index))) doneWork.set(Number(c.index), w.id)
-  }
-  if (!doneWork.size && st && st.dlWork) {
-    for (const c of st.dlWork.chapters || []) if (c.state === 'done' && !doneWork.has(Number(c.index))) doneWork.set(Number(c.index), st.dlWork.id)
-  }
-  return tileOf(item, { title: '放送表', note: `共 ${total} ${unitLabel(d.mode)}` },
-    h('div', { class: 'dt-eps' }, ...all.map((e) => {
-      const hasDesc = !!e.desc
-      const showDesc = hasDesc && ui.openEps.has(e.id)
-      const dlIdx = Number(e.sort) - 1
-      const dlWorkId = doneWork.get(dlIdx) || ''
-      const offline = dlWorkId && Number.isFinite(dlIdx) ? offlineHref(d.mode, dlWorkId, dlIdx) : ''
-      return h('div', { class: 'dt-ep' + (showDesc ? ' is-open' : '') + (offline ? ' is-downloaded' : ''), 'data-ep': String(e.sort), 'data-downloaded': offline ? '1' : '0' },
-        h('button', {
-          class: 'dt-ep-row', type: 'button', disabled: !hasDesc && !offline,
-          onclick: () => {
-            if (hasDesc) { if (showDesc) ui.openEps.delete(e.id); else ui.openEps.add(e.id); requestRender(); return }
-            if (offline) go(offline)
-          },
-        },
-        h('span', { class: 'dt-ep-no' }, String(e.sort).padStart(2, '0')),
-        h('span', { class: 'dt-ep-title' }, e.title, e.titleAlt ? h('span', { class: 'dt-ep-alt' }, `　${e.titleAlt}`) : null),
-        offline ? h('a', { class: 'dt-ep-dl', href: offline, 'data-role': 'episode-downloaded', title: '已下载，点击离线观看', onclick: (ev) => ev.stopPropagation() }, '已下载') : null,
-        h('span', { class: 'dt-ep-date' }, e.airDate || ''),
-        hasDesc ? h('span', { class: 'dt-ep-caret' }, showDesc ? '▾' : '▸') : null),
-        showDesc ? h('div', { class: 'dt-ep-desc' }, e.desc) : null)
-    })))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1157,7 +1118,6 @@ export function detailView(route) {
     let node = null
     if (item.id === 'hero') node = heroTile(item, d, route, srcState)
     else if (item.id === 'media') node = mediaTile(item, d, route, st, srcState)
-    else if (item.id === 'episodes') node = episodesTile(item, d, ui, st)
     else if (item.id === 'manage') node = manageTile(item, d, ui, srcState)
     else if (item.id === 'info') node = infoTile(item, d)
     else if (item.id === 'chars') node = charsTile(item, d)

@@ -445,7 +445,7 @@ test('r12 多来源下载：<源名>\<作品名>\ch-01 落盘、同源重名 (2)
   } finally { await srv.close() }
 })
 
-test('r14 detail-layout：9 块（在线/本地合并）、高度自适应行数 1–6、v2 归一化与旧存档一次性迁移', async () => {
+test('r15 detail-layout：8 块（已移除放送表）、高度自适应行数 1–6、v3 归一化、v2 与旧存档迁移', async () => {
   const { pathToFileURL } = require('node:url')
   const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'js', 'detail-layout.js'), 'utf8')
   const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'omni-dl-')), 'detail-layout.mjs')
@@ -455,38 +455,41 @@ test('r14 detail-layout：9 块（在线/本地合并）、高度自适应行数
   assert.equal(m.DETAIL_MAX_ROWS, 6)
   assert.equal(m.DETAIL_MIN_ROWS, 1)
   assert.equal(m.DETAIL_MIN_HEIGHT, 120)
-  assert.equal(m.DETAIL_LAYOUT_VERSION, 2)
+  assert.equal(m.DETAIL_LAYOUT_VERSION, 3)
   // 行数 → 最大高度：196r − 16
   assert.deepEqual([1, 2, 3, 4, 5, 6].map((r) => m.detailRowsPx(r)), [180, 376, 572, 768, 964, 1160])
   assert.equal(m.detailRowsPx(0), 180); assert.equal(m.detailRowsPx(99), 1160)
 
   const def = m.detailDefaultLayout()
-  assert.deepEqual(def.map((x) => x.id), ['hero', 'media', 'episodes', 'manage', 'info', 'chars', 'staff', 'comments', 'relations'])
+  assert.deepEqual(def.map((x) => x.id), ['hero', 'media', 'manage', 'info', 'chars', 'staff', 'comments', 'relations'])
   assert.ok(def.every((x) => x.on === true))
   assert.ok(def.every((x) => x.r === 2), '所有块默认最大 2 行')
-  assert.equal(m.DETAIL_BLOCKS.length, 9)
+  assert.equal(m.DETAIL_BLOCKS.length, 8)
+  assert.equal(m.detailBlockDef('episodes'), null, '放送表块已移除')
   assert.deepEqual(m.DETAIL_BLOCKS.find((x) => x.id === 'media'), {
     id: 'media', name: '在线 / 本地', desc: '左栏在线内容源切换与章节列表，右栏下载 / 本地来源切换与章节列表', minC: 2, defC: 4, minR: 1, defR: 2,
   })
   assert.equal(def[0].c, 4); assert.equal(def[1].c, 4); assert.equal(def[1].r, 2)
   assert.ok(m.DETAIL_BLOCKS.every((x) => x.minR === 1 && x.defR === 2))
 
-  // 当前格式 { v: 2, items }：未知 / 重复丢弃，缺的按默认顺序补末尾；越界夹到该块合法范围
-  const norm = m.normalizeDetailLayout({ v: 2, items: [
+  // 当前格式 { v: 3, items }：未知 / 已移除（episodes）/ 重复丢弃，缺的按默认顺序补末尾；越界夹到该块合法范围
+  const norm = m.normalizeDetailLayout({ v: 3, items: [
     { id: 'info', on: false, c: 99, r: 0 },
     { id: 'info', on: true, c: 1, r: 1 },
     { id: 'nope', c: 1, r: 1 },
+    { id: 'episodes', on: true, c: 2, r: 2 },
     { id: 'hero', on: true, c: 1, r: 9 },
   ] })
-  assert.equal(norm.length, 9)
+  assert.equal(norm.length, 8)
   assert.deepEqual(norm[0], { id: 'info', on: false, c: 4, r: 1 })
   assert.deepEqual(norm[1], { id: 'hero', on: true, c: 4, r: 6 })
-  assert.deepEqual(norm.slice(2).map((x) => x.id), ['media', 'episodes', 'manage', 'chars', 'staff', 'comments', 'relations'])
+  assert.deepEqual(norm.slice(2).map((x) => x.id), ['media', 'manage', 'chars', 'staff', 'comments', 'relations'])
+  assert.ok(!norm.some((x) => x.id === 'episodes'), '放送表被丢弃')
   assert.deepEqual(m.normalizeDetailLayout(null), def, 'null 回到默认布局')
   assert.deepEqual(m.normalizeDetailLayout({ items: [{ id: 'hero', on: true, c: 4, r: 2 }] }).map((x) => x.id), def.map((x) => x.id))
 
   // 当前格式保留自定义列 / 最大行；media 列夹在 2–4，行 1–6
-  const custom = m.normalizeDetailLayout({ v: 2, items: [
+  const custom = m.normalizeDetailLayout({ v: 3, items: [
     { id: 'hero', on: true, c: 4, r: 5 },
     { id: 'media', on: false, c: 1, r: 9 },
     { id: 'info', on: true, c: 1, r: 3 },
@@ -494,11 +497,26 @@ test('r14 detail-layout：9 块（在线/本地合并）、高度自适应行数
   assert.deepEqual(custom[0], { id: 'hero', on: true, c: 4, r: 5 })
   assert.deepEqual(custom[1], { id: 'media', on: false, c: 2, r: 6 })
   assert.deepEqual(custom[2], { id: 'info', on: true, c: 1, r: 3 })
-  assert.equal(custom.length, 9)
+  assert.equal(custom.length, 8)
   assert.deepEqual(m.patchDetailBlock(def, 'media', { c: 9, r: 0 }).find((x) => x.id === 'media'), { id: 'media', on: true, c: 4, r: 1 })
+  assert.deepEqual(m.patchDetailBlock(def, 'episodes', { on: false }), def, '已移除块无法 patch')
+
+  // 第十四轮 v2 格式 { v: 2, items }：保留顺序 / 开关 / 列宽 / 最大行，仅丢弃 episodes 并补齐缺块
+  const v2 = m.normalizeDetailLayout({ v: 2, items: [
+    { id: 'hero', on: true, c: 4, r: 5 },
+    { id: 'episodes', on: true, c: 2, r: 4 },
+    { id: 'media', on: false, c: 3, r: 3 },
+    { id: 'info', on: true, c: 1, r: 6 },
+  ] })
+  assert.equal(v2.length, 8)
+  assert.deepEqual(v2.map((x) => x.id), ['hero', 'media', 'info', 'manage', 'chars', 'staff', 'comments', 'relations'])
+  assert.deepEqual(v2[0], { id: 'hero', on: true, c: 4, r: 5 }, 'v2 最大行保留')
+  assert.deepEqual(v2[1], { id: 'media', on: false, c: 3, r: 3 }, 'v2 列宽 / 开关 / 行保留')
+  assert.deepEqual(v2[2], { id: 'info', on: true, c: 1, r: 6 })
+  assert.equal(v2[3].on, true); assert.equal(v2[3].c, 2); assert.equal(v2[3].r, 2)
 
   // 旧格式（第十三轮 10 块数组 / 无版本 {items}）一次性迁移：
-  // 保留顺序 / 开关 / 列宽，旧行数全部重置 2；online/local 合并为 media（位置取靠前、任一开则开、固定 4 列）
+  // 保留顺序 / 开关 / 列宽，移除放送表，旧行数全部重置 2；online/local 合并为 media（位置取靠前、任一开则开、固定 4 列）
   const legacy = [
     { id: 'hero', on: true, c: 4, r: 4 },
     { id: 'local', on: false, c: 2, r: 3 },
@@ -507,12 +525,12 @@ test('r14 detail-layout：9 块（在线/本地合并）、高度自适应行数
     { id: 'episodes', on: false, c: 2, r: 3 },
   ]
   const mig = m.normalizeDetailLayout(legacy)
-  assert.equal(mig.length, 9)
-  assert.deepEqual(mig.map((x) => x.id), ['hero', 'media', 'info', 'episodes', 'manage', 'chars', 'staff', 'comments', 'relations'])
+  assert.equal(mig.length, 8)
+  assert.deepEqual(mig.map((x) => x.id), ['hero', 'media', 'info', 'manage', 'chars', 'staff', 'comments', 'relations'])
   assert.deepEqual(mig[0], { id: 'hero', on: true, c: 4, r: 2 })
   assert.deepEqual(mig[1], { id: 'media', on: true, c: 4, r: 2 }, '靠前位置 + 任一开启 + 4 列 + 2 行')
   assert.deepEqual(mig[2], { id: 'info', on: true, c: 1, r: 2 })
-  assert.deepEqual(mig[3], { id: 'episodes', on: false, c: 2, r: 2 })
+  assert.ok(!mig.some((x) => x.id === 'episodes'), '旧存档放送表被移除')
   assert.ok(mig.every((x) => x.r === 2), '旧行数全部重置 2')
   const bothOff = m.normalizeDetailLayout({ items: [
     { id: 'hero', on: true, c: 4, r: 3 },
@@ -523,14 +541,14 @@ test('r14 detail-layout：9 块（在线/本地合并）、高度自适应行数
   assert.deepEqual(bothOff.slice(0, 3).map((x) => x.id), ['hero', 'media', 'info'])
   assert.equal(bothOff[1].on, false)
   assert.equal(bothOff[1].c, 4); assert.equal(bothOff[1].r, 2)
-  // 旧 10 块默认顺序迁移后 = 新 9 块默认
+  // 旧 10 块默认顺序迁移后 = 新 8 块默认（放送表丢弃）
   const oldDef = ['hero', 'online', 'local', 'episodes', 'manage', 'info', 'chars', 'staff', 'comments', 'relations']
     .map((id) => ({ id, on: true, c: id === 'hero' ? 4 : 2, r: id === 'online' || id === 'local' ? 3 : 2 }))
   assert.deepEqual(m.normalizeDetailLayout(oldDef), def)
 
   // 拖拽：hero 拖到 info 后面
   const moved = m.moveDetailBlock(def, 'hero', 'info', 'after')
-  assert.deepEqual(moved.map((x) => x.id).slice(0, 8), ['media', 'episodes', 'manage', 'info', 'hero', 'chars', 'staff', 'comments'])
+  assert.deepEqual(moved.map((x) => x.id).slice(0, 8), ['media', 'manage', 'info', 'hero', 'chars', 'staff', 'comments', 'relations'])
   assert.equal(def[0].id, 'hero', '不修改原数组')
   assert.equal(m.moveDetailBlock(def, 'hero', 'hero', 'before'), def, '拖到自己身上原样返回')
   const before = m.moveDetailBlock(def, 'relations', 'media', 'before')

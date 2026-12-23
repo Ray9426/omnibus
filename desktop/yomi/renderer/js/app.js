@@ -396,7 +396,7 @@ async function boot() {
   } catch {
     S.settings = null
   }
-  // 第十四轮：旧详情页布局一次性迁移并落盘（合并 online/local、所有块最大行重置 2；以后由 v:2 版本号区分不再重置）
+  // 第十五轮：详情页布局移除放送表并落盘（v2→v3 保留顺序 / 开关 / 列宽 / 最大行，仅丢弃 episodes；更早格式仍合并 online/local、行重置 2；以后由 v:3 版本号区分）
   const rawLayout = S.settings && S.settings.detailLayout
   if (rawLayout && !(typeof rawLayout === 'object' && rawLayout.v === DETAIL_LAYOUT_VERSION && Array.isArray(rawLayout.items))) {
     try {
