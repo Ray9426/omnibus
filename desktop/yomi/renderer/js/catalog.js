@@ -250,7 +250,7 @@ export function attachLongPress(el, opt = {}) {
   })
 }
 
-// 未加入 → 立即保存卡片现有字段（在看）+ Toast + 后台补全元数据
+// 未加入 → 立即保存卡片现有字段（默认状态：无）+ Toast + 后台补全元数据
 export async function addWorkToShelf(work) {
   const mode = work.mode || 'anime'
   try {
@@ -258,10 +258,10 @@ export async function addWorkToShelf(work) {
       mode, src: work.provider, mediaId: String(work.id),
       title: work.title, titleNative: work.titleAlt || '', cover: work.cover || '', total: work.total || 0,
       ...(work.score != null && Number.isFinite(Number(work.score)) ? { score: Number(work.score) } : {}),
-      status: 'current',
+      status: 'none',
     })
     await loadShelf()
-    toast(`已加入${modeLabel(mode)}库（在看）`)
+    toast(`已加入${modeLabel(mode)}库`)
     requestRender()
     if (saved && saved.key) backfillWorkMeta(work, mode, saved.key)
   } catch (e) {

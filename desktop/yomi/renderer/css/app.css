@@ -636,8 +636,25 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; }
 .dt-hero-body { display: flex; flex-direction: column; }
 .dt-hero-row { display: flex; gap: 24px; align-items: flex-start; }
 
-/* 2. 简介与标签磁贴：标签从封面区移到这里，另起一行跟在简介后面 */
-.dt-summary-tags { margin-top: 12px; }
+/* 第十三轮：简介与标签、库状态并入 hero；标签跟在评分行后，简介跟在操作按钮后，内容超出仍由 hero 块体滚动 */
+.dt-hero-tags { margin-top: 2px; }
+.dt-hero-summary { margin-top: 2px; padding-top: 2px; }
+.dt-status-btn { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 8px 0 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: border-color .14s, background-color .14s, color .14s; }
+.dt-status-btn:hover, .dt-status-btn.is-open { border-color: var(--accent); background: var(--surface); color: var(--accent); }
+.dt-status-btn.is-set { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); color: var(--accent); }
+.dt-status-btn-k { font-size: 11.5px; font-weight: 600; color: var(--text-3); }
+.dt-status-btn.is-set .dt-status-btn-k, .dt-status-btn.is-open .dt-status-btn-k { color: var(--accent); }
+.dt-status-btn .ico { color: var(--text-3); transition: transform .14s; }
+.dt-status-btn.is-open .ico { color: var(--accent); transform: rotate(180deg); }
+.dt-status-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dt-status-pop { position: fixed; left: 0; top: 0; z-index: 59; min-width: 168px; padding: 6px; border-radius: 13px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-2); color: var(--text); animation: dtStatusPopIn .12s ease both; }
+@keyframes dtStatusPopIn { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+.dt-status-pop-head { padding: 5px 8px 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--text-3); }
+.dt-status-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; height: 32px; padding: 0 9px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text-2); text-align: left; cursor: pointer; }
+.dt-status-opt:hover { background: var(--surface-2); color: var(--text); }
+.dt-status-opt.is-active { background: var(--accent-soft); color: var(--accent); }
+.dt-status-opt .ico { color: var(--accent); }
+.dt-status-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* 3. 在线内容源磁贴：源切换行固定、章节列表占满剩余高度并在块内滚动 */
 .dt-tile-body-flush > .ds-row { flex: none; }
@@ -706,8 +723,8 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) {
   .wk-card, .wk-card:hover { transform: none; }
   .sched-ph { animation: none; }
-  .dt-avatar-pop, .dt-avatar-pop.is-closing { animation: none; }
-  .dt-avatar-btn { transition: none; }
+  .dt-avatar-pop, .dt-avatar-pop.is-closing, .dt-status-pop { animation: none; }
+  .dt-avatar-btn, .dt-status-btn .ico { transition: none; }
 }
 
 /* ================= 阶段 4：在线观看 / 阅读 / 扩展与弹幕设置 ================= */

@@ -95,9 +95,9 @@ function saveFields(d) {
 
 async function addToLibrary(d) {
   try {
-    await api('lib:save', { ...saveFields(d), status: 'current' })
+    await api('lib:save', { ...saveFields(d), status: 'none' })
     await loadShelf()
-    toast(`已加入${modeLabel(d.mode)}库（在看）`)
+    toast(`已加入${modeLabel(d.mode)}库`)
     requestRender()
   } catch (e) {
     toast(`加入失败：${friendlyError(e)}`)
@@ -113,7 +113,7 @@ async function openPlay(d) {
       return
     }
     if (!libraryMatch(d)) {
-      await api('lib:save', { ...saveFields(d), status: 'current' })
+      await api('lib:save', { ...saveFields(d), status: 'none' })
       await loadShelf()
     }
     const act = d.mode === 'anime' ? 'watch' : 'read'
@@ -128,7 +128,7 @@ async function downloadFromDetail(d, srcState) {
   try {
     let libItem = libraryMatch(d)
     if (!libItem) {
-      await api('lib:save', { ...saveFields(d), status: 'current' })
+      await api('lib:save', { ...saveFields(d), status: 'none' })
       await loadShelf()
       libItem = libraryMatch(d)
     }
@@ -185,6 +185,133 @@ function hookDetailDl() {
       if (st && st.data) refreshDetailDl(st, S.route, true)
     }, 140)
   })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// hero 库状态（第十三轮）：默认「无」，点击展开悬浮列表选择新状态
+// 单例 fixed 浮层，挂 document.body，不进磁贴网格、不被块内滚动裁切；点空白 / Esc / 滚动 / 切页 / 锚点脱离自动收起
+// ---------------------------------------------------------------------------------------------------------------
+
+let statusPop = null // { anchor, pop, cleanup, observer }
+
+function closeStatusMenu() {
+  if (!statusPop) return
+  const st = statusPop
+  statusPop = null
+  for (const fn of st.cleanup) { try { fn() } catch { /* 忽略 */ } }
+  try { st.observer && st.observer.disconnect() } catch { /* 忽略 */ }
+  try { st.anchor.classList.remove('is-open'); st.anchor.setAttribute('aria-expanded', 'false') } catch { /* 忽略 */ }
+  st.pop.remove()
+}
+
+function placeStatusMenu(anchor, pop) {
+  if (!anchor || !anchor.isConnected || !pop || !pop.isConnected) return
+  const r = anchor.getBoundingClientRect()
+  const pw = pop.offsetWidth || 168
+  const ph = pop.offsetHeight || 232
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const x = Math.max(8, Math.min(vw - 8 - pw, r.left))
+  let y = r.bottom + 6
+  if (y + ph > vh - 8) y = r.top - 6 - ph
+  y = Math.max(8, Math.min(vh - 8 - ph, y))
+  pop.style.left = `${Math.round(x)}px`
+  pop.style.top = `${Math.round(y)}px`
+}
+
+function openStatusMenu(anchor, d, libItem) {
+  if (!anchor || !anchor.isConnected) return
+  closeStatusMenu()
+  document.querySelectorAll('.dt-status-pop').forEach((n) => n.remove())
+  const section = d.mode
+  const cur = STATUS_ORDER.includes(libItem.status) ? libItem.status : 'none'
+
+  const choose = async (st) => {
+    closeStatusMenu()
+    if (st === cur) return
+    try {
+      const saved = await api('lib:save', { key: libItem.key, status: st })
+      if (saved) mergeDItem(saved)
+      await loadShelf()
+      toast(`状态已改为「${statusLabel(st, section)}」`)
+    } catch (e) {
+      toast(`保存失败：${friendlyError(e)}`)
+    }
+    requestRender()
+  }
+
+  const pop = h('div', { class: 'dt-status-pop', role: 'listbox', 'aria-label': '库状态', 'data-role': 'status-menu' },
+    h('div', { class: 'dt-status-pop-head' }, '库状态'),
+    ...STATUS_ORDER.map((st) => h('button', {
+      class: 'dt-status-opt' + (st === cur ? ' is-active' : ''), type: 'button', role: 'option',
+      'aria-selected': st === cur ? 'true' : 'false', 'data-status': st,
+      onclick: () => choose(st),
+    },
+    h('span', { class: 'dt-status-opt-label' }, statusLabel(st, section)),
+    st === cur ? icon('check', 14) : null)))
+  document.body.appendChild(pop)
+  anchor.classList.add('is-open')
+  anchor.setAttribute('aria-expanded', 'true')
+
+  const onDocClick = (e) => {
+    if (!statusPop) return
+    const t = e.target
+    if (!(t instanceof Element)) return
+    if (statusPop.pop.contains(t)) return
+    if (t.closest('[data-act="status-picker"]')) return // 交给状态按钮自己切换 / 关闭
+    closeStatusMenu()
+  }
+  const onScroll = (e) => {
+    if (!statusPop) return
+    const t = e.target
+    if (t instanceof Element && statusPop.pop.contains(t)) return
+    closeStatusMenu()
+  }
+  const onEscape = (e) => {
+    if (!statusPop || e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopPropagation()
+    const back = statusPop.anchor
+    closeStatusMenu()
+    try { if (back && back.isConnected) back.focus({ preventScroll: true }) } catch { /* 忽略 */ }
+  }
+  const onResize = () => { if (statusPop) closeStatusMenu() }
+  const onHash = () => { if (statusPop) closeStatusMenu() }
+
+  document.addEventListener('click', onDocClick, true)
+  document.addEventListener('scroll', onScroll, true)
+  window.addEventListener('scroll', onScroll, true)
+  window.addEventListener('keydown', onEscape, true)
+  window.addEventListener('resize', onResize)
+  window.addEventListener('hashchange', onHash)
+  const main = document.getElementById('main')
+  if (main) main.addEventListener('scroll', onScroll, { passive: true })
+  const cleanup = [
+    () => document.removeEventListener('click', onDocClick, true),
+    () => document.removeEventListener('scroll', onScroll, true),
+    () => window.removeEventListener('scroll', onScroll, true),
+    () => window.removeEventListener('keydown', onEscape, true),
+    () => window.removeEventListener('resize', onResize),
+    () => window.removeEventListener('hashchange', onHash),
+    () => { if (main) main.removeEventListener('scroll', onScroll) },
+  ]
+  // 详情页重渲染 / 路由切走导致按钮脱离文档时自动收起
+  let observer = null
+  if (typeof MutationObserver === 'function') {
+    observer = new MutationObserver(() => {
+      if (statusPop && statusPop.anchor && !statusPop.anchor.isConnected) closeStatusMenu()
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+  }
+  statusPop = { anchor, pop, cleanup, observer }
+  placeStatusMenu(anchor, pop)
+  requestAnimationFrame(() => { if (statusPop && statusPop.pop === pop) placeStatusMenu(anchor, pop) })
+}
+
+function toggleStatusMenu(anchor, d, libItem) {
+  if (!anchor || !anchor.isConnected) return
+  if (statusPop && statusPop.anchor === anchor) { closeStatusMenu(); return }
+  openStatusMenu(anchor, d, libItem)
 }
 
 function playLabel(d, libItem, srcState) {
@@ -306,13 +433,24 @@ function heroTile(item, d, route, srcState) {
   const playBtn = h('button', { class: 'btn btn-accent', type: 'button', 'data-act': 'watch', onclick: () => openPlay(d) },
     icon('play', 16), h('span', { class: 'dt-play-label' }, playLabel(d, libItem, srcState)))
 
+  // 库状态（第十三轮：从库管理块移到 hero；默认「无」，点击展开悬浮列表选新状态）
+  const curStatus = added ? (STATUS_ORDER.includes(libItem.status) ? libItem.status : 'none') : 'none'
+  const statusBtn = added ? h('button', {
+    class: 'dt-status-btn' + (curStatus !== 'none' ? ' is-set' : ''), type: 'button',
+    'data-act': 'status-picker', 'data-role': 'hero-status', 'data-status': curStatus,
+    'aria-haspopup': 'listbox', 'aria-expanded': 'false',
+    'aria-label': `库状态：${statusLabel(curStatus, d.mode)}，点击修改`,
+    onclick: (e) => { e.stopPropagation(); toggleStatusMenu(e.currentTarget, d, libItem) },
+  }, h('span', { class: 'dt-status-btn-k' }, '状态'), h('span', { class: 'dt-status-btn-v' }, statusLabel(curStatus, d.mode)), icon('chevronDown', 14)) : null
+
   const actions = h('div', { class: 'dt-actions' },
     playBtn,
     localish ? null : h('button', { class: 'btn btn-soft', type: 'button', 'data-act': 'download', onclick: () => downloadFromDetail(d, srcState) },
       icon('download', 16), h('span', null, '下载')),
     added
       ? [
-        h('span', { class: 'dt-added', 'data-added': '1' }, icon('check', 16), h('span', null, `已在库 · ${statusLabel(libItem.status, d.mode)}`)),
+        h('span', { class: 'dt-added', 'data-added': '1' }, icon('check', 16), h('span', null, '已在库')),
+        statusBtn,
         h('a', { class: 'btn btn-soft btn-sm', href: `#/${d.mode}/home`, 'data-act': 'go-shelf' }, h('span', null, '去库 →')),
       ]
       : (localish
@@ -327,6 +465,9 @@ function heroTile(item, d, route, srcState) {
       : null))
 
   const kicker = `${providerLabel(d.provider)} · ${modeLabel(d.mode)}${d.platform && d.platform !== modeLabel(d.mode) ? ` · ${d.platform}` : ''}`
+  // 第十三轮：简介与作品标签并入 hero（原独立「简介与标签」块取消）
+  const tags = Array.isArray(d.tags) ? d.tags : []
+  const summaryText = (d.summary || '').trim()
   // 长按封面加书架（2026-12-22 第三轮）：主封面与关联作品小封面同样支持（local / offline 来源不绑定，仍走原有管理区）
   const heroWork = workOf({ ...d, titleAlt: (d.titleAlt && d.titleAlt[0]) || '' }, d.mode)
   const heroInShelf = !!shelfEntryFor(heroWork)
@@ -349,27 +490,16 @@ function heroTile(item, d, route, srcState) {
             : h('span', { class: 'dt-score-none' }, '暂无评分'),
           ...scoreBits),
         d.local && d.author ? h('div', { class: 'dt-alt' }, `作者：${d.author}`) : null,
+        tags.length
+          ? h('div', { class: 'dt-tags dt-hero-tags', 'data-role': 'summary-tags' }, ...tags.map((t) => h('span', { class: 'dt-tag' }, t.count ? `${t.name} ${fmtCount(t.count)}` : (t.name || String(t)))))
+          : null,
         actions,
+        summaryText ? h('p', { class: 'dt-summary dt-hero-summary', 'data-role': 'summary-text' }, summaryText) : null,
         d.note ? h('div', { class: 'notice dt-note' }, icon('info', 16), h('span', null, d.note)) : null)))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// 2. 简介与标签（题材标签从封面区 / 库管理移到这里；不再截断，全量渲染 + 块内滚动）
-// ---------------------------------------------------------------------------------------------------------------
-
-function summaryTile(item, d) {
-  const text = (d.summary || '').trim()
-  const tags = Array.isArray(d.tags) ? d.tags : []
-  if (!text && !tags.length) return tileOf(item, null, emptyNode('暂无简介'))
-  return tileOf(item, null,
-    text ? h('p', { class: 'dt-summary', 'data-role': 'summary-text' }, text) : null,
-    tags.length
-      ? h('div', { class: 'dt-tags dt-summary-tags', 'data-role': 'summary-tags' }, ...tags.map((t) => h('span', { class: 'dt-tag' }, t.count ? `${t.name} ${fmtCount(t.count)}` : (t.name || String(t)))))
-      : null)
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// 3. 在线内容源（所有在线作品都显示，含已入库：源切换行 + 该源章节列表）
+// 2. 在线内容源（所有在线作品都显示，含已入库：源切换行 + 该源章节列表）
 // ---------------------------------------------------------------------------------------------------------------
 
 function onlineTile(item, d, srcState) {
@@ -501,7 +631,7 @@ function episodesTile(item, d, ui, st) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// 6. 库管理（状态 / 进度步进（仅本地·离线）/ 评分 / 书签 / R18 / 分类 / 4 项元信息 / 移出库；内容源与题材标签已移出）
+// 6. 库管理（进度步进（仅本地·离线）/ 评分 / 书签 / R18 / 分类 / 4 项元信息 / 移出库；状态已移到 hero，内容源与题材标签已移出）
 // ---------------------------------------------------------------------------------------------------------------
 
 function manageTile(item, d, ui, srcState) {
@@ -562,12 +692,6 @@ function manageTile(item, d, ui, srcState) {
       }),
       h('span', { class: 'mg-prog-total' }, `/ ${total > 0 ? total : '未知'} ${unitLabel(section)}`),
       h('button', { class: 'mg-step', type: 'button', title: '加 1', 'aria-label': '进度加一', onclick: () => applyProgress(Math.min(total > 0 ? total : 99999, progress + 1)) }, '+')))
-
-  const statusSeg = h('div', { class: 'mg-seg', role: 'group', 'aria-label': '阅读 / 观看状态' },
-    ...STATUS_ORDER.map((st) => h('button', {
-      class: 'mg-seg-btn' + (libItem.status === st ? ' is-active' : ''), type: 'button', 'data-status': st,
-      onclick: () => applySave({ status: st }, `状态已改为「${statusLabel(st, section)}」`),
-    }, statusLabel(st, section))))
 
   const scoreInput = h('input', {
     class: 'input mg-num mg-score', type: 'number', min: '0', max: '10', step: '0.5',
@@ -657,7 +781,6 @@ function manageTile(item, d, ui, srcState) {
       : '离线下载的作品由「设置 → 本地管理」管理：清理离线缓存后会从库消失。')
 
   return tileOf(item, { note: `来源：${ORIGIN_LABEL[origin] || '在线收藏'} · 点选即保存`, cls: 'dt-tile-manage' },
-    h('div', { class: 'mg-row' }, h('div', { class: 'mg-label' }, '状态'), statusSeg),
     legacyProgRow,
     h('div', { class: 'mg-row' },
       h('div', { class: 'mg-label' }, '评分'),
@@ -804,7 +927,6 @@ export function detailView(route) {
     if (!item.on) continue
     let node = null
     if (item.id === 'hero') node = heroTile(item, d, route, srcState)
-    else if (item.id === 'summary') node = summaryTile(item, d)
     else if (item.id === 'online') node = onlineTile(item, d, srcState)
     else if (item.id === 'local') node = localTile(item, d, route, st)
     else if (item.id === 'episodes') node = episodesTile(item, d, ui, st)

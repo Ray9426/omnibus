@@ -68,7 +68,7 @@ test('shelf: upsertDerived 建立本地导入 / 离线下载条目，重复调�
   const d1 = lib.upsertDerived({ mode: 'anime', src: 'local', mediaId: 'l0123456789ab', title: '本地番', cover: 'c.jpg', total: 12 })
   assert.equal(d1.key, key)
   assert.equal(d1.origin, 'local')
-  assert.equal(d1.status, 'planned')
+  assert.equal(d1.status, 'none')
   assert.equal(d1.dirty, false)
   assert.equal(d1.total, 12)
 

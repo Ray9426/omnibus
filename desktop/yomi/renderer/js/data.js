@@ -79,10 +79,11 @@ export function trackerInfo() {
   return { active, provider: active !== 'local' ? providers[active] || null : null, providers }
 }
 
-export const STATUS_ORDER = ['current', 'planned', 'completed', 'onhold', 'dropped']
+// 第十三轮：状态新增 none（无，默认）；首页分组 / 筛选项与详情页状态悬浮列表共用
+export const STATUS_ORDER = ['none', 'current', 'planned', 'completed', 'onhold', 'dropped']
 
 export function statusLabel(status, mode = 'anime') {
-  const map = { current: '在看', planned: mode === 'anime' ? '想看' : '想追', completed: '看完', onhold: '搁置', dropped: '抛弃' }
+  const map = { none: '无', current: '在看', planned: mode === 'anime' ? '想看' : '想追', completed: '看完', onhold: '搁置', dropped: '抛弃' }
   return map[status] || status
 }
 

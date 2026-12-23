@@ -298,7 +298,7 @@ export async function ensureLibraryItem(d) {
   await api('lib:save', {
     mode: d.mode, src: d.provider, mediaId: String(d.id), origin,
     title: d.title || '', titleNative: (d.titleAlt && d.titleAlt[0]) || '', cover: d.cover || '',
-    total: d.total || 0, status: 'current',
+    total: d.total || 0, status: 'none',
     ...(origin === 'tracker' ? shelfFieldsFromDetail(d) : {}),
   })
   await loadShelf()

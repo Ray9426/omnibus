@@ -445,7 +445,7 @@ test('r12 多来源下载：<源名>\<作品名>\ch-01 落盘、同源重名 (2)
   } finally { await srv.close() }
 })
 
-test('r12 detail-layout：默认 11 块、归一化边界、拖拽移动、开关与恢复默认', async () => {
+test('r12 detail-layout：默认 10 块、归一化边界、拖拽移动、开关与恢复默认', async () => {
   const { pathToFileURL } = require('node:url')
   const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'js', 'detail-layout.js'), 'utf8')
   const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'omni-dl-')), 'detail-layout.mjs')
@@ -454,9 +454,9 @@ test('r12 detail-layout：默认 11 块、归一化边界、拖拽移动、开�
   assert.equal(m.DETAIL_GRID_COLS, 4)
   assert.equal(m.DETAIL_MAX_ROWS, 6)
   const def = m.detailDefaultLayout()
-  assert.deepEqual(def.map((x) => x.id), ['hero', 'summary', 'online', 'local', 'episodes', 'manage', 'info', 'chars', 'staff', 'comments', 'relations'])
+  assert.deepEqual(def.map((x) => x.id), ['hero', 'online', 'local', 'episodes', 'manage', 'info', 'chars', 'staff', 'comments', 'relations'])
   assert.ok(def.every((x) => x.on === true))
-  assert.equal(m.DETAIL_BLOCKS.length, 11)
+  assert.equal(m.DETAIL_BLOCKS.length, 10)
   assert.equal(def[0].c, 4); assert.equal(def[0].r, 2)
   // 未知 / 重复丢弃，缺的按默认顺序补末尾；越界夹到该块合法范围
   const norm = m.normalizeDetailLayout([
@@ -465,18 +465,18 @@ test('r12 detail-layout：默认 11 块、归一化边界、拖拽移动、开�
     { id: 'nope', c: 1, r: 1 },
     { id: 'hero', on: true, c: 1, r: 9 },
   ])
-  assert.equal(norm.length, 11)
+  assert.equal(norm.length, 10)
   assert.deepEqual(norm[0], { id: 'info', on: false, c: 4, r: 1 })
   assert.deepEqual(norm[1], { id: 'hero', on: true, c: 4, r: 6 })
-  assert.deepEqual(norm.slice(2).map((x) => x.id), ['summary', 'online', 'local', 'episodes', 'manage', 'chars', 'staff', 'comments', 'relations'])
+  assert.deepEqual(norm.slice(2).map((x) => x.id), ['online', 'local', 'episodes', 'manage', 'chars', 'staff', 'comments', 'relations'])
   assert.deepEqual(m.normalizeDetailLayout(null), def, 'null 回到默认布局')
   assert.deepEqual(m.normalizeDetailLayout({ items: [{ id: 'hero', on: true, c: 4, r: 2 }] }).map((x) => x.id), def.map((x) => x.id))
   // 拖拽：hero 拖到 info 后面
   const moved = m.moveDetailBlock(def, 'hero', 'info', 'after')
-  assert.deepEqual(moved.map((x) => x.id).slice(0, 8), ['summary', 'online', 'local', 'episodes', 'manage', 'info', 'hero', 'chars'])
+  assert.deepEqual(moved.map((x) => x.id).slice(0, 8), ['online', 'local', 'episodes', 'manage', 'info', 'hero', 'chars', 'staff'])
   assert.equal(def[0].id, 'hero', '不修改原数组')
   assert.equal(m.moveDetailBlock(def, 'hero', 'hero', 'before'), def, '拖到自己身上原样返回')
-  const before = m.moveDetailBlock(def, 'relations', 'summary', 'before')
+  const before = m.moveDetailBlock(def, 'relations', 'online', 'before')
   assert.equal(before[1].id, 'relations')
   // 开关 / 占位
   const off = m.patchDetailBlock(def, 'comments', { on: false })

@@ -1,17 +1,16 @@
-// 第十二轮：详情页模块化布局 —— 11 个模块的默认占位、顺序与开关；详情页（views/detail.js）与设置页（views/settings.js）共用。
+// 第十三轮：简介与标签、库状态并入 hero（封面与标题）；原「简介与标签」独立块取消，共 10 个模块。
 // 占位单位：列 × 行；最多 4 列等宽，1 行 = 180px、块间距 16px（k 行 = 196k − 16 px）；每列不足 300px（内容区 < 1248px）时整页自动变单列。
 
 export const DETAIL_GRID_COLS = 4
 export const DETAIL_MAX_ROWS = 6
 
-// 顺序即默认顺序：用户初稿 10 块 + 放送表（episodes）单独成块、默认排在本地后
+// 顺序即默认顺序：用户初稿 10 块 + 放送表（episodes）单独成块、默认排在本地后；summary 已并入 hero
 export const DETAIL_BLOCKS = [
-  { id: 'hero', name: '封面与标题', desc: '封面、标题与原名、评分行、开始阅读 / 下载 / 入库按钮', minC: 4, defC: 4, minR: 1, defR: 2 },
-  { id: 'summary', name: '简介与标签', desc: '作品简介全文与题材标签', minC: 2, defC: 2, minR: 1, defR: 2 },
+  { id: 'hero', name: '封面与标题', desc: '封面、标题与原名、评分行、简介与标签、库状态切换、开始阅读 / 下载 / 入库按钮', minC: 4, defC: 4, minR: 1, defR: 2 },
   { id: 'online', name: '在线内容源', desc: '在线源切换与所选源的章节列表', minC: 2, defC: 2, minR: 2, defR: 3 },
   { id: 'local', name: '本地下载', desc: '下载来源切换与已下载章节（本地扫描作品显示文件夹来源）', minC: 2, defC: 2, minR: 2, defR: 3 },
   { id: 'episodes', name: '放送表', desc: 'Bangumi 放送表与每集播出信息', minC: 2, defC: 2, minR: 1, defR: 2 },
-  { id: 'manage', name: '库管理', desc: '状态、进度步进、评分、书签、R18、分类与 4 项元信息', minC: 2, defC: 2, minR: 2, defR: 3 },
+  { id: 'manage', name: '库管理', desc: '进度步进、评分、书签、R18、分类与 4 项元信息', minC: 2, defC: 2, minR: 2, defR: 3 },
   { id: 'info', name: '信息', desc: '作品资料表', minC: 1, defC: 2, minR: 1, defR: 2 },
   { id: 'chars', name: '角色', desc: '角色与声优，全量展示', minC: 2, defC: 2, minR: 1, defR: 2 },
   { id: 'staff', name: '制作人员', desc: '制作人员名单，全量展示', minC: 2, defC: 2, minR: 1, defR: 2 },

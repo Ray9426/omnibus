@@ -5,7 +5,7 @@
 //   mode        anime | manga | novel
 //   src         这条记录的 mediaId 属于哪个来源：local | bangumi | anilist | mal
 //   ids         在各追踪站对应的条目 id：{ bangumi: 253, anilist: 1, mal: 5 }
-//   status      current（在看）| planned（想看）| completed（看过）| onhold（搁置）| dropped（抛弃）
+//   status      none（无，默认）| current（在看）| planned（想看）| completed（看过）| onhold（搁置）| dropped（抛弃）
 //   progress    看到 / 读到第几集（话）
 //   score       0–10，0 表示未评分
 //   dirty       本地有改动还没推到当前绑定的追踪站
@@ -24,13 +24,13 @@ const path = require('path')
 const crypto = require('crypto')
 
 const MODES = ['anime', 'manga', 'novel']
-const STATUSES = ['current', 'planned', 'completed', 'onhold', 'dropped']
+const STATUSES = ['none', 'current', 'planned', 'completed', 'onhold', 'dropped']
 const PUB_STATUSES = ['unknown', 'ongoing', 'completed']
 const UPDATE_FREQS = ['default', '15m', '1h', '6h', '12h', '1d', '3d', '1w', 'manual']
 const LANGUAGES = ['', 'zh', 'ja', 'en', 'ko', 'other']
 
 const makeKey = (mode, src, mediaId) => `${mode}:${src}-${mediaId}`
-const normalizeStatus = (s) => (STATUSES.includes(s) ? s : 'planned')
+const normalizeStatus = (s) => (STATUSES.includes(s) ? s : 'none')
 const cleanInt = (v) => Math.max(0, Math.floor(Number(v) || 0))
 const cleanScore = (v) => Math.max(0, Math.min(10, Math.round((Number(v) || 0) * 10) / 10))
 const cleanList = (v, max = 40) => {
@@ -145,7 +145,7 @@ class Library {
         key, mode, src, mediaId,
         ids: src !== 'local' ? { [src]: patch.mediaId ?? mediaId } : {},
         title: '', titleNative: '', cover: '', total: 0,
-        status: 'planned', progress: 0, score: 0,
+        status: 'none', progress: 0, score: 0,
         addedAt: now, updatedAt: now, syncedAt: 0, dirty: true,
         resume: null,
         origin,
@@ -181,7 +181,7 @@ class Library {
     // 进度与状态互洽：只改进度时自动切状态
     if (patch.progress != null && patch.status == null) {
       if (item.total > 0 && item.progress >= item.total) item.status = 'completed'
-      else if (item.progress > 0 && (item.status === 'planned' || item.status === 'completed')) item.status = 'current'
+      else if (item.progress > 0 && (item.status === 'none' || item.status === 'planned' || item.status === 'completed')) item.status = 'current'
     }
     item.updatedAt = now
     item.dirty = true
@@ -216,7 +216,7 @@ class Library {
         key, mode, src, mediaId: String(mediaId), ids: {},
         title: String(title || '').trim().slice(0, 200) || '未命名',
         titleNative: '', cover: String(cover || '').slice(0, 1000), total: cleanInt(total),
-        status: 'planned', progress: 0, score: 0,
+        status: 'none', progress: 0, score: 0,
         addedAt: now, updatedAt: now, syncedAt: 0, dirty: false,
         resume: null,
         origin: origin || (src === 'offline' ? 'offline' : 'local'),
@@ -296,7 +296,7 @@ class Library {
       item = {
         key, mode, src: provider, mediaId: String(r.id), ids: {},
         title: '', titleNative: '', cover: '', total: 0,
-        status: 'planned', progress: 0, score: 0,
+        status: 'none', progress: 0, score: 0,
         addedAt: now, updatedAt: now, syncedAt: 0, dirty: false,
         resume: null,
         origin: 'tracker',
